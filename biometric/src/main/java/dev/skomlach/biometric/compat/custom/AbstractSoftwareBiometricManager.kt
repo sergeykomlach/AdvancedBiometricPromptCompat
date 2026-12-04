@@ -86,6 +86,14 @@ abstract class AbstractSoftwareBiometricManager {
     /** True only when the provider has bound this authentication to its trusted capture source. */
     open val trustedCaptureForAuthentication: Boolean = false
 
+    /** A staged provider filters uncommitted IDs out of all enrollment and matching reads. */
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+    open val supportsStagedEnrollment: Boolean = false
+
+    protected fun permitsCaptureForRequest(
+        request: Bundle?, profile: SoftwareBiometricSecurityProfile, trustedCapture: Boolean
+    ): Boolean = dev.skomlach.biometric.compat.AuthenticationTrustContext.permits(request, profile, trustedCapture)
+
     protected data class LockoutPolicy(
         val maxFailedAttemptsBeforeLockout: Int,
         val maxTemporaryLockoutsBeforePermanent: Int,

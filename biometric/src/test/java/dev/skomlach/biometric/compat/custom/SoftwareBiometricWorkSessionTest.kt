@@ -6,6 +6,42 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class SoftwareBiometricWorkSessionTest {
+    @Test fun canceledCaptureDropsItsWorkWithAnInjectedExecutor() {
+        val queued = mutableListOf<Runnable>()
+        val session = SoftwareBiometricWorkSession()
+        var executions = 0
+        val executor = java.util.concurrent.Executor { queued.add(it) }
+        assertTrue(session.enqueueCapture(executor) { executions++ })
+        session.cancel()
+        queued.single().run()
+        assertEquals(0, executions)
+    }
+
+    @Test fun canceledCaptureFreesThePendingSlotBeforeRunningInferenceReturns() {
+        val worker = newSoftwareBiometricWorker("biometric-capture-test")
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val completed = CountDownLatch(1)
+        val canceledRan = java.util.concurrent.atomic.AtomicBoolean()
+        assertTrue(SoftwareBiometricWorkSession().enqueueCapture(worker) {
+            entered.countDown()
+            resume.await(5, TimeUnit.SECONDS)
+        })
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val canceled = SoftwareBiometricWorkSession()
+            assertTrue(canceled.enqueueCapture(worker) { canceledRan.set(true) })
+            val next = SoftwareBiometricWorkSession()
+            assertFalse(next.enqueueCapture(worker) { completed.countDown() })
+            assertTrue(canceled.cancel())
+            assertTrue(next.enqueueCapture(worker) { completed.countDown() })
+        } finally {
+            resume.countDown()
+        }
+        assertTrue(completed.await(5, TimeUnit.SECONDS))
+        assertFalse(canceledRan.get())
+    }
+
     @Test fun workerReturnsImmediatelyAndSerializesInference() {
         val worker = newSoftwareBiometricWorker("biometric-test")
         val entered = CountDownLatch(1)

@@ -6,6 +6,21 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 
 class BoundedWebResponseTest {
+    @org.junit.Test(expected = java.net.SocketTimeoutException::class)
+    fun responseStillRequiresADeadlineWhenBytesKeepArriving() {
+        val input = object : java.io.InputStream() {
+            override fun read(): Int = 'x'.code
+            override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                bytes[offset] = 'x'.code.toByte()
+                return 1
+            }
+        }
+        var checks = 0
+        BoundedWebResponse.readUtf8(input) {
+            if (++checks == 4) throw java.net.SocketTimeoutException("Test deadline")
+        }
+    }
+
     @Test
     fun acceptsTenMiBWithoutTruncatingTheLastByte() {
         val bytes = ByteArray(10 * 1024 * 1024) { 'a'.code.toByte() }

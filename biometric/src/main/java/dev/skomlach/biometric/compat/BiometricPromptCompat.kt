@@ -49,6 +49,7 @@ import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.biometric.compat.engine.LegacyBiometricInitListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.internal.EnrollmentRollbackSession
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
 import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
 import dev.skomlach.biometric.compat.impl.BiometricPromptApi28Impl
 import dev.skomlach.biometric.compat.impl.BiometricPromptGenericImpl
@@ -1042,6 +1043,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
                 var hadUi = false
                 var enrollmentSucceeded = false
+                val setupFlow = builder.enroll
+                var enrollmentCommitted = false
+                var enrollmentCommitFailed = false
+                var successCredentialGeneration: Long? = null
                 var successfulSoftwareRoutes = emptySet<SoftwareBiometricModule>()
                 var credentialReset: Job? = null
                 val lastKnownOrientation = AtomicInteger(0)
@@ -1081,15 +1086,26 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     release = { finishAuthFlow(authFlowId) },
                     onClosed = { if (hadUi) callbackOuter.onUIClosed() },
                     afterCleanup = { complete ->
-                        val succeeded = enrollmentSucceeded && !authCanceled.get() && builder.hasLiveAuthHost() &&
-                                successfulSoftwareRoutes.none { it.runtime?.isRetired == true }
+                        val stillOwned = {
+                            authFlowGeneration.get() == authFlowId && !authCanceled.get() && builder.hasLiveAuthHost() &&
+                                successfulSoftwareRoutes.none { it.runtime?.isRetired == true } &&
+                                (successCredentialGeneration == null || successCredentialGeneration == A11yDetection.settingsGeneration)
+                        }
+                        val succeeded = enrollmentSucceeded && stillOwned()
                         val pendingReset = credentialReset
                         if (pendingReset != null || succeeded || builder.hasTrackedEnrollments()) {
                             ExecutorHelper.scope.launch {
                                 try {
                                     // Cancellation must keep this generation reserved while its reset runs.
                                     pendingReset?.join()
-                                    if (succeeded) {
+                                    enrollmentCommitted = try {
+                                        builder.finishEnrollSession(succeeded, stillOwned)
+                                    } catch (error: Exception) {
+                                        enrollmentCommitFailed = true
+                                        BiometricLoggerImpl.e(error, "Software biometric enrollment commit failed")
+                                        false
+                                    }
+                                    if (enrollmentCommitted || (!setupFlow && succeeded)) {
                                         runCatching {
                                             val request = builder.getBiometricAuthRequest()
                                             if (request.api != BiometricApi.AUTO) {
@@ -1102,8 +1118,6 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                             }
                                         }.onFailure { BiometricLoggerImpl.e(it) }
                                     }
-                                    builder.finishEnrollSession(succeeded && builder.hasLiveAuthHost() &&
-                                            successfulSoftwareRoutes.none { it.runtime?.isRetired == true })
                                 } finally {
                                     ExecutorHelper.post { complete() }
                                 }
@@ -1359,14 +1373,20 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                         }
                         enrollmentSucceeded = true
                         val generation = selectedCredentialGeneration
+                        successCredentialGeneration = generation
                         val accessibilityCancellation = generation?.let {
                             selectedCredentialCancellation(R.string.biometriccompat_untrusted_a11y_error)
                         }
                         completion.finish {
-                            if (generation != null && generation != A11yDetection.settingsGeneration) {
+                            if (setupFlow && enrollmentCommitFailed) {
+                                callbackOuter.onFailed(delivered.mapTo(LinkedHashSet()) {
+                                    AuthenticationResult(it.type, reason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE)
+                                })
+                            } else if (generation != null && generation != A11yDetection.settingsGeneration) {
                                 callbackOuter.onCanceled(accessibilityCancellation.orEmpty())
                             } else if (host.isDestroyed || host.isFinishing ||
-                                successfulSoftwareRoutes.any { it.runtime?.isRetired == true }
+                                successfulSoftwareRoutes.any { it.runtime?.isRetired == true } ||
+                                (setupFlow && !enrollmentCommitted)
                             ) {
                                 callbackOuter.onCanceled(emptyEffectiveBiometricCancellationResults(
                                     delivered.mapNotNullTo(LinkedHashSet()) { it.type }
@@ -1527,11 +1547,16 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             if (isCurrentAuthFlow(authFlowId)) {
                 runAuthPreflightStages(
                     shouldPrepareModules = shouldPrepareModules,
-                    checkPermissions = { next ->
+                    prepareRoutes = { next ->
                         readFlowStatus(authFlowId, callback, builder::prepareRoutes) {
-                            checkPermissions(callback, authFlowId, next)
+                            if (builder.getBiometricAuthRequest().confirmation == BiometricConfirmation.ALL) {
+                                // Freeze the selected factors before permission and sensor pruning.
+                                builder.freezeAuthenticationRequirements()
+                            }
+                            next()
                         }
                     },
+                    checkPermissions = { next -> checkPermissions(callback, authFlowId, next) },
                     checkSensor = { next ->
                         checkSensor(callback, authFlowId) {
                             readFlowStatus(authFlowId, callback, builder::prepareRoutes) {
@@ -1594,6 +1619,11 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         authFlowId: Long
     ): Boolean {
         if (builder.enroll && awaitingSystemEnrollment) return false
+        val missingRequiredTypes = builder.missingAuthenticationTrustResults()
+        if (missingRequiredTypes.isNotEmpty()) {
+            dispatchAfterFlowFinished({ finishAuthFlow(authFlowId) }, { callback.onFailed(missingRequiredTypes) })
+            return true
+        }
         if (!builder.enroll && builder.getAllAvailableTypes().isNotEmpty() &&
             builder.getEligibleAuthenticationTypes().isEmpty()) {
             val failures = builder.getAllAvailableTypes().mapTo(LinkedHashSet()) {
@@ -2511,10 +2541,14 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         private var behaviorSignatureContainer = WeakReference<ViewGroup?>(null)
         private val confirmedEnrollTypes = Collections.synchronizedSet(LinkedHashSet<BiometricType>())
         private val rollbackEligibleEnrollTypes = LinkedHashSet<BiometricType>()
-        private fun newEnrollmentSession() = EnrollmentRollbackSession<SoftwareBiometricModule>(
-            start = { it.trackEnrollmentRollback() },
-            finish = { module, scope, succeeded -> module.finishEnrollmentRollback(scope, succeeded) }
-        )
+        private fun newEnrollmentSession(): EnrollmentRollbackSession<SoftwareBiometricModule> {
+            val transaction = SoftwareBiometricEnrollmentVisibility.commits.newTransaction()
+            return EnrollmentRollbackSession(
+                start = { it.trackEnrollmentRollback(transaction) },
+                finish = { module, scope, succeeded -> module.finishEnrollmentRollback(scope, succeeded) },
+                transaction = transaction
+            )
+        }
         private var softwareEnrollments = newEnrollmentSession()
         internal var voicePhrase: CharSequence? = null
         internal var isUIOpened = AtomicBoolean(false)
@@ -2949,10 +2983,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
         internal fun hasTrackedEnrollments(): Boolean = softwareEnrollments.hasTrackedProviders()
 
-        internal fun finishEnrollSession(succeeded: Boolean) {
+        internal fun finishEnrollSession(succeeded: Boolean, stillOwned: () -> Boolean = { true }): Boolean {
             // Persistence can precede success delivery in every UI path, including staged
             // and silent setup. Commit only when the entire outer setup succeeds.
-            softwareEnrollments.finish(succeeded)
+            return softwareEnrollments.finish(succeeded, stillOwned)
         }
 
         internal fun getEnrolledHardwareScopeTypes(): Set<BiometricType> {

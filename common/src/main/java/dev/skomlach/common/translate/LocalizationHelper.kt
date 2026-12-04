@@ -104,11 +104,12 @@ object LocalizationHelper {
 
     fun fetchFromWeb(url: String): String? {
         if (!LibraryNetworkPolicy.networkEnabled) return null
-        return fetchFromWebWithRedirects(url, 0)
+        return WebFetchDeadline.run { fetchFromWebWithRedirects(url, it, 0) }
     }
 
     private fun fetchFromWebWithRedirects(
         url: String,
+        deadline: WebFetchDeadline,
         redirectCount: Int,
         retryCount: Int = 0
     ): String? {
@@ -119,7 +120,8 @@ object LocalizationHelper {
         val maxRetries = 3
         var urlConnection: HttpURLConnection? = null
         try {
-            urlConnection = NetworkApi.createConnection(url, 5000)
+            urlConnection = NetworkApi.createConnection(url, minOf(5_000, deadline.remainingMillis()))
+            deadline.attach(urlConnection)
             urlConnection.requestMethod = "GET"
             urlConnection.instanceFollowRedirects = false
 
@@ -132,8 +134,9 @@ object LocalizationHelper {
             val responseCode = urlConnection.responseCode
             if (responseCode == 429 && retryCount < maxRetries) {
                 val delay = webRetryDelayMillis(urlConnection.getHeaderField("Retry-After"), retryCount)
-                urlConnection.disconnect()
+                deadline.disconnect(urlConnection)
                 urlConnection = null
+                if (delay >= deadline.remainingMillis()) return null
 
                 LogCat.log("LocalizationHelper: 429 Too Many Requests. Retrying in $delay ms... (Attempt ${retryCount + 1})")
 
@@ -143,7 +146,7 @@ object LocalizationHelper {
                     Thread.currentThread().interrupt()
                     return null
                 }
-                return fetchFromWebWithRedirects(url, redirectCount, retryCount + 1)
+                return fetchFromWebWithRedirects(url, deadline, redirectCount, retryCount + 1)
             } else if (
                 responseCode == HttpURLConnection.HTTP_MOVED_TEMP ||
                 responseCode == HttpURLConnection.HTTP_MOVED_PERM ||
@@ -171,13 +174,14 @@ object LocalizationHelper {
                 }
 
                 LogCat.log("Following web redirect")
-                urlConnection.disconnect()
-                return fetchFromWebWithRedirects(target, redirectCount + 1)
+                deadline.disconnect(urlConnection)
+                urlConnection = null
+                return fetchFromWebWithRedirects(target, deadline, redirectCount + 1)
             }
 
             if (responseCode == HttpURLConnection.HTTP_OK) {
                 urlConnection.inputStream.use { inputStream ->
-                    return BoundedWebResponse.readUtf8(inputStream).also {
+                    return BoundedWebResponse.readUtf8(inputStream) { deadline.remainingMillis() }.also {
                         if (it == null) LogCat.logError("Blocked oversized web response")
                     }
                 }
@@ -187,7 +191,7 @@ object LocalizationHelper {
         } catch (e: Throwable) {
             logFailure(e)
         } finally {
-            urlConnection?.disconnect()
+            urlConnection?.let(deadline::disconnect)
         }
         return null
     }

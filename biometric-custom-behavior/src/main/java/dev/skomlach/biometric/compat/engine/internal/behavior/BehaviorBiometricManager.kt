@@ -36,6 +36,7 @@ class BehaviorBiometricManager internal constructor(
     )
 
     override val biometricType: BiometricType = BiometricType.BIOMETRIC_BEHAVIOR
+    override val supportsStagedEnrollment: Boolean = true
     override val priority: Int = PRIORITY_BELOW_SYSTEM_HARDWARE
     override val securityProfile: SoftwareBiometricSecurityProfile =
         SoftwareBiometricSecurityProfile.passiveCompatibility(BiometricType.BIOMETRIC_BEHAVIOR)
@@ -110,8 +111,7 @@ class BehaviorBiometricManager internal constructor(
 
         // Callers may clear their Bundle and arrays as soon as authenticate returns.
         val capture = snapshotCapture(extra)
-        worker.execute {
-            if (!session.isActive) return@execute
+        val queued = session.enqueueCapture(worker) {
             try {
                 check(!BiometricPromptCompat.hasDetectedRuntimeHooks()) { "Behavior authentication rejected by runtime hook policy" }
                 authenticateWithStorage(crypto, ownedCallback, capture, session, resultHandler)
@@ -120,6 +120,10 @@ class BehaviorBiometricManager internal constructor(
                 finishWithError(ownedCallback, CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
                     localized(R.string.biometriccompat_behavior_help_unavailable))
             }
+        }
+        if (!queued) {
+            finishWithError(ownedCallback, CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+                localized(R.string.biometriccompat_behavior_help_unavailable))
         }
     }
 

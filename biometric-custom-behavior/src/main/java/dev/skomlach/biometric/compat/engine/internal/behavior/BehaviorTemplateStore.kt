@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat.engine.internal.behavior
 
 import dev.skomlach.common.storage.editProtected
 import dev.skomlach.common.storage.protectedKeys
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
 import dev.skomlach.common.storage.visitProtectedStrings
 import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 import android.content.SharedPreferences
@@ -27,10 +28,11 @@ class BehaviorTemplateStore internal constructor(preferences: () -> SharedPrefer
     fun hasTemplate(): Boolean = templateNames().isNotEmpty()
 
     fun templateNames(): Collection<String> {
-        val keys = prefs.protectedKeys().filter { it.startsWith(TEMPLATE_PREFIX) }
-        return keys
+        val ids = prefs.protectedKeys().filter { it.startsWith(TEMPLATE_PREFIX) }
             .map { it.removePrefix(TEMPLATE_PREFIX) }
-            .sorted()
+        return SoftwareBiometricEnrollmentVisibility.visiblePreferenceIds(
+            ids, STORAGE_NAME, WORK_SCOPE.lock, prefs, TEMPLATE_PREFIX
+        ).sorted()
     }
 
     fun loadTemplates(): List<Pair<String, BehaviorSample>> = buildList {
@@ -42,10 +44,13 @@ class BehaviorTemplateStore internal constructor(preferences: () -> SharedPrefer
 
     // Existing installations may be above the write limit. Authenticate every record in turn.
     internal fun visitProfiles(visit: (String, List<BehaviorSample>) -> Boolean) {
+        val visible = templateNames().toSet()
         prefs.visitProtectedStrings(TEMPLATE_PREFIX) { key, raw ->
+            val id = key.removePrefix(TEMPLATE_PREFIX)
+            if (id !in visible) return@visitProtectedStrings true
             val samples = raw?.let { deserializeTemplates(it) }.orEmpty()
             if (samples.isEmpty()) throw ProtectedStorageUnavailableException("Invalid behavior enrollment record")
-            visit(key.removePrefix(TEMPLATE_PREFIX), samples)
+            visit(id, samples)
         }
     }
 

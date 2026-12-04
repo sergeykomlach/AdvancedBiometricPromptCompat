@@ -5,6 +5,12 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ZkFingerSessionSupportTest {
+    @org.junit.Test
+    fun detachmentDoesNotReadOrReportAProviderLockout() {
+        assertNull(readConnectedZkLockout(false) { error("Detached scanner has no active lockout state") })
+        assertEquals(9, readConnectedZkLockout(true) { 9 })
+    }
+
 
     @Test
     fun `sanitizeZkEnrollmentTag rejects blank input`() {

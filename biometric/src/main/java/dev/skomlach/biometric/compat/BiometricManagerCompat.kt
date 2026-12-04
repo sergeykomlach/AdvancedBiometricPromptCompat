@@ -305,10 +305,9 @@ object BiometricManagerCompat {
     private fun directAuthRouteState(api: BiometricAuthRequest): BiometricAuthRouteState {
         val access = HardwareAccessImpl.getInstance(api)
         val baseState = access.authState
-        val state = baseState.copy(
-            permanentlyLocked = baseState.permanentlyLocked ||
-                    BiometricErrorLockoutPermanentFix.isBiometricSensorPermanentlyLocked(api.type)
-        )
+        val state = if (api.provider == BiometricProviderType.SOFTWARE) baseState
+            else baseState.copy(permanentlyLocked = baseState.permanentlyLocked ||
+                    BiometricErrorLockoutPermanentFix.isBiometricSensorPermanentlyLocked(api.type))
         return BiometricAuthRouteState(
             request = api,
             source = when (api.api) {

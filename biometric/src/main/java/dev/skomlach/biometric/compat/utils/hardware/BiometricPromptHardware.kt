@@ -353,18 +353,12 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
         type: BiometricType,
         result: BiometricModalityDetector.Result
     ): Boolean {
+        if (type == BiometricType.BIOMETRIC_FACE) {
+            return LegacyBiometric.hasEnrolledLegacyFace() || result.enrolledLikely
+        }
         BiometricPromptCompat.deviceInfo?.let {
             if (it.sensors.isNotEmpty()) {
                 return when (type) {
-                    BiometricType.BIOMETRIC_FACE -> {
-                        if (isSamsungDeviceModel(it.model)) {
-                            result.enrolledLikely || isAnyBiometricEnrolled(canAuthenticate)
-                        } else if (it.model.startsWith("Google Pixel", ignoreCase = true)) {
-                            result.enrolledLikely || isAnyBiometricEnrolled(canAuthenticate)
-                        } else
-                            result.enrolledLikely
-                    }
-
                     BiometricType.BIOMETRIC_IRIS -> {
                         if (isSamsungDeviceModel(it.model)) {
                             result.enrolledLikely || isAnyBiometricEnrolled(canAuthenticate)
@@ -377,7 +371,6 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             }
         }
         return when (type) {
-            BiometricType.BIOMETRIC_FACE,
             BiometricType.BIOMETRIC_IRIS -> result.enrolledLikely
 
             BiometricType.BIOMETRIC_VOICE,
@@ -685,8 +678,6 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             }
             if (officialFeature) reasons += "feature:android.hardware.biometrics.face"
 
-            val auth = authState(context)
-
             val strings = biometricStrings(context)
             val (faceScore, faceTokens) = scoreLocalizedStrings(
                 strings = strings,
@@ -711,11 +702,8 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
 
             val hardwarePresent = officialFeature || vendorFaceFeature.isNotEmpty()
 
-            val enrolledLikely = when {
-                faceScore >= 3 && (auth.weakSuccess || auth.strongSuccess) -> true
-                auth.noneEnrolled -> false
-                else -> false
-            }
+            // Settings labels describe supported hardware even with no face enrolled.
+            val enrolledLikely = hasFaceAuthenticationButton(context)
 
             val confidence = when {
                 officialFeature && faceScore >= 3 -> Confidence.CONFIRMED
@@ -733,6 +721,24 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
                 reasons = reasons
             )
         }
+
+        private fun hasFaceAuthenticationButton(context: Context): Boolean = runCatching {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@runCatching false
+            val manager = BiometricManager.from(context)
+            val faceLabel = context.resources.getIdentifier("face_app_setting_name", "string", "android")
+                .takeIf { it != 0 }?.let(context::getText)?.toString()
+            listOf(BiometricManager.Authenticators.BIOMETRIC_WEAK,
+                BiometricManager.Authenticators.BIOMETRIC_STRONG).any { authenticators ->
+                val label = manager.getStrings(authenticators)?.buttonLabel?.toString()
+                    ?: return@any false
+                val faceOnly = label == faceLabel || (
+                    scoreLocalizedStrings(listOf(label), BiometricType.BIOMETRIC_FACE).first >= 3 &&
+                        scoreLocalizedStrings(listOf(label), BiometricType.BIOMETRIC_FINGERPRINT).first == 0 &&
+                        scoreLocalizedStrings(listOf(label), BiometricType.BIOMETRIC_IRIS).first == 0
+                )
+                faceOnly && manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+            }
+        }.getOrDefault(false)
 
         private fun detectIris(context: Context): Result {
             val pm = context.packageManager

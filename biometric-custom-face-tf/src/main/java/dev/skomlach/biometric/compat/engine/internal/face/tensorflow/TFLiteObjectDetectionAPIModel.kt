@@ -25,6 +25,7 @@ import android.graphics.RectF
 import android.util.Base64
 import android.util.Pair
 import dev.skomlach.common.storage.editProtected
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
 import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 import dev.skomlach.biometric.custom.face.tf.BuildConfig
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -288,8 +289,9 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
     }
 
     @Synchronized override fun registeredCount(): Int = registered.size
-    @Synchronized override fun hasRegistered(): Boolean = registered.isNotEmpty()
-    @Synchronized override fun getEnrolls(): Set<String> = registered.keys.filterNotNull().toSet()
+    @Synchronized override fun hasRegistered(): Boolean = getEnrolls().isNotEmpty()
+    @Synchronized override fun getEnrolls(): Set<String> = registered.keys.filterNotNull()
+        .filterTo(LinkedHashSet(), SoftwareBiometricEnrollmentVisibility::isVisible)
 
     @Synchronized override fun delete(name: String?) {
         deleteStoredTemplates(name)
@@ -329,7 +331,7 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
         var ret: Pair<String, Float>? = null
         for ((name, recognition) in registered.entries) {
             val knownEmb = (recognition?.extra as? Array<FloatArray>)?.firstOrNull()
-            if (knownEmb != null && name != null) {
+            if (knownEmb != null && name != null && SoftwareBiometricEnrollmentVisibility.isVisible(name)) {
                 var distance = 0f
                 for (i in emb.indices) {
                     val diff = emb[i] - knownEmb[i]

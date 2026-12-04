@@ -40,6 +40,7 @@ class SherpaOnnxBiometricManager(
             ?: SoftwareBiometricInitializationState.READY
 
     override val biometricType: BiometricType = BiometricType.BIOMETRIC_VOICE
+    override val supportsStagedEnrollment: Boolean = true
     override val priority: Int = modulePriority
     override val securityProfile: SoftwareBiometricSecurityProfile =
         SoftwareBiometricSecurityProfile.passiveCompatibility(BiometricType.BIOMETRIC_VOICE)
@@ -199,8 +200,7 @@ class SherpaOnnxBiometricManager(
         val samples = VoiceSample.fromBundleSamples(extra)
         val isEnrollment = extra?.getBoolean(IS_ENROLLMENT_KEY, false) == true
         val enrollmentTag = extra?.getString(ENROLLMENT_TAG_KEY)
-        worker.execute {
-            if (!session.isActive) return@execute
+        val queued = session.enqueueCapture(worker) {
             try {
                 authenticateWithStorage(session, crypto, workerCallback, samples, isEnrollment, enrollmentTag)
             } catch (error: Exception) {
@@ -212,6 +212,10 @@ class SherpaOnnxBiometricManager(
                 finishWithError(workerCallback, CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
                     localized(R.string.biometriccompat_voice_help_unavailable))
             }
+        }
+        if (!queued) {
+            finishWithError(workerCallback, CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+                localized(R.string.biometriccompat_voice_help_unavailable))
         }
     }
 

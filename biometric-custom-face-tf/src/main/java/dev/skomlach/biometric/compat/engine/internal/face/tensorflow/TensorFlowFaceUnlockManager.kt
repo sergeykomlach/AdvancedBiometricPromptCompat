@@ -21,6 +21,7 @@ import com.google.mlkit.vision.face.FaceLandmark
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollment
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricAssuranceLevel
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricSecurityProfile
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
@@ -54,19 +55,23 @@ class TensorFlowFaceUnlockManager(
 
     override val priority: Int = PRIORITY_BELOW_SYSTEM_HARDWARE
     override val securityProfile: SoftwareBiometricSecurityProfile
-        get() = SoftwareBiometricSecurityProfile(
+        get() = captureSecurityProfile(trustedCaptureForAuthentication)
+    override val trustedCaptureForAuthentication: Boolean
+        get() = frameProvider is RealCameraProvider
+
+    private fun captureSecurityProfile(trustedCapture: Boolean): SoftwareBiometricSecurityProfile =
+        SoftwareBiometricSecurityProfile(
             biometricType = BiometricType.BIOMETRIC_FACE,
-            assurance = if (effectiveConfig.base.faceChallengeEnabled) {
-                SoftwareBiometricAssuranceLevel.ACTIVE_CHALLENGE
-            } else {
-                SoftwareBiometricAssuranceLevel.PASSIVE_MATCH
+            assurance = when {
+                !trustedCapture -> SoftwareBiometricAssuranceLevel.LEGACY_COMPATIBILITY
+                effectiveConfig.base.faceChallengeEnabled -> SoftwareBiometricAssuranceLevel.ACTIVE_CHALLENGE
+                else -> SoftwareBiometricAssuranceLevel.PASSIVE_MATCH
             },
-            requiresTrustedCapture = true,
-            allowsCompatibilityCapture = false,
+            requiresTrustedCapture = trustedCapture,
+            allowsCompatibilityCapture = !trustedCapture,
             supportsCryptoObject = false,
             maxCaptureDurationMs = 30_000L
         )
-    override val trustedCaptureForAuthentication: Boolean = true
 
     companion object {
         private const val TAG = "TensorFlowFaceUnlockManager"
@@ -397,6 +402,7 @@ class TensorFlowFaceUnlockManager(
 
     override fun getPermissions(): List<String> = listOf(Manifest.permission.CAMERA)
     override val biometricType: BiometricType = BiometricType.BIOMETRIC_FACE
+    override val supportsStagedEnrollment: Boolean = true
 
     override fun prepareForAuthentication(callback: PreparationCallback) {
         val mainHandler = Handler(Looper.getMainLooper())
@@ -483,14 +489,8 @@ class TensorFlowFaceUnlockManager(
         return recognitionModelAvailable && frameProvider.isHardwareCapabilityAvailable()
     }
 
-    override fun hasEnrolledBiometric(): Boolean {
-        val json = getProtectedPreferences(TFLiteObjectDetectionAPIModel.STORAGE_NAME)
-            .getString(REGISTERED_TEMPLATES_PREF_KEY, null)
-        return hasUsableFaceEnrollment(
-            json,
-            dev.skomlach.common.permissions.PermissionUtils.INSTANCE.hasSelfPermissions(Manifest.permission.CAMERA)
-        )
-    }
+    override fun hasEnrolledBiometric(): Boolean = getEnrolls().isNotEmpty() &&
+        dev.skomlach.common.permissions.PermissionUtils.INSTANCE.hasSelfPermissions(Manifest.permission.CAMERA)
     override fun getManagers(): Set<Any> = emptySet()
 
     override fun remove(extra: Bundle?) {
@@ -513,10 +513,15 @@ class TensorFlowFaceUnlockManager(
         }
     }
 
-    override fun getEnrolls(): Collection<String> = readStoredFaceEnrollmentIds(
-        getProtectedPreferences(TFLiteObjectDetectionAPIModel.STORAGE_NAME)
-            .getString(REGISTERED_TEMPLATES_PREF_KEY, null)
-    )
+    override fun getEnrolls(): Collection<String> {
+        val namespace = TFLiteObjectDetectionAPIModel.STORAGE_NAME
+        val ids = readStoredFaceEnrollmentIds(
+            getProtectedPreferences(namespace).getString(REGISTERED_TEMPLATES_PREF_KEY, null)
+        )
+        return SoftwareBiometricEnrollmentVisibility.visibleIds(ids, namespace) { abandoned ->
+            abandoned.forEach { TFLiteObjectDetectionAPIModel.deleteStoredTemplates(it) }
+        }
+    }
 
     override fun getEnrollmentSnapshot(): SoftwareBiometricEnrollment =
         SoftwareBiometricEnrollment.read { getEnrolls() }
@@ -547,6 +552,7 @@ class TensorFlowFaceUnlockManager(
             }
         }
         val arguments = extra?.let(::Bundle)
+        val provider = frameProvider
         val cancelAttempt = {
             workerCallback.onAuthenticationCancelled()
             sessionOwner.release(operation)
@@ -565,7 +571,7 @@ class TensorFlowFaceUnlockManager(
             frameSession = session
             authCallback = workerCallback
             try {
-                authenticateWithStorage(arguments)
+                authenticateWithStorage(arguments, provider)
             } catch (error: ProtectedStorageUnavailableException) {
                 onProtectedStorageUnavailable(error)
             } catch (error: Exception) {
@@ -580,7 +586,7 @@ class TensorFlowFaceUnlockManager(
         }
     }
 
-    private fun authenticateWithStorage(extra: Bundle?) {
+    private fun authenticateWithStorage(extra: Bundle?, provider: IFrameProvider) {
         isSessionActive.set(true)
         clearAntiSpoofingWindow()
         processedFrameCounter = 0
@@ -613,7 +619,13 @@ class TensorFlowFaceUnlockManager(
         enrollmentTag = sanitizeEnrollmentTag(extra?.getString(ENROLLMENT_TAG_KEY))
             ?: "face${registeredTemplates + 1}"
 
-        val usesRealCameraProvider = frameProvider is RealCameraProvider
+        val usesRealCameraProvider = provider is RealCameraProvider
+        if (!permitsCaptureForRequest(extra, captureSecurityProfile(usesRealCameraProvider), usesRealCameraProvider)) {
+            onAuthenticationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+                context.getString(dev.skomlach.biometric.compat.R.string.biometriccompat_authentication_trust_required))
+            stopAuthentication()
+            return
+        }
         when (
             resolveTensorFlowFacePreflightIssue(
                 isHardwareDetected = isHardwareDetected(),
@@ -706,7 +718,6 @@ class TensorFlowFaceUnlockManager(
         restartFaceChallenge()
         val session = frameSession ?: return
         if (!canStartAuthenticationSession()) return
-        val provider = frameProvider
         runningProvider = provider
         (provider as? CaptureContinuityProvider)?.setCaptureDiscontinuityListener {
             onCaptureDiscontinuity(session)

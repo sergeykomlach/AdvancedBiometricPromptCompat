@@ -29,6 +29,7 @@ import dev.skomlach.biometric.compat.AuthenticationTrustContext
 import dev.skomlach.biometric.compat.softwareBiometricHardwareBackedCryptoUnsupportedDescription
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollment
+import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentCommits
 import dev.skomlach.biometric.compat.custom.requireReadable
 import dev.skomlach.common.storage.SharedPreferenceProvider
 import dev.skomlach.common.storage.editProtected
@@ -56,7 +57,6 @@ import dev.skomlach.biometric.compat.engine.LegacyBiometricInitListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModuleState
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
-import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.misc.ExecutorHelper
@@ -159,8 +159,9 @@ class SoftwareBiometricModule internal constructor(
     private var enrollBundle: Bundle? = null
     private var enrollmentRollbackScope: EnrollmentRollbackScope? = null
 
-    internal fun trackEnrollmentRollback(): EnrollmentRollbackScope =
-        EnrollmentRollbackScope().also { enrollmentRollbackScope = it }
+    internal fun trackEnrollmentRollback(transaction: SoftwareEnrollmentCommits.Transaction): EnrollmentRollbackScope =
+        EnrollmentRollbackScope(transaction.takeIf { manager?.supportsStagedEnrollment == true })
+            .also { enrollmentRollbackScope = it }
 
     internal fun finishEnrollmentRollback(scope: EnrollmentRollbackScope, succeeded: Boolean) {
         if (enrollmentRollbackScope === scope) enrollmentRollbackScope = null
@@ -208,7 +209,7 @@ class SoftwareBiometricModule internal constructor(
     override val isLockOut: Boolean
         get() {
             val result = try {
-                super.isLockOut || manager?.isLockedOut() == true
+                manager?.isLockedOut() == true
             } catch (e: Throwable) {
                 true
             }
@@ -242,7 +243,7 @@ class SoftwareBiometricModule internal constructor(
 
     override fun getModuleState(): BiometricModuleState = readSoftwareModuleState(
         managerPresent = manager != null,
-        moduleLockedOut = super.isLockOut,
+        moduleLockedOut = false,
         hardwareDetected = { manager?.isHardwareDetected() == true },
         hasEnrollment = {
             requireReadableEnrollment()
@@ -413,20 +414,25 @@ class SoftwareBiometricModule internal constructor(
                 val signalObject =
                     (cancellationSignal.cancellationSignalObject as android.os.CancellationSignal?)
                         ?: throw IllegalArgumentException("CancellationSignal can't be null")
+                // Recheck after preparation: unavailable templates must never reach the provider.
+                readable.getOrThrow()
+                val scope = enrollmentRollbackScope
+                val enrollmentId = if (bundle?.getBoolean(BundleBuilder.ENROLL, false) == true) {
+                    scope?.nextId() ?: provisionalEnrollment { name -> name }
+                } else null
+                val extras = convertBundleToCustom(scope, enrollmentId)
+                    ?: throw IllegalArgumentException("Bundle should be not NULL")
                 val callback: AbstractSoftwareBiometricManager.AuthenticationCallback =
                     AuthCallback(
                         biometricCryptoObject,
                         restartPredicate,
                         cancellationSignal,
                         listener,
-                        sessionToken
+                        sessionToken,
+                        onEnrollmentSucceeded = { enrollmentId?.let { scope?.confirm(it) } }
                     )
 
                 d("$name.authenticate:  Crypto=$crypto")
-                // Recheck after preparation: unavailable templates must never reach the provider.
-                readable.getOrThrow()
-                val extras = convertBundleToCustom()
-                    ?: throw IllegalArgumentException("Bundle should be not NULL")
                 if (!isAuthenticationActive(listener) || !sessionGuard.isActive(sessionToken) || cancellationSignal.isCanceled) return
                 authCallTimestamp.set(System.currentTimeMillis())
                 it.authenticate(
@@ -462,24 +468,19 @@ class SoftwareBiometricModule internal constructor(
         return this?.cipher != null || this?.mac != null || this?.signature != null
     }
 
-    private fun convertBundleToCustom(): Bundle? {
+    private fun convertBundleToCustom(scope: EnrollmentRollbackScope?, enrollmentId: String?): Bundle? {
 
         var extras = bundle
 
-        if (bundle?.getBoolean(
-                BundleBuilder.ENROLL,
-                false
-            ) == true
-        ) {
+        if (enrollmentId != null) {
             extras = Bundle(bundle ?: Bundle()).apply {
                 // Provisional enrollment must never replace an existing template or use
                 // a null tag whose rollback means "remove all" in a software manager.
-                provisionalEnrollment { name -> manager?.getEnrollBundle(name) }
-                    ?.let { putAll(it) }
+                manager?.getEnrollBundle(enrollmentId)?.let { putAll(it) }
             }
             enrollBundle = extras
             val enrolledExtras = extras
-            enrollmentRollbackScope?.record {
+            scope?.record(enrollmentId) {
                 runCatching { manager?.remove(enrolledExtras) }.onFailure { e(it) }
             }
         } else enrollBundle = null
@@ -493,7 +494,8 @@ class SoftwareBiometricModule internal constructor(
         private val cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?,
         private val sessionToken: SoftwareBiometricSessionToken,
-        private val sessionTimeout: Runnable = timeoutRunnable
+        private val sessionTimeout: Runnable = timeoutRunnable,
+        private val onEnrollmentSucceeded: () -> Unit = {}
     ) : SoftwareBiometricSessionCallback(
         SoftwareBiometricCallbackGate(
             sessionGuard, sessionToken,
@@ -524,17 +526,7 @@ class SoftwareBiometricModule internal constructor(
                 return
             errorTs = tmp
             val code = if (errMsgId < 1000) errMsgId else errMsgId % 1000
-            if (code == CUSTOM_BIOMETRIC_ERROR_LOCKOUT || code == CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT) {
-                readOwnedAuthStatus(dispatchBackground, dispatchMain,
-                    { callbackGate.canDispatch() && isAuthenticationCurrent(listener) }, {
-                        if (code == CUSTOM_BIOMETRIC_ERROR_LOCKOUT) lockout()
-                        else BiometricErrorLockoutPermanentFix.setBiometricSensorPermanentlyLocked(biometricMethod.biometricType)
-                    }
-                ) {
-                    it.onFailure { error -> e(error) }
-                    processAuthenticationError(code, errString)
-                }
-            } else processAuthenticationError(code, errString)
+            processAuthenticationError(code, errString)
         }
 
         private fun processAuthenticationError(code: Int, errString: CharSequence?) {
@@ -632,9 +624,7 @@ class SoftwareBiometricModule internal constructor(
                         readOwnedAuthStatus(dispatchBackground, dispatchMain,
                             { callbackGate.canDispatch() && isAuthenticationCurrent(listener) },
                             {
-                                val resolved = resolveSoftwareFailureReason(reason, manager?.getLockoutError())
-                                if (resolved == AuthenticationFailureReason.LOCKED_OUT) lockout()
-                                resolved
+                                resolveSoftwareFailureReason(reason, manager?.getLockoutError())
                             }
                         ) { resolved ->
                             finishFailure(resolved.getOrDefault(reason), errString)
@@ -693,6 +683,7 @@ class SoftwareBiometricModule internal constructor(
                     )
                     return
                 }
+                onEnrollmentSucceeded()
                 listener?.onSuccess(
                     tag(),
                     BiometricCryptoObject(

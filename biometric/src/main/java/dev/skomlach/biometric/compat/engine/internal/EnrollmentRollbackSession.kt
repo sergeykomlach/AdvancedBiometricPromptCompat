@@ -1,9 +1,12 @@
 package dev.skomlach.biometric.compat.engine.internal
 
+import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentCommits
+
 /** Tracks started providers, not delivered success callbacks, for one whole setup flow. */
 internal class EnrollmentRollbackSession<K>(
     private val start: (K) -> EnrollmentRollbackScope,
-    private val finish: (K, EnrollmentRollbackScope, Boolean) -> Unit
+    private val finish: (K, EnrollmentRollbackScope, Boolean) -> Unit,
+    private val transaction: SoftwareEnrollmentCommits.Transaction? = null
 ) {
     private val scopes = LinkedHashMap<K, EnrollmentRollbackScope>()
     private var finished = false
@@ -17,12 +20,24 @@ internal class EnrollmentRollbackSession<K>(
         return scopes.getOrPut(owner) { start(owner) }
     }
 
-    fun finish(succeeded: Boolean) {
+    fun finish(succeeded: Boolean, stillOwned: () -> Boolean = { true }): Boolean {
         val pending = synchronized(this) {
-            if (finished) return
+            if (finished) return false
             finished = true
             scopes.toMap().also { scopes.clear() }
         }
-        pending.forEach { (owner, scope) -> finish(owner, scope, succeeded) }
+        var accepted = false
+        try {
+            accepted = succeeded && (transaction?.publish(
+                pending.values.mapNotNullTo(LinkedHashSet()) { it.freezeApprovedId() }, stillOwned
+            ) ?: stillOwned())
+            return accepted
+        } finally {
+            try {
+                pending.forEach { (owner, scope) -> finish(owner, scope, accepted) }
+            } finally {
+                transaction?.close()
+            }
+        }
     }
 }

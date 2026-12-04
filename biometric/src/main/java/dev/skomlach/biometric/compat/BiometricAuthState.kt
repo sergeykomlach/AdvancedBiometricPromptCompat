@@ -239,17 +239,20 @@ internal fun AtomicBoolean.finishAuthFlowIfCurrent(
 
 internal fun runAuthPreflightStages(
     shouldPrepareModules: () -> Boolean,
+    prepareRoutes: ((() -> Unit) -> Unit) = { next -> next() },
     checkPermissions: ((() -> Unit) -> Unit),
     checkSensor: ((() -> Unit) -> Unit),
     prepareModulesTask: ((() -> Unit) -> Unit),
     authenticate: () -> Unit
 ) {
-    checkPermissions {
-        checkSensor {
-            if (shouldPrepareModules()) {
-                prepareModulesTask(authenticate)
-            } else {
-                authenticate()
+    prepareRoutes {
+        checkPermissions {
+            checkSensor {
+                if (shouldPrepareModules()) {
+                    prepareModulesTask(authenticate)
+                } else {
+                    authenticate()
+                }
             }
         }
     }

@@ -18,6 +18,7 @@ import android.util.Base64
 import androidx.core.content.ContextCompat
 import dev.skomlach.common.storage.editProtected
 import dev.skomlach.common.storage.protectedKeys
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
 import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
@@ -225,6 +226,7 @@ class ZkFingerUnlockManager(
     }
 
     override val biometricType: BiometricType = BiometricType.BIOMETRIC_FINGERPRINT
+    override val supportsStagedEnrollment: Boolean = true
 
     override fun isHardwareDetected(): Boolean {
         return resolveZkHardwareDetected(
@@ -245,7 +247,7 @@ class ZkFingerUnlockManager(
         operationOwner.revoke {
             templateOperations.revoke {
                 if (tag.isNullOrBlank()) {
-                    val ids = getEnrolls()
+                    val ids = storedTemplateIds()
                     prefs.editProtected { ids.forEach { remove(TEMPLATE_PREFIX + it) } }
                     nativeHandler.post { runCatching { sdkOrNull()?.clear() } }
                 } else {
@@ -263,12 +265,14 @@ class ZkFingerUnlockManager(
         }
     }
 
-    override fun getEnrolls(): Collection<String> {
-        return prefs.protectedKeys()
+    private fun storedTemplateIds(): List<String> =
+        prefs.protectedKeys()
             .filter { it.startsWith(TEMPLATE_PREFIX) }
             .map { it.removePrefix(TEMPLATE_PREFIX) }
-            .sorted()
-    }
+
+    override fun getEnrolls(): Collection<String> = SoftwareBiometricEnrollmentVisibility.visiblePreferenceIds(
+        storedTemplateIds(), STORAGE_NAME, templateOperations.lock, prefs, TEMPLATE_PREFIX
+    ).sorted()
 
     override fun authenticate(
         crypto: CryptoObject?,
@@ -334,10 +338,10 @@ class ZkFingerUnlockManager(
         enrollmentTag = sanitizeZkEnrollmentTag(extra?.getString(ENROLLMENT_TAG_KEY)) ?: nextEnrollmentTag()
         enrollmentSamples.clear()
 
-        if (!isEnrolling && !hasEnrolledBiometric()) {
+        if (!isHardwareDetected()) {
             onAuthenticationError(
-                CUSTOM_BIOMETRIC_ERROR_NO_BIOMETRIC,
-                localized(R.string.biometriccompat_zkfinger_help_not_registered)
+                CUSTOM_BIOMETRIC_ERROR_HW_NOT_PRESENT,
+                localized(R.string.biometriccompat_zkfinger_help_sensor_not_found)
             )
             authCallback = null
             sessionConfig = null
@@ -345,10 +349,10 @@ class ZkFingerUnlockManager(
             return
         }
 
-        if (!isHardwareDetected()) {
+        if (!isEnrolling && !hasEnrolledBiometric()) {
             onAuthenticationError(
-                CUSTOM_BIOMETRIC_ERROR_HW_NOT_PRESENT,
-                localized(R.string.biometriccompat_zkfinger_help_sensor_not_found)
+                CUSTOM_BIOMETRIC_ERROR_NO_BIOMETRIC,
+                localized(R.string.biometriccompat_zkfinger_help_not_registered)
             )
             authCallback = null
             sessionConfig = null
@@ -726,9 +730,8 @@ class ZkFingerUnlockManager(
     private fun loadTemplatesIntoEngine(sdk: ZkFingerSdkBridge): Set<String> {
         check(sdk.init() == 0) { "ZKFinger template engine did not initialize" }
         check(sdk.clear() == 0) { "ZKFinger template engine could not clear its cache" }
-        return prefs.all.entries.filter { it.key.startsWith(TEMPLATE_PREFIX) }.mapTo(HashSet()) { (key, value) ->
-            val id = key.removePrefix(TEMPLATE_PREFIX)
-            val template = Base64.decode(value as String, Base64.NO_WRAP)
+        return getEnrolls().mapTo(HashSet()) { id ->
+            val template = Base64.decode(checkNotNull(prefs.getString(TEMPLATE_PREFIX + id, null)), Base64.NO_WRAP)
             check(id.isNotEmpty() && template.isNotEmpty() && sdk.save(template, id) == 0) {
                 "ZKFinger could not load a stored template"
             }
@@ -752,11 +755,7 @@ class ZkFingerUnlockManager(
     }
 
     private fun checkLockoutState(): Int? {
-        if (findSupportedDevice() == null) {
-            return CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
-        }
-
-        return getStoredLockoutError(prefs, lockoutPolicy)
+        return readConnectedZkLockout(findSupportedDevice() != null) { getStoredLockoutError(prefs, lockoutPolicy) }
     }
 
     override fun getLockoutError(): Int? = checkLockoutState()

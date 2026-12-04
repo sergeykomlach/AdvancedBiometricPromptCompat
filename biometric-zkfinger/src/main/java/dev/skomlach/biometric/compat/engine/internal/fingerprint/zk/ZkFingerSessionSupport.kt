@@ -19,6 +19,9 @@ internal fun sanitizeZkEnrollmentTag(tag: String?): String? {
     return sanitized?.takeIf { it.isNotBlank() }
 }
 
+internal fun readConnectedZkLockout(connected: Boolean, readLockout: () -> Int?): Int? =
+    if (connected) readLockout() else null
+
 internal fun resolveZkPermissionAction(packageName: String): String {
     return packageName + ZK_PERMISSION_SUFFIX
 }

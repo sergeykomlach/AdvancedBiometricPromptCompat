@@ -5,6 +5,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BiometricTrustPolicyTest {
+    @Test
+    fun allKeepsAnAdmittedFactorThatPreflightDisables() {
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val face = BiometricType.BIOMETRIC_FACE
+        var live = setOf(fingerprint, face)
+        var required: Set<BiometricType>? = null
+        var missing = emptySet<BiometricType>()
+
+        runAuthPreflightStages(
+            shouldPrepareModules = { false },
+            prepareRoutes = { next -> required = live.toSet(); next() },
+            checkPermissions = { next -> next() },
+            checkSensor = { next -> live = setOf(fingerprint); next() },
+            prepareModulesTask = { error("Preparation is unnecessary") },
+            authenticate = {
+                val completion = resolveAuthenticationTrustScope(BiometricConfirmation.ALL, required, live, null)
+                missing = completion - live
+            }
+        )
+        assertEquals(setOf(face), missing)
+    }
+
     private val behavior = BiometricType.BIOMETRIC_BEHAVIOR
     private val face = BiometricType.BIOMETRIC_FACE
     private val controlled = SoftwareBiometricSecurityProfile(face, SoftwareBiometricAssuranceLevel.PASSIVE_MATCH,

@@ -31,6 +31,7 @@ import dev.skomlach.common.translate.LocalizationHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import java.io.File
@@ -104,6 +105,7 @@ object DataProviders {
     }
 
     private val cacheLoads = HashMap<String, Deferred<Boolean>>()
+    private val refreshDispatcher = Dispatchers.IO.limitedParallelism(2)
 
     fun checkCache(url: String) {
         ExecutorHelper.scope.launch { checkCacheAwaited(url) }
@@ -112,7 +114,7 @@ object DataProviders {
     internal suspend fun checkCacheAwaited(url: String): Boolean {
         if (!LibraryNetworkPolicy.deviceDatasetRefreshEnabled) return false
         val pending = synchronized(cacheLoads) {
-            cacheLoads[url] ?: ExecutorHelper.scope.async(start = CoroutineStart.LAZY) {
+            cacheLoads[url] ?: ExecutorHelper.scope.async(refreshDispatcher, start = CoroutineStart.LAZY) {
                 refreshCache(url)
             }.also { request ->
                 cacheLoads[url] = request

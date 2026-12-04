@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat.engine.internal.sherpaonnx
 
 import dev.skomlach.common.storage.editProtected
 import dev.skomlach.common.storage.protectedKeys
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkScope
 import android.content.SharedPreferences
 import android.util.Base64
@@ -59,11 +60,14 @@ class VoiceTemplateStore internal constructor(
         voiceEnrollmentStatus(templateNames().map { prefs.getString(IDENTITY_PREFIX + it, null) }, identity)
     }
 
-    fun templateNames(): Collection<String> =
+    private fun storedTemplateNames(): List<String> =
         prefs.protectedKeys()
             .filter { it.startsWith(TEMPLATE_PREFIX) }
             .map { it.removePrefix(TEMPLATE_PREFIX) }
-            .sorted()
+
+    fun templateNames(): Collection<String> = SoftwareBiometricEnrollmentVisibility.visiblePreferenceIds(
+        storedTemplateNames(), STORAGE_NAME, storageLock, prefs, TEMPLATE_PREFIX, IDENTITY_PREFIX
+    ).sorted()
 
     fun loadTemplates(): List<VoiceTemplate> = synchronized(storageLock) {
         templateNames().flatMap { tag ->
@@ -131,7 +135,7 @@ class VoiceTemplateStore internal constructor(
         operationScope.revoke {
             prefs.editProtected {
                 if (tag.isNullOrBlank()) {
-                    templateNames().forEach {
+                    storedTemplateNames().forEach {
                         remove(TEMPLATE_PREFIX + it)
                         remove(IDENTITY_PREFIX + it)
                     }
