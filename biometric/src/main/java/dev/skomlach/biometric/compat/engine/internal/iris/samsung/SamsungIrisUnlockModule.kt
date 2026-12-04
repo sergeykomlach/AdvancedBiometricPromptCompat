@@ -21,9 +21,7 @@ package dev.skomlach.biometric.compat.engine.internal.iris.samsung
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.View
 import androidx.core.os.CancellationSignal
 import com.samsung.android.camera.iris.SemIrisManager
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
@@ -33,6 +31,7 @@ import dev.skomlach.biometric.compat.engine.LegacyBiometricInitListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
+import dev.skomlach.biometric.compat.engine.internal.startWithLegacyCameraPreview
 import dev.skomlach.biometric.compat.engine.internal.EnrollmentSnapshot
 import dev.skomlach.biometric.compat.engine.internal.SamsungEnrollmentReader
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
@@ -238,11 +237,6 @@ class SamsungIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
         manager?.let {
             try {
                 val cancellationSignal = CancellationSignal()
-                originalCancellationSignal?.setOnCancelListener {
-                    e("$name.authenticate - cancel()")
-                    if (!cancellationSignal.isCanceled)
-                        cancellationSignal.cancel()
-                }
                 // Why getCancellationSignalObject returns an Object is unexplained
                 val signalObject =
                     (cancellationSignal.cancellationSignalObject as android.os.CancellationSignal?)
@@ -269,8 +263,23 @@ class SamsungIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
                         null
                 }
                 d("$name.authenticate:  Crypto=$crypto")
-                viewWeakReference.get()?.let { view ->
-                    if (view.visibility == View.VISIBLE || view.holder.isCreating) {
+                val requestBundle = bundle
+                startWithLegacyCameraPreview(
+                    viewWeakReference.get(),
+                    originalCancellationSignal,
+                    cancellationSignal,
+                    isActive = { isAuthenticationActive(listener) },
+                    onDeferredFailure = { error ->
+                        e(error, "$name: authenticate failed unexpectedly")
+                        listener?.onFailure(
+                            tag(),
+                            AuthenticationFailureReason.INTERNAL_ERROR,
+                            startAuthenticationFailureDescription()
+                        )
+                    }
+                ) { view ->
+                    synchronized(this@SamsungIrisUnlockModule) {
+                        if (!isAuthenticationActive(listener) || cancellationSignal.isCanceled) return@synchronized
                         authCallTimestamp.set(System.currentTimeMillis())
                         try {
                             it.authenticate(
@@ -280,7 +289,7 @@ class SamsungIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
                                 callback,
                                 ExecutorHelper.handler,
                                 getUserId(),
-                                bundle,
+                                requestBundle,
                                 view
                             )
                         } catch (e: Throwable) {
@@ -293,80 +302,8 @@ class SamsungIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
                                 view
                             )
                         }
-                        return
-                    } else {
-                        view.holder.addCallback(object : SurfaceHolder.Callback {
-                            override fun surfaceCreated(p0: SurfaceHolder) {
-                                synchronized(this@SamsungIrisUnlockModule) {
-                                    if (!isAuthenticationActive(listener) || cancellationSignal.isCanceled) {
-                                        p0.removeCallback(this)
-                                        return
-                                    }
-                                    authCallTimestamp.set(System.currentTimeMillis())
-                                    try {
-                                        it.authenticate(
-                                            crypto,
-                                            signalObject,
-                                            0,
-                                            callback,
-                                            ExecutorHelper.handler,
-                                            getUserId(),
-                                            bundle,
-                                            view
-                                        )
-                                    } catch (e: Throwable) {
-                                        it.authenticate(
-                                            crypto,
-                                            signalObject,
-                                            0,
-                                            callback,
-                                            ExecutorHelper.handler,
-                                            view
-                                        )
-                                    }
-                                }
-                            }
-
-                            override fun surfaceChanged(
-                                p0: SurfaceHolder,
-                                p1: Int,
-                                p2: Int,
-                                p3: Int
-                            ) {
-
-                            }
-
-                            override fun surfaceDestroyed(p0: SurfaceHolder) {
-
-                            }
-                        })
-                        view.visibility = View.VISIBLE
-                    }
-                } ?: run {
-                    authCallTimestamp.set(System.currentTimeMillis())
-                    try {
-                        it.authenticate(
-                            crypto,
-                            signalObject,
-                            0,
-                            callback,
-                            ExecutorHelper.handler,
-                            getUserId(),
-                            bundle,
-                            null
-                        )
-                    } catch (e: Throwable) {
-                        it.authenticate(
-                            crypto,
-                            signalObject,
-                            0,
-                            callback,
-                            ExecutorHelper.handler,
-                            null
-                        )
                     }
                 }
-
                 return
             } catch (e: Throwable) {
                 e(e, "$name: authenticate failed unexpectedly")

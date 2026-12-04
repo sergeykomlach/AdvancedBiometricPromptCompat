@@ -19,9 +19,7 @@
 
 package dev.skomlach.biometric.compat.engine.internal.face.hihonor
 
-import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.View
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricCryptoObject
@@ -30,6 +28,7 @@ import dev.skomlach.biometric.compat.engine.LegacyBiometricInitListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
+import dev.skomlach.biometric.compat.engine.internal.startWithLegacyCameraPreview
 import dev.skomlach.biometric.compat.engine.internal.EnrollmentSnapshot
 import dev.skomlach.biometric.compat.engine.internal.readIntegerHardwareEnrollments
 import dev.skomlach.biometric.compat.engine.internal.face.hihonor.impl.HihonorFaceManager
@@ -145,10 +144,6 @@ class HihonorFaceUnlockModule(listener: LegacyBiometricInitListener?) :
         hihonorFaceManagerLegacy?.let {
             try {
                 val cancellationSignal = CancellationSignal()
-                originalCancellationSignal?.setOnCancelListener {
-                    if (!cancellationSignal.isCanceled)
-                        cancellationSignal.cancel()
-                }
                 // Why getCancellationSignalObject returns an Object is unexplained
                 val signalObject =
                     (cancellationSignal.cancellationSignalObject as android.os.CancellationSignal?)
@@ -165,44 +160,26 @@ class HihonorFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                     it.cancel()
                 }
                 // Occasionally, an NPE will bubble up out of FingerprintManager.authenticate
-                viewWeakReference.get()?.let { view ->
-                    if (view.visibility == View.VISIBLE || view.holder.isCreating) {
-                        authCallTimestamp.set(System.currentTimeMillis())
-                        it.authenticate(callback, view.holder.surface)
-                        return
-                    } else {
-                        view.holder.addCallback(object : SurfaceHolder.Callback {
-                            override fun surfaceCreated(p0: SurfaceHolder) {
-                                synchronized(this@HihonorFaceUnlockModule) {
-                                    if (!isAuthenticationActive(listener) || cancellationSignal.isCanceled) {
-                                        p0.removeCallback(this)
-                                        return
-                                    }
-                                    authCallTimestamp.set(System.currentTimeMillis())
-                                    it.authenticate(callback, view.holder.surface)
-                                }
-                            }
-
-                            override fun surfaceChanged(
-                                p0: SurfaceHolder,
-                                p1: Int,
-                                p2: Int,
-                                p3: Int
-                            ) {
-
-                            }
-
-                            override fun surfaceDestroyed(p0: SurfaceHolder) {
-                            }
-                        })
-                        view.visibility = View.VISIBLE
+                startWithLegacyCameraPreview(
+                    viewWeakReference.get(),
+                    originalCancellationSignal,
+                    cancellationSignal,
+                    isActive = { isAuthenticationActive(listener) },
+                    onDeferredFailure = { error ->
+                        e(error, "$name: authenticate failed unexpectedly")
+                        listener?.onFailure(
+                            tag(),
+                            AuthenticationFailureReason.INTERNAL_ERROR,
+                            startAuthenticationFailureDescription()
+                        )
                     }
-
-                } ?: kotlin.run {
-                    authCallTimestamp.set(System.currentTimeMillis())
-                    it.authenticate(callback, null)
+                ) { view ->
+                    synchronized(this@HihonorFaceUnlockModule) {
+                        if (!isAuthenticationActive(listener) || cancellationSignal.isCanceled) return@synchronized
+                        authCallTimestamp.set(System.currentTimeMillis())
+                        it.authenticate(callback, view?.holder?.surface)
+                    }
                 }
-
                 return
 
 

@@ -397,7 +397,8 @@ class BiometricPromptCompatDialog : DialogFragment() {
         status = rootView?.findViewById(R.id.status)
         negativeButton = rootView?.findViewById(android.R.id.button1)
         fingerprintIcon = rootView?.findViewById(R.id.fingerprint_icon)
-        authPreview = rootView?.findViewById(R.id.auth_preview)
+        // The camera preview is backed by a separate surface.
+        authPreview = rootView?.findViewById<SurfaceView>(R.id.auth_preview)?.apply { setSecure(true) }
         // Child fragments are restored before OnShow. Their container must already exist.
         rootView?.findViewById<View>(R.id.auth_content_container)?.let { auth ->
             val parent = auth.parent as? LinearLayout ?: return@let

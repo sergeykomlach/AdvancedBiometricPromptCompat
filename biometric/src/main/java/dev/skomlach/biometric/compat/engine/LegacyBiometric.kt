@@ -593,9 +593,21 @@ object LegacyBiometric {
         }
         if (!startReadyModules) return
 
+        val previewModule = readyModules.firstOrNull { it is FacelockOldModule }
+            ?: readyModules.firstOrNull {
+                it is HuaweiFaceUnlockModule || it is HihonorFaceUnlockModule ||
+                    it is SamsungFaceUnlockModule || it is SamsungIrisUnlockModule
+            }
         readyModules.forEach { module ->
             Core.registerSelectedModule(module)
-            if (module is FacelockOldModule) module.setCallerView(targetView)
+            val preview = targetView.takeIf { module === previewModule }
+            when (module) {
+                is FacelockOldModule -> module.setCallerView(preview)
+                is HuaweiFaceUnlockModule -> module.setCallerView(preview)
+                is HihonorFaceUnlockModule -> module.setCallerView(preview)
+                is SamsungFaceUnlockModule -> module.setCallerView(preview)
+                is SamsungIrisUnlockModule -> module.setCallerView(preview)
+            }
             if (module is SoterFaceUnlockModule) module.bundle = bundle
             if (module is SoterFingerprintUnlockModule) module.bundle = bundle
             if (module is SoftwareBiometricModule) module.bundle = bundle
