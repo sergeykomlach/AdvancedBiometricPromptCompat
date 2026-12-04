@@ -11,13 +11,18 @@ internal object FingerprintSensorDetector {
     @Volatile private var cached: Cached? = null
 
     fun detect(context: Context, deviceSensors: Set<String>, isEmulator: Boolean): FingerprintSensorEvidence {
+        // Device metadata arrives asynchronously. Do not persist or cache its initial absence.
+        return resolveFingerprintSensor(configured(context), deviceSensors, isEmulator)
+    }
+
+    fun udfpsLocation(context: Context): UdfpsSensorLocation? = configured(context).udfpsLocation
+
+    private fun configured(context: Context): FingerprintSensorEvidence {
         val res = (context.applicationContext ?: context).resources
         val configuration = Configuration(res.configuration)
-        val configured = cached?.takeIf { it.configuration == configuration }?.evidence ?: read(res).also {
+        return cached?.takeIf { it.configuration == configuration }?.evidence ?: read(res).also {
             cached = Cached(configuration, it)
         }
-        // Device metadata arrives asynchronously. Do not persist or cache its initial absence.
-        return resolveFingerprintSensor(configured, deviceSensors, isEmulator)
     }
 
     private fun read(res: Resources): FingerprintSensorEvidence {

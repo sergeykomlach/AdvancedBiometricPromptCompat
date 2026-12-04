@@ -99,8 +99,12 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
     private fun prepareStage(types: Set<BiometricType>) {
         stageTypes = types
         val selected = builder.preferredPreparedLegacyModule(stageTypes)
-        val hardwareFingerprint = selected?.first == BiometricType.BIOMETRIC_FINGERPRINT &&
-                selected.second !is SoftwareBiometricModule
+        val fingerprintModule = if (selected?.first == BiometricType.BIOMETRIC_FINGERPRINT) {
+            selected.second
+        } else if (BiometricType.BIOMETRIC_FINGERPRINT in stageTypes) {
+            builder.preferredPreparedLegacyModule(setOf(BiometricType.BIOMETRIC_FINGERPRINT))?.second
+        } else null
+        val hardwareFingerprint = fingerprintModule != null && fingerprintModule !is SoftwareBiometricModule
         val sensor = if (hardwareFingerprint) DevicesWithKnownBugs.fingerprintSensor else null
         val placement = when (sensor?.placement) {
             FingerprintSensorPlacement.UNDER_DISPLAY -> FingerprintPlacement.UNDER_DISPLAY

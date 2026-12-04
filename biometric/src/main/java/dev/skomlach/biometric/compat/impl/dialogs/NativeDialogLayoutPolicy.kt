@@ -1,11 +1,19 @@
 package dev.skomlach.biometric.compat.impl.dialogs
 
+import android.view.Surface
+
 /** Resource capabilities, not SDK/manufacturer names, determine the reader. */
 internal object NativeDialogLayoutPolicy {
     private val resourceName = Regex("[a-z0-9_]+")
     private val excluded = listOf("enroll", "keyguard", "settings", "accessibility", "credential")
-    fun twoPane(landscape: Boolean, displaySmallestWidthDp: Int): Boolean =
-        landscape && displaySmallestWidthDp in 1 until 600
+    fun twoPane(landscape: Boolean, displaySmallestWidthDp: Int, rotation: Int? = null): Boolean {
+        val displayLandscape = when (rotation) {
+            Surface.ROTATION_90, Surface.ROTATION_270 -> true
+            Surface.ROTATION_0, Surface.ROTATION_180 -> false
+            else -> landscape
+        }
+        return displayLandscape && displaySmallestWidthDp in 1 until 600
+    }
 
     // AOSP may inflate the FrameLayout XML into an AuthContainerView created in code.
     // The caller must still validate the panel, scroll view and fingerprint contents.

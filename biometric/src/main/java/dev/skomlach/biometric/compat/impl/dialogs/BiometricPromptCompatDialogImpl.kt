@@ -19,15 +19,11 @@
 
 package dev.skomlach.biometric.compat.impl.dialogs
 
-import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.view.SurfaceView
 import android.view.View
-import android.view.ViewTreeObserver
-import android.view.ViewTreeObserver.OnGlobalLayoutListener
-import android.view.Window
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.fragment.app.Fragment
@@ -44,6 +40,7 @@ import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptDelegate
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptHost
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptRegistry
 import dev.skomlach.biometric.compat.custom.SoftwarePromptStatus
+import dev.skomlach.biometric.compat.engine.internal.fingerprint.API23FingerprintModule
 import dev.skomlach.biometric.compat.impl.AuthCallback
 import dev.skomlach.biometric.compat.impl.AuthResult
 import dev.skomlach.biometric.compat.utils.BiometricTitle
@@ -63,6 +60,13 @@ class BiometricPromptCompatDialogImpl(
     private val animateHandler: Handler
     private val dialog: BiometricPromptCompatDialog
     private val promptText: CharSequence
+    private var fingerprintNeedsGuidance = false
+    private val normalStatusText: CharSequence
+        get() = when {
+            !dialog.useSystemFingerprintMain -> promptText
+            fingerprintNeedsGuidance -> dialog.systemFingerprintRetryHint ?: promptText
+            else -> ""
+        }
     private val too_many_attempts: CharSequence
     private val not_recognized: CharSequence
     private val inProgress = AtomicBoolean(false)
@@ -105,6 +109,9 @@ class BiometricPromptCompatDialogImpl(
         animateHandler = AnimateHandler(Looper.getMainLooper())
         dialog = BiometricPromptCompatDialog.getFragment(isInScreen)
         dialog.useSystemFallbackStyle = fallbackActions.isNotEmpty() && supportsSystemFallbackOptions()
+        dialog.useSystemFingerprintGeometry = !isInScreen && !compatBuilder.enroll &&
+            compatBuilder.getAuthenticationExecutionTypes().singleOrNull() == BiometricType.BIOMETRIC_FINGERPRINT &&
+            primaryPreparedLegacyModule?.second is API23FingerprintModule
         dialog.onViewDestroyed = {
             clearFeedback()
             detachWindowListeners()
@@ -190,7 +197,7 @@ class BiometricPromptCompatDialogImpl(
                 }
             }
 
-            dialog.status?.text = promptText
+            dialog.showStatusMessage(normalStatusText)
 
             dialog.fingerprintIcon?.setState(
                 FingerprintIconView.State.ON,
@@ -217,8 +224,10 @@ class BiometricPromptCompatDialogImpl(
             feedbackDialogView = card
             foregroundFeedback?.attachDialog(card) { status ->
                 if (active()) {
-                    val text = status?.asLegacyHelpMessage() ?: promptText
-                    if (dialog.status?.text?.toString() != text.toString()) dialog.status?.text = text
+                    val message = status?.asLegacyHelpMessage()
+                    if (!message.isNullOrBlank()) fingerprintNeedsGuidance = true
+                    val text = message ?: normalStatusText
+                    if (dialog.status?.text?.toString() != text.toString()) dialog.showStatusMessage(text)
                     dialog.status?.setTextColor(ContextCompat.getColor(card.context,
                         if (status?.terminal == true) R.color.material_red_500 else R.color.textColor))
                 }
@@ -294,7 +303,6 @@ class BiometricPromptCompatDialogImpl(
                 delegate.start()
             }
 
-        checkInScreenVisibility()
         startAuth()
     }
 
@@ -314,7 +322,9 @@ class BiometricPromptCompatDialogImpl(
     }
 
     private fun returnToBiometrics() {
-        if (dialog.returnToBiometrics()) startBiometricPage()
+        if (!dialog.returnToBiometrics()) return
+        if (dialog.useSystemFingerprintMain) restoreFingerprintIndicator()
+        startBiometricPage()
     }
 
     private fun selectFallback(action: BiometricFallbackAction) {
@@ -332,16 +342,13 @@ class BiometricPromptCompatDialogImpl(
         dialog.dismissNow()
     }
 
-    private val primaryBiometricType: BiometricType
+    private val primaryPreparedLegacyModule
         get() = compatBuilder.preferredPreparedLegacyModule(
             compatBuilder.getAuthenticationExecutionTypes().filterNot { authFinishedCopy.containsKey(it) }
-        )?.first ?: BiometricType.BIOMETRIC_ANY
-    private val onGlobalLayoutListener = OnGlobalLayoutListener {
-        e("BiometricPromptGenericImpl.onGlobalLayout - fallback dialog")
-        checkInScreenVisibility()
-    }
-    private var layoutView: View? = null
-    private var layoutObserver: ViewTreeObserver? = null
+        )
+
+    private val primaryBiometricType: BiometricType
+        get() = primaryPreparedLegacyModule?.first ?: BiometricType.BIOMETRIC_ANY
     private val onWindowFocusChangeListener: WindowFocusChangedListener =
         object : WindowFocusChangedListener {
             override fun onStartWatching() {
@@ -354,13 +361,8 @@ class BiometricPromptCompatDialogImpl(
                     startAuth()
                 } else {
                     if (keepAuthWhileWindowVisible) {
-                        if (isInScreen && isInScreenUIHackNeeded) {
-                            e("BiometricPromptGenericImpl.onWindowFocusChanged - do not cancelAuth - inScreenDevice and app on top")
-                            return
-                        } else {
-                            e("BiometricPromptGenericImpl.onWindowFocusChanged - do not cancelAuth - regular device in multiwindow")
-                            return
-                        }
+                        e("BiometricPromptGenericImpl.onWindowFocusChanged - do not cancelAuth - visible in multiwindow")
+                        return
                     }
                     e("BiometricPromptGenericImpl.onWindowFocusChanged - cancelAuth")
                     cancelAuth()
@@ -371,13 +373,8 @@ class BiometricPromptCompatDialogImpl(
 
     private fun attachWindowListeners() {
         try {
-            val v = dialog.findViewById<View>(Window.ID_ANDROID_CONTENT)
             if (!isInScreen) {
                 dialog.setWindowFocusChangedListener(onWindowFocusChangeListener)
-            }
-            layoutView = v
-            layoutObserver = v?.viewTreeObserver?.also {
-                it.addOnGlobalLayoutListener(onGlobalLayoutListener)
             }
         } catch (we: Throwable) {
             e(we)
@@ -389,36 +386,15 @@ class BiometricPromptCompatDialogImpl(
             if (!isInScreen) {
                 dialog.setWindowFocusChangedListener(null)
             }
-            (layoutObserver?.takeIf { it.isAlive } ?: layoutView?.viewTreeObserver)
-                ?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(onGlobalLayoutListener)
         } catch (we: Throwable) {
             e(we)
-        } finally {
-            layoutObserver = null
-            layoutView = null
         }
     }
-
-    //in case devices is InScreenScanner and app switched to the SplitScreen mode and app placed on the top of screen
-    //we need to show Fingerprint icon
-    private val isInScreenUIHackNeeded: Boolean
-        get() = compatBuilder.getMultiWindowSupport().isInMultiWindow && !compatBuilder.getMultiWindowSupport()
-            .isWindowOnScreenBottom()
 
     //in case app switched to the SplitScreen mode we need to skip onPause on lost focus cases
     private val keepAuthWhileWindowVisible: Boolean
         get() = compatBuilder.getMultiWindowSupport().isInMultiWindow &&
                 inProgress.get() && dialog.isShowing
-
-    private fun checkInScreenVisibility() {
-        if (isInScreen && dialog.isBiometricPageActive) {
-            if (isInScreenUIHackNeeded || compatBuilder.getMultiWindowSupport().screenOrientation == Configuration.ORIENTATION_LANDSCAPE) {
-                dialog.makeInvisible()
-            } else {
-                dialog.makeVisible()
-            }
-        }
-    }
 
     private fun startAuth() {
         if (!inProgress.get() && dialog.isBiometricPageActive) {
@@ -503,6 +479,8 @@ class BiometricPromptCompatDialogImpl(
         val generation = feedbackGeneration
         dispatchFeedback(generation) {
             animateHandler.removeMessages(WHAT_RESTORE_NORMAL_STATE)
+            val message = status.asLegacyHelpMessage()
+            if (message.isNotBlank()) fingerprintNeedsGuidance = true
 
             if (compatBuilder.getBiometricFeedbackOptions().enabled && foregroundFeedback != null) {
                 foregroundFeedback.show(source, status)
@@ -511,7 +489,7 @@ class BiometricPromptCompatDialogImpl(
 
             dialog.fingerprintIcon?.setState(FingerprintIconView.State.ON, primaryBiometricType)
 
-            dialog.status?.text = status.asLegacyHelpMessage()
+            dialog.showStatusMessage(message)
             dialog.status?.setTextColor(
                 ContextCompat.getColor(
                     dialog.status!!.context,
@@ -540,9 +518,10 @@ class BiometricPromptCompatDialogImpl(
             if (feedbackClosed || !dialog.isActive) return@post
             animateHandler.removeMessages(WHAT_RESTORE_NORMAL_STATE)
 
+            fingerprintNeedsGuidance = true
             dialog.fingerprintIcon?.setState(FingerprintIconView.State.ERROR, primaryBiometricType)
 
-            dialog.status?.text = if (isLockout) too_many_attempts else not_recognized
+            dialog.showStatusMessage(if (isLockout) too_many_attempts else not_recognized)
             dialog.status?.setTextColor(
                 ContextCompat.getColor(
                     dialog.status!!.context, R.color.material_red_500
@@ -555,24 +534,21 @@ class BiometricPromptCompatDialogImpl(
         }
     }
 
+    private fun restoreFingerprintIndicator() {
+        val status = dialog.status ?: return
+        dialog.fingerprintIcon?.setState(FingerprintIconView.State.ON, primaryBiometricType)
+        dialog.showStatusMessage(normalStatusText)
+        status.setTextColor(ContextCompat.getColor(status.context, R.color.textColor))
+        dialog.updateMonetColorsInternal(status.context)
+    }
+
     private inner class AnimateHandler(looper: Looper) : Handler(looper) {
         override fun handleMessage(msg: Message) {
             if (feedbackClosed || !dialog.isActive || dialog.status == null) return
             when (msg.what) {
                 WHAT_RESTORE_NORMAL_STATE -> {
                     e("BiometricPromptGenericImpl.AnimateHandler")
-                    dialog.fingerprintIcon?.setState(
-                        FingerprintIconView.State.ON,
-                        primaryBiometricType
-                    )
-                    dialog.status?.text = promptText
-                    dialog.status?.setTextColor(
-                        ContextCompat.getColor(
-                            dialog.status!!.context,
-                            R.color.textColor
-                        )
-                    )
-                    dialog.updateMonetColorsInternal(dialog.status!!.context)
+                    restoreFingerprintIndicator()
                 }
             }
         }

@@ -90,7 +90,9 @@ object TruncatedTextFix {
             val windowSize = builder.getMultiWindowSupport().currentWindowSize()
             val nativeStyle = SystemBiometricDialogResources.cached(host.context)
             val availableWidth = host.width.takeIf { it > 0 } ?: windowSize.x
-            val width = nativeStyle?.windowWidth(availableWidth, host.resources.getDimensionPixelSize(R.dimen.dialog_width))
+            val availableHeight = host.height.takeIf { it > 0 } ?: windowSize.y
+            val width = nativeStyle?.windowWidth(availableWidth, host.resources.getDimensionPixelSize(R.dimen.dialog_width),
+                availableHeight)
                 ?: availableWidth
             if (width <= 0) return
             val cacheKey = buildTruncatedTextCacheKey(

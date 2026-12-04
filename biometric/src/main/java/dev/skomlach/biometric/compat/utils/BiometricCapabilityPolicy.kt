@@ -13,10 +13,13 @@ internal fun resolveBiometricUiAvailability(
 
 internal enum class FingerprintSensorPlacement { UNDER_DISPLAY, SIDE, OTHER, UNKNOWN }
 
+internal data class UdfpsSensorLocation(val x: Int, val y: Int, val radius: Int)
+
 internal data class FingerprintSensorEvidence(
     val placement: FingerprintSensorPlacement,
     val source: String,
-    val conflicting: Boolean = false
+    val conflicting: Boolean = false,
+    val udfpsLocation: UdfpsSensorLocation? = null
 )
 
 /** Empty/default resource values are also shipped on devices whose properties come from the HAL. */
@@ -25,15 +28,16 @@ internal fun configuredFingerprintSensor(
     powerButtonSensor: Boolean?,
     hasSideSensorLocation: Boolean
 ): FingerprintSensorEvidence {
-    val underDisplay = udfpsProperties?.let {
+    val location = udfpsProperties?.takeIf {
         it.size == 3 && it[0] > 0 && it[1] > 0 && it[2] > 0 &&
             it[2] < it[0] && it[2] < it[1]
-    } == true
+    }?.let { UdfpsSensorLocation(it[0], it[1], it[2]) }
     val side = powerButtonSensor == true || hasSideSensorLocation
     return when {
-        underDisplay && side -> FingerprintSensorEvidence(FingerprintSensorPlacement.UNKNOWN,
+        location != null && side -> FingerprintSensorEvidence(FingerprintSensorPlacement.UNKNOWN,
             "conflicting-framework-config", conflicting = true)
-        underDisplay -> FingerprintSensorEvidence(FingerprintSensorPlacement.UNDER_DISPLAY, "framework-udfps-config")
+        location != null -> FingerprintSensorEvidence(FingerprintSensorPlacement.UNDER_DISPLAY,
+            "framework-udfps-config", udfpsLocation = location)
         side -> FingerprintSensorEvidence(FingerprintSensorPlacement.SIDE, "framework-side-config")
         else -> FingerprintSensorEvidence(FingerprintSensorPlacement.UNKNOWN, "no-explicit-framework-config")
     }

@@ -104,38 +104,6 @@
                     android:layout_height="wrap_content"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:paddingTop="@dimen/fingerprint_status_layout_margin_vertical_top"
-                    >
-
-                <dev.skomlach.biometric.compat.impl.dialogs.FingerprintIconView
-                        android:id="@+id/fingerprint_icon"
-                        android:layout_width="@dimen/fingerprint_icon_size_compat"
-                        android:layout_height="@dimen/fingerprint_icon_size_compat"
-                        android:visibility="invisible"
-                        />
-
-                <androidx.appcompat.widget.AppCompatTextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/fingerprint_icon_size_compat"
-                        android:gravity="top|center_horizontal"
-                        android:maxLines="2"
-                        android:minHeight="32dp"
-                        android:textAppearance="@android:style/TextAppearance.Small"
-                        android:textColor="@color/textColor"
-                        android:textSize="12sp"
-
-                        android:visibility="invisible"
-                        tools:text="Verify your identity"
-                        />
-
-            </LinearLayout>
-
-            <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:orientation="vertical"
                     >
 
                 <androidx.appcompat.widget.AppCompatTextView

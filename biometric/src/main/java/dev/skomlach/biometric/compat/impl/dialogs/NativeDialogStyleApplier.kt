@@ -1,8 +1,9 @@
 package dev.skomlach.biometric.compat.impl.dialogs
 
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.content.res.ColorStateList
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -13,7 +14,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.children
+import androidx.core.widget.TextViewCompat
 import dev.skomlach.biometric.compat.R
+import kotlin.math.roundToInt
 
 /** Apply to our own views before their first measure; retain auth feedback, icons and preview. */
 internal object NativeDialogStyleApplier {
@@ -28,7 +31,7 @@ internal object NativeDialogStyleApplier {
         private val restore = snapshot(root)
         private var panes: NativeDialogPaneLayout? = null
 
-        fun apply(style: NativeDialogStyle?, inScreen: Boolean) {
+        fun apply(style: NativeDialogStyle?, inScreen: Boolean, systemFingerprint: Boolean = false) {
             if (panes != null) {
                 originalChildren.forEach { (it.parent as? ViewGroup)?.removeView(it) }
                 card.removeAllViews()
@@ -37,27 +40,39 @@ internal object NativeDialogStyleApplier {
             }
             restore.forEach { it() }
             if (style == null) return
-            applyValues(root, style, inScreen)
+            val fingerprintGeometry = style.modern?.fingerprintGeometry?.takeIf { systemFingerprint }
+            val twoPaneFingerprint = fingerprintGeometry?.side != null
+            applyValues(root, style, inScreen, fingerprintGeometry)
             style.modern?.let { modern ->
+                val twoPane = modern.twoPane && !inScreen
                 val header = LinearLayout(root.context).apply { orientation = LinearLayout.VERTICAL }
                 val identity = LinearLayout(root.context).apply {
-                    orientation = if (modern.twoPane) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                    gravity = if (modern.twoPane) Gravity.START else Gravity.CENTER_HORIZONTAL
+                    orientation = if (twoPane) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                    gravity = if (twoPane) Gravity.START else Gravity.CENTER_HORIZONTAL
                 }
-                val logo = ImageView(root.context).apply {
-                    setImageDrawable(context.applicationInfo.loadIcon(context.packageManager))
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    scaleType = ImageView.ScaleType.FIT_CENTER
+                if (!inScreen) {
+                    val logo = ImageView(root.context).apply {
+                        setImageDrawable(context.applicationInfo.loadIcon(context.packageManager))
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                    }
+                    identity.addView(logo, LinearLayout.LayoutParams(modern.logoWidth, modern.logoHeight))
                 }
-                identity.addView(logo, LinearLayout.LayoutParams(modern.logoWidth, modern.logoHeight))
                 val label = TextView(root.context).apply {
                     text = context.applicationInfo.loadLabel(context.packageManager)
                     setTextColor(root.findViewById<TextView>(R.id.title).textColors)
                     layoutParams = LinearLayout.LayoutParams(-1, -2)
                 }
                 text(label, modern.logoDescription)
-                if (modern.twoPane) label.layoutParams.width = 0
-                (label.layoutParams as LinearLayout.LayoutParams).weight = if (modern.twoPane) 1f else 0f
+                if (twoPane) label.layoutParams.width = 0
+                (label.layoutParams as LinearLayout.LayoutParams).apply {
+                    weight = if (twoPane) 1f else 0f
+                    if (twoPaneFingerprint) {
+                        height = modern.logoHeight
+                        topMargin = 0
+                    }
+                }
+                if (twoPaneFingerprint) label.gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 identity.addView(label)
                 header.addView(identity, LinearLayout.LayoutParams(-1, -2))
                 listOf(R.id.title, R.id.subtitle, R.id.description).forEach { id ->
@@ -72,7 +87,19 @@ internal object NativeDialogStyleApplier {
                 card.removeView(auth)
                 card.removeView(bar)
                 // The original views, SurfaceView and listeners remain owned by authentication.
-                val body = NativeDialogPaneLayout(root.context, modern.twoPane).apply {
+                if (systemFingerprint && modern.fingerprintRetryHint != null) style.indicator?.let { indicator ->
+                    val status = auth.findViewById<TextView>(R.id.status)
+                    indicator.size?.let { status.setTextSize(TypedValue.COMPLEX_UNIT_PX, it.roundToInt().toFloat()) }
+                    indicator.fontFamily?.let { status.typeface = Typeface.create(it, indicator.textStyle ?: Typeface.NORMAL) }
+                    indicator.letterSpacing?.let { status.letterSpacing = it }
+                    indicator.lineHeight?.let { TextViewCompat.setLineHeight(status, it) }
+                }
+                val fingerprint = if (fingerprintGeometry != null) {
+                    auth.findViewById<View>(R.id.fingerprint_icon)?.apply {
+                        modern.fingerprintSensorLabel?.let { contentDescription = it }
+                    }
+                } else null
+                val body = NativeDialogPaneLayout(root.context, twoPane, fingerprint, modern.contentPadding.top).apply {
                     addView(scroll(header))
                     addView(scroll(auth))
                     addView(bar)
@@ -83,10 +110,17 @@ internal object NativeDialogStyleApplier {
             }
         }
 
-        fun limitHeight(height: Int) {
+        fun limitHeight(height: Int, position: NativeDialogPaneLayout.Position = NativeDialogPaneLayout.Position()) {
             val body = panes ?: return
-            body.maximumHeight = (height - root.paddingTop - root.paddingBottom -
-                card.paddingTop - card.paddingBottom).coerceAtLeast(1)
+            val bottomPadding = root.paddingBottom + card.paddingBottom
+            body.maximumHeight = (height - root.paddingTop - card.paddingTop - bottomPadding).coerceAtLeast(1)
+            val sidePadding = if (position.authOnLeft == true) {
+                root.paddingLeft + card.paddingLeft
+            } else root.paddingRight + card.paddingRight
+            body.position = position.copy(
+                iconBottom = position.iconBottom?.minus(bottomPadding),
+                iconSide = position.iconSide?.minus(sidePadding)?.coerceAtLeast(0)
+            )
         }
 
         private fun scroll(child: View) = ScrollView(root.context).apply {
@@ -96,9 +130,19 @@ internal object NativeDialogStyleApplier {
         }
     }
 
-    private fun applyValues(root: View, style: NativeDialogStyle, inScreen: Boolean) {
+    private fun applyValues(
+        root: View, style: NativeDialogStyle, inScreen: Boolean, fingerprintGeometry: NativeFingerprintGeometry?
+    ) {
         val card = root.findViewById<LinearLayout>(R.id.dialogLayout)
-        with(style.outerInsets) { root.setPaddingRelative(start, top, end, bottom) }
+        val twoPaneFingerprint = fingerprintGeometry?.side != null
+        // The placement uses SystemUI's runtime guidelines. Keep horizontal one-pane padding
+        // because windowWidth adds it outside the centered card's XML width.
+        val outerInsets = when {
+            twoPaneFingerprint -> NativeInsets()
+            fingerprintGeometry != null -> style.outerInsets.copy(top = 0, bottom = 0)
+            else -> style.outerInsets
+        }
+        with(outerInsets) { root.setPaddingRelative(start, top, end, bottom) }
         if (!style.preserveLocalCardWidth) card.minimumWidth = 0
         card.layoutParams = card.layoutParams.apply {
             if (!style.preserveLocalCardWidth) width = ViewGroup.LayoutParams.MATCH_PARENT
@@ -110,7 +154,7 @@ internal object NativeDialogStyleApplier {
         text(root.findViewById(R.id.title), style.title, preserveWidth)
         text(root.findViewById(R.id.subtitle), style.subtitle, preserveWidth)
         text(root.findViewById(R.id.description), style.description, preserveWidth)
-        style.indicator?.let { text(root.findViewById(R.id.status), it, preserveWidth) }
+        style.indicator?.let { text(root.findViewById(R.id.status), it, preserveWidth || twoPaneFingerprint) }
         val button = root.findViewById<TextView>(android.R.id.button1)
         text(button, style.button, preserveWidth)
         val holder = button.parent as LinearLayout
@@ -180,17 +224,31 @@ internal object NativeDialogStyleApplier {
             if (view is TextView) {
                 val size = view.textSize; val gravity = view.gravity; val fontPadding = view.includeFontPadding
                 val typeface = view.typeface; val transform = view.transformationMethod
+                val letterSpacing = view.letterSpacing
+                val lineSpacingExtra = view.lineSpacingExtra
+                val lineSpacingMultiplier = view.lineSpacingMultiplier
                 val textMinWidth = view.minWidth; val textMinHeight = view.minHeight
                 states.add {
                     view.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
                     view.gravity = gravity; view.includeFontPadding = fontPadding
                     view.typeface = typeface; view.transformationMethod = transform
+                    view.letterSpacing = letterSpacing
+                    view.setLineSpacing(lineSpacingExtra, lineSpacingMultiplier)
                     view.minWidth = textMinWidth; view.minHeight = textMinHeight
                 }
             }
             if (view is ViewGroup) view.children.forEach(::visit)
         }
         visit(root)
+        root.findViewById<View>(R.id.fingerprint_icon)?.let { icon ->
+            val iconHolder = icon.parent as View
+            val iconTranslation = iconHolder.translationX
+            val iconDescription = icon.contentDescription
+            states.add {
+                iconHolder.translationX = iconTranslation
+                icon.contentDescription = iconDescription
+            }
+        }
         val holder = root.findViewById<View>(android.R.id.button1).parent as View
         (holder.parent as ViewGroup).children.filter { it !== holder }.forEach { spacer ->
             val visibility = spacer.visibility

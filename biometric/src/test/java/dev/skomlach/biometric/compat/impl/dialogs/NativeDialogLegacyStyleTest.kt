@@ -53,6 +53,24 @@ class NativeDialogLegacyStyleTest {
         assertEquals(27, style.button.margin.start)
     }
 
+    @Test fun aospFingerprintAndBiometricContainersUseTheirRuntimeWidthRules() {
+        fun withAospSideSpacers(layout: Layout): Layout {
+            val row = layout.elements.getValue("dialog").parent
+            return layout.copy(elements = layout.elements + mapOf(
+                "left_space" to node("View", row, width = 0),
+                "right_space" to node("View", row, width = 0)
+            ))
+        }
+
+        val pie = requireNotNull(read(withAospSideSpacers(fixture())))
+        val android10 = requireNotNull(read(withAospSideSpacers(fixture("biometric", -1)), "biometric_dialog"))
+        assertFalse(pie.preserveLocalCardWidth)
+        assertEquals(1920, pie.windowWidth(1920, 800, 1080))
+        assertEquals(1080, android10.windowWidth(1920, 800, 1080))
+        assertEquals(1080, android10.windowWidth(1080, 800, 1920))
+        assertEquals(600, android10.windowWidth(1000, 800, 600))
+    }
+
     @Test fun biometricFamilyStillUsesItsOwnCornerEvenUnderAnOemFingerprintFilename() {
         val style = requireNotNull(read(fixture("biometric", -1), "oem_fingerprint_dialog"))
         assertEquals(12, style.corner)

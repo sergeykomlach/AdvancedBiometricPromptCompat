@@ -19,6 +19,7 @@
 
 package dev.skomlach.biometric.compat.impl.dialogs
 
+import android.app.Activity
 import android.app.Dialog
 import android.app.UiModeManager
 import android.content.BroadcastReceiver
@@ -28,6 +29,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Point
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -35,8 +38,10 @@ import android.os.SystemClock
 import android.transition.AutoTransition
 import android.transition.TransitionManager
 import android.view.ContextThemeWrapper
+import android.view.Display
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.Surface
 import android.view.SurfaceView
 import android.view.View
 import android.view.View.MeasureSpec
@@ -49,6 +54,7 @@ import android.view.animation.AnimationUtils
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.LayoutRes
 import androidx.annotation.RequiresApi
@@ -58,6 +64,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.os.BuildCompat
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
 import androidx.core.view.doOnPreDraw
 import androidx.fragment.app.DialogFragment
@@ -66,6 +73,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.skomlach.biometric.compat.BiometricFallbackAction
 import dev.skomlach.biometric.compat.R
+import dev.skomlach.biometric.compat.supportsSystemFallbackOptions
+import dev.skomlach.biometric.compat.utils.FingerprintSensorDetector
 import dev.skomlach.biometric.compat.utils.ScreenProtection
 import dev.skomlach.biometric.compat.utils.WindowFocusChangedListener
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
@@ -98,10 +107,13 @@ class BiometricPromptCompatDialog : DialogFragment() {
     }
 
     private var containerView: View? = null
+    private var udfpsScrollView: UdfpsScrollView? = null
+    private val isInScreenLayout: Boolean get() = arguments?.getBoolean("isInscreenLayout") == true
     private var nativeStyle: NativeDialogStyle? = null
     private var nativeStyleSession: NativeDialogStyleApplier.Session? = null
     private var softwareContentActive = false
     private var requestedStyleKey: String? = null
+    private var enterAnimationFinished = false
     private var fallbackPage: BiometricFallbackView? = null
     var title: TextView? = null
         private set
@@ -130,6 +142,11 @@ class BiometricPromptCompatDialog : DialogFragment() {
     internal val isBiometricPageActive: Boolean
         get() = isActive && fallbackPage == null
     internal var useSystemFallbackStyle = false
+    internal var useSystemFingerprintGeometry = false
+    internal val useSystemFingerprintMain: Boolean
+        get() = useSystemFingerprintGeometry && supportsSystemFallbackOptions()
+    internal val systemFingerprintRetryHint: String?
+        get() = nativeStyle?.modern?.fingerprintRetryHint
     internal val systemFallbackCopy: SystemBiometricDialogResources.FallbackCopy?
         get() = activity?.let(SystemBiometricDialogResources::cachedFallbackCopy)
     internal var bindInitialContent: (() -> Unit)? = null
@@ -284,6 +301,15 @@ class BiometricPromptCompatDialog : DialogFragment() {
         containerView?.alpha = 0.01f
     }
 
+    internal fun showStatusMessage(message: CharSequence) {
+        status?.apply {
+            text = message
+            if (useSystemFingerprintMain) {
+                visibility = if (message.isBlank()) View.INVISIBLE else View.VISIBLE
+            }
+        }
+    }
+
     internal fun showFallbackOptions(
         actions: List<BiometricFallbackAction>,
         onBack: () -> Unit,
@@ -310,6 +336,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
         fallbackPage = null
         (page.parent as? ViewGroup)?.removeView(page)
         rootView?.findViewById<View>(R.id.dialogLayout)?.visibility = View.VISIBLE
+        applyPendingNativeStyle()
         updateDialogWindowSize()
         return true
     }
@@ -342,7 +369,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     ): View? {
         @LayoutRes
         val res: Int =
-            if (arguments?.getBoolean("isInscreenLayout") == true) R.layout.biometric_prompt_dialog_content_inscreen else
+            if (isInScreenLayout) R.layout.biometric_prompt_dialog_content_inscreen else
                 R.layout.biometric_prompt_dialog_content
         containerView = inflater.inflate(
             res,
@@ -368,13 +395,17 @@ class BiometricPromptCompatDialog : DialogFragment() {
             }
         }
         // Never wait for resource I/O or change the profile during the initial enter animation.
-        SystemBiometricDialogResources.warmUp(requireActivity())
-        // Zero means MATCH_PARENT to this helper, not a resolved pixel width.
-        val availableWidth = MultiWindowSupport.get(requireActivity()).resolveDialogWidth(Int.MAX_VALUE)
-        nativeStyle = SystemBiometricDialogResources.cached(requireActivity())?.takeIf { it.fitsWindow(availableWidth) }
+        val host = requireActivity()
+        val availableWidth = MultiWindowSupport.get(host).resolveDialogWidth(Int.MAX_VALUE)
+        val styleKey = SystemBiometricDialogResources.configurationKey(host)
+        requestedStyleKey = styleKey.takeIf { it.isNotEmpty() && !SystemBiometricDialogResources.hasCachedResult(host) }
+        SystemBiometricDialogResources.warmUp(host)
+        nativeStyle = SystemBiometricDialogResources.cached(host)?.takeIf { it.fitsWindow(availableWidth) }
         nativeStyleSession = NativeDialogStyleApplier.Session(containerView!!)
         nativeStyle?.let {
-            nativeStyleSession?.apply(it, arguments?.getBoolean("isInscreenLayout") == true)
+            nativeStyleSession?.apply(
+                it, isInScreenLayout, systemFingerprint = useSystemFingerprintGeometry
+            )
         }
         // wrap_content must see the initial text and visibility before its first measurement.
         bindInitialContent?.invoke()
@@ -388,7 +419,11 @@ class BiometricPromptCompatDialog : DialogFragment() {
         }
         rootView?.setOnClickListener(null)
 
-        return containerView
+        if (!isInScreenLayout) return containerView
+        return UdfpsScrollView(inflater.context).apply {
+            addView(containerView, FrameLayout.LayoutParams(-1, -2))
+            udfpsScrollView = this
+        }
     }
 
     private fun unregisterWallpaperReceiver() {
@@ -425,7 +460,9 @@ class BiometricPromptCompatDialog : DialogFragment() {
         nativeStyle = null
         nativeStyleSession = null
         requestedStyleKey = null
+        enterAnimationFinished = false
         containerView = null
+        udfpsScrollView = null
         focusListener = null
         super.onDestroyView()
     }
@@ -474,15 +511,9 @@ class BiometricPromptCompatDialog : DialogFragment() {
             }
         }
         SystemBiometricDialogResources.updates.observe(viewLifecycleOwner) {
-            val host = activity ?: return@observe
             // LiveData may coalesce completions of several concurrent configuration prefetches.
             // Always inspect the current key, not only the last completion's key.
-            if (!dismissStarted && requestedStyleKey != null &&
-                requestedStyleKey == SystemBiometricDialogResources.configurationKey(host) &&
-                SystemBiometricDialogResources.hasCachedResult(host)) {
-                requestedStyleKey = null
-                refreshNativeStyle()
-            }
+            applyPendingNativeStyle()
         }
         viewLifecycleOwner.lifecycle.addObserver(LifecycleEventObserver { _, event ->
             when (event) {
@@ -514,10 +545,17 @@ class BiometricPromptCompatDialog : DialogFragment() {
         pendingEnterAnimation = view.doOnPreDraw {
             pendingEnterAnimation = null
             if (!isActive || this.view !== view) return@doOnPreDraw
-            val logEnter = {
-                if (isActive && this.view === view) logDialogTiming("enter_animation_end")
+            val finishEnter = {
+                if (isActive && this.view === view) {
+                    enterAnimationFinished = true
+                    logDialogTiming("enter_animation_end")
+                    view.post { if (this.view === view) applyPendingNativeStyle() }
+                }
             }
-            val animationView = motionView ?: return@doOnPreDraw
+            val animationView = motionView ?: run {
+                finishEnter()
+                return@doOnPreDraw
+            }
             if (useSystemFallbackStyle) {
                 animationView.translationY = animationView.context.biometricSheetDp(SYSTEM_SHEET_TRANSLATION_DP).toFloat()
                 animationView.alpha = 0f
@@ -525,7 +563,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
                     .setDuration(SYSTEM_SHEET_ENTER_MS)
                     .setInterpolator(AnimationUtils.loadInterpolator(animationView.context, android.R.interpolator.linear_out_slow_in))
                     .withLayer()
-                    .withEndAction(logEnter)
+                    .withEndAction(finishEnter)
                     .start()
                 return@doOnPreDraw
             }
@@ -533,7 +571,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
                 AnimationUtils.loadAnimation(animationView.context, R.anim.move_in).apply {
                     setAnimationListener(object : Animation.AnimationListener {
                         override fun onAnimationEnd(animation: Animation?) {
-                            logEnter()
+                            finishEnter()
                         }
 
                         override fun onAnimationRepeat(animation: Animation?) {}
@@ -594,6 +632,18 @@ class BiometricPromptCompatDialog : DialogFragment() {
         SystemBiometricDialogResources.warmUp(host)
     }
 
+    private fun applyPendingNativeStyle() {
+        val key = requestedStyleKey ?: return
+        if (!enterAnimationFinished || !isBiometricPageActive) return
+        // Reparenting the auth content can recreate a legacy face backend's live camera surface.
+        if (authPreview?.visibility == View.VISIBLE) return
+        val host = activity ?: return
+        if (key != SystemBiometricDialogResources.configurationKey(host) ||
+            !SystemBiometricDialogResources.hasCachedResult(host)) return
+        requestedStyleKey = null
+        refreshNativeStyle()
+    }
+
     private fun refreshNativeStyle() {
         if (softwareContentActive) {
             updateDialogWindowSize()
@@ -604,7 +654,9 @@ class BiometricPromptCompatDialog : DialogFragment() {
         val style = SystemBiometricDialogResources.cached(host)?.takeIf { it.fitsWindow(width) }
         if (style != nativeStyle) {
             nativeStyle = style
-            nativeStyleSession?.apply(style, arguments?.getBoolean("isInscreenLayout") == true)
+            nativeStyleSession?.apply(
+                style, isInScreenLayout, systemFingerprint = useSystemFingerprintGeometry
+            )
             applySystemFallbackStyle()
             updateMonetColorsInternal(host)
         }
@@ -614,7 +666,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     internal fun prepareSoftwareContent() {
         softwareContentActive = true
         requestedStyleKey = null
-        nativeStyleSession?.apply(null, arguments?.getBoolean("isInscreenLayout") == true)
+        nativeStyleSession?.apply(null, isInScreenLayout)
         nativeStyle = null
         applySystemFallbackStyle()
         updateDialogWindowSize()
@@ -659,26 +711,118 @@ class BiometricPromptCompatDialog : DialogFragment() {
         val host = activity ?: return
         val window = dialog?.window ?: return
         val support = MultiWindowSupport.get(host)
-        nativeStyleSession?.limitHeight(support.currentWindowSize().y)
-        val defaultWidth = resources.getDimensionPixelSize(R.dimen.dialog_width)
+        val windowHeight = support.currentWindowSize().y
         val page = fallbackPage
-        val availableWidth = support.resolveDialogWidth(Int.MAX_VALUE)
-        val width = if (page != null) {
-            val horizontalInsets = (rootView?.paddingStart ?: 0) + (rootView?.paddingEnd ?: 0)
-            (page.context.biometricSheetDp(640) + horizontalInsets).coerceAtMost(availableWidth.coerceAtLeast(1))
-        } else nativeStyle?.windowWidth(availableWidth, defaultWidth) ?: support.resolveDialogWidth(defaultWidth)
+        val rotation = nativePromptDisplayRotation(host)
+        val placement = if (isInScreenLayout && page == null && rotation != null) udfpsPlacement(host, rotation) else null
+        val insets = ViewCompat.getRootWindowInsets(host.window.decorView)
+            ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val availableWidth = minOf(support.resolveDialogWidth(Int.MAX_VALUE), placement?.width ?: Int.MAX_VALUE)
+            .coerceAtLeast(1)
+        val availableHeight = minOf(
+            windowHeight - (insets?.top ?: 0) - (insets?.bottom ?: 0),
+            placement?.height ?: Int.MAX_VALUE
+        ).coerceAtLeast(1)
+        udfpsScrollView?.maximumHeight = availableHeight
+
+        val modern = nativeStyle?.modern
+        val authOnLeft = if (modern?.twoPane == true) when (rotation) {
+            Surface.ROTATION_270 -> true
+            Surface.ROTATION_90 -> false
+            else -> null
+        } else null
+        val fingerprint = modern?.fingerprintGeometry?.takeIf { useSystemFingerprintGeometry && page == null }
+        val sideInset = if (authOnLeft == true) insets?.left ?: 0 else insets?.right ?: 0
+        val side = fingerprint?.side?.takeIf { authOnLeft != null }
+        val panelWidth = fingerprint?.panelWidth
+        nativeStyleSession?.limitHeight(
+            if (modern?.twoPane == true || placement != null) availableHeight else windowHeight,
+            NativeDialogPaneLayout.Position(
+                iconBottom = fingerprint?.bottom?.takeIf { modern?.twoPane != true || side != null }
+                    ?.let { (it - (insets?.bottom ?: 0)).coerceAtLeast(0) },
+                iconSide = side?.let { (it - sideInset).coerceAtLeast(0) },
+                authOnLeft = authOnLeft,
+                indicatorWidth = fingerprint?.indicatorWidth,
+                headerTopInset = if (side != null) insets?.top ?: 0 else 0
+            )
+        )
+        val defaultWidth = resources.getDimensionPixelSize(R.dimen.dialog_width)
+        val style = nativeStyle
+        val width = when {
+            page != null -> {
+                val horizontalInsets = (rootView?.paddingStart ?: 0) + (rootView?.paddingEnd ?: 0)
+                (page.context.biometricSheetDp(640) + horizontalInsets).coerceAtMost(availableWidth)
+            }
+            side != null && panelWidth != null -> (panelWidth - sideInset).coerceIn(1, availableWidth)
+            style != null -> style.windowWidth(availableWidth, defaultWidth, availableHeight)
+            defaultWidth > 0 -> defaultWidth.coerceAtMost(availableWidth)
+            placement != null -> availableWidth
+            else -> WindowManager.LayoutParams.MATCH_PARENT
+        }
         val gravity = when {
             page != null -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            arguments?.getBoolean("isInscreenLayout") == true -> Gravity.BOTTOM
-            else -> nativeStyle?.gravity ?: Gravity.BOTTOM
+            placement != null -> placement.gravity
+            side != null -> Gravity.BOTTOM or (if (authOnLeft == true) Gravity.LEFT else Gravity.RIGHT)
+            isInScreenLayout -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            else -> style?.gravity ?: Gravity.BOTTOM
         }
+        val x = placement?.xOffset ?: 0
+        val y = placement?.yOffset ?: 0
         val attributes = window.attributes
         if (attributes.width == width && attributes.height == WindowManager.LayoutParams.WRAP_CONTENT &&
-            attributes.gravity == gravity) return
+            attributes.gravity == gravity && attributes.x == x && attributes.y == y) return
         attributes.width = width
         attributes.height = WindowManager.LayoutParams.WRAP_CONTENT
         attributes.gravity = gravity
+        attributes.x = x
+        attributes.y = y
         window.attributes = attributes
+    }
+
+    @Suppress("DEPRECATION")
+    private fun udfpsPlacement(host: Activity, rotation: Int): UdfpsDialogPlacement? {
+        val decor = host.window.decorView
+        val visible = Rect().also(decor::getWindowVisibleDisplayFrame)
+        val display = host.windowManager.defaultDisplay
+        val size = Point().also(display::getRealSize)
+        if (size.x <= 0 || size.y <= 0) return null
+        val screen = DialogBounds(0, 0, size.x, size.y)
+        var frame = DialogBounds(visible.left, visible.top, visible.right, visible.bottom)
+            .intersection(screen) ?: return null
+        if (decor.width > 0 && decor.height > 0) {
+            val location = IntArray(2).also(decor::getLocationOnScreen)
+            frame = frame.intersection(DialogBounds(location[0], location[1],
+                location[0] + decor.width, location[1] + decor.height)) ?: return null
+        }
+        val isSensorDisplay = display.displayId == Display.DEFAULT_DISPLAY
+        val sensor = if (isSensorDisplay) FingerprintSensorDetector.udfpsLocation(host)?.let { location ->
+            val nativeMode = display.supportedModes.maxByOrNull { it.physicalWidth.toLong() * it.physicalHeight }
+                ?: display.mode
+            location.onDisplay(nativeMode.physicalWidth, nativeMode.physicalHeight, screen, rotation,
+                host.biometricSheetDp(8))
+        } else null
+        return placeUdfpsDialog(frame, screen, sensor, rotation, host.biometricSheetDp(160), host.biometricSheetDp(96),
+            onSensorDisplay = isSensorDisplay)
+    }
+
+    private class UdfpsScrollView(context: Context) : ScrollView(context) {
+        var maximumHeight = Int.MAX_VALUE
+            set(value) {
+                if (field == value) return
+                field = value
+                requestLayout()
+            }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            if (maximumHeight == Int.MAX_VALUE) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                return
+            }
+            val height = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+                maximumHeight
+            } else minOf(maximumHeight, MeasureSpec.getSize(heightMeasureSpec))
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST))
+        }
     }
 
     fun <T : View?> findViewById(id: Int): T? {

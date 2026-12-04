@@ -1,6 +1,7 @@
 package dev.skomlach.biometric.compat.utils
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,6 +23,7 @@ class FingerprintSensorPolicyTest {
 
     @Test fun validUdfpsConfigurationOverridesStaleDeviceMetadata() {
         val configured = configuredFingerprintSensor(intArrayOf(540, 1900, 80), false, false)
+        assertEquals(UdfpsSensorLocation(540, 1900, 80), configured.udfpsLocation)
         assertEquals(FingerprintSensorPlacement.UNDER_DISPLAY,
             resolveFingerprintSensor(configured, setOf("Fingerprint (rear-mounted)")).placement)
     }
@@ -54,6 +56,7 @@ class FingerprintSensorPolicyTest {
     @Test fun conflictingConfiguredSensorTypesRemainUnknown() {
         val configured = configuredFingerprintSensor(intArrayOf(540, 1900, 80), true, false)
         assertTrue(configured.conflicting)
+        assertNull(configured.udfpsLocation)
         assertEquals(FingerprintSensorPlacement.UNKNOWN,
             resolveFingerprintSensor(configured, setOf("Fingerprint (under display)")).placement)
     }

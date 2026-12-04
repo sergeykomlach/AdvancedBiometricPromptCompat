@@ -67,7 +67,8 @@ internal class SystemPromptGeometry(private val builder: BiometricPromptCompat.B
             val session = NativeDialogStyleApplier.Session(root)
             session.apply(style, false)
             session.limitHeight(screen.height)
-            val width = style.windowWidth(screen.width, context.resources.getDimensionPixelSize(R.dimen.dialog_width))
+            val width = style.windowWidth(screen.width, context.resources.getDimensionPixelSize(R.dimen.dialog_width),
+                screen.height)
             root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(screen.height, View.MeasureSpec.AT_MOST))
             val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL

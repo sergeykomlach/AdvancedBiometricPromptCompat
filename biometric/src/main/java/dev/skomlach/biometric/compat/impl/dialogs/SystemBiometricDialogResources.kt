@@ -22,6 +22,10 @@ import dev.skomlach.common.misc.ExecutorHelper
 import org.xmlpull.v1.XmlPullParser
 import java.util.zip.ZipFile
 
+@Suppress("DEPRECATION")
+internal fun nativePromptDisplayRotation(context: Context): Int? =
+    runCatching { context.getSystemService(WindowManager::class.java)?.defaultDisplay?.rotation }.getOrNull()
+
 /** Reads known resource structures, without loading/executing code from SystemUI. */
 internal object SystemBiometricDialogResources {
     private data class Result(val style: NativeDialogStyle?, val fallbackCopy: FallbackCopy? = null)
@@ -36,7 +40,8 @@ internal object SystemBiometricDialogResources {
     // Application and Activity configurations may have different window tokens, even when their
     // resource qualifiers match. Such tokens must not defeat startup prefetch.
     @RequiresApi(Build.VERSION_CODES.N)
-    private fun key(c: Configuration, displayMinDp: Int) = listOf(Build.FINGERPRINT, displayMinDp, c.densityDpi, c.fontScale,
+    private fun key(c: Configuration, displayMinDp: Int, twoPane: Boolean) =
+        listOf(Build.FINGERPRINT, displayMinDp, twoPane, c.densityDpi, c.fontScale,
         c.orientation, c.screenWidthDp, c.screenHeightDp, c.smallestScreenWidthDp,
         c.screenLayout, c.uiMode, c.locales.toLanguageTags(), c.colorMode,
         if (Build.VERSION.SDK_INT >= 31) c.fontWeightAdjustment else 0).joinToString("|")
@@ -59,7 +64,15 @@ internal object SystemBiometricDialogResources {
     }
 
     fun configurationKey(context: Context): String =
-        if (Build.VERSION.SDK_INT >= 28) key(context.resources.configuration, displayMinDp(context)) else ""
+        if (Build.VERSION.SDK_INT >= 28) {
+            val configuration = context.resources.configuration
+            val displayMinDp = displayMinDp(context)
+            key(configuration, displayMinDp, usesTwoPanes(context, configuration, displayMinDp))
+        } else ""
+
+    private fun usesTwoPanes(context: Context, configuration: Configuration, displayMinDp: Int) =
+        NativeDialogLayoutPolicy.twoPane(configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+            displayMinDp, nativePromptDisplayRotation(context))
 
     // Match SystemUI's active logical display, including the Fold's inner/outer displays.
     // Activity bounds alone misclassify a large display in split-screen as a compact phone.
@@ -75,7 +88,8 @@ internal object SystemBiometricDialogResources {
         val app = context.applicationContext ?: return
         val configuration = Configuration(context.resources.configuration)
         val displayMinDp = displayMinDp(context)
-        val key = key(configuration, displayMinDp)
+        val twoPane = usesTwoPanes(context, configuration, displayMinDp)
+        val key = key(configuration, displayMinDp, twoPane)
         synchronized(lock) {
             if (cache[key] != null || !pending.add(key)) return
         }
@@ -85,9 +99,7 @@ internal object SystemBiometricDialogResources {
                 val provider = CheckBiometricUI.getBiometricUiPackage(app)
                 val foreign = app.createPackageContext(provider, Context.CONTEXT_RESTRICTED)
                     .createConfigurationContext(configuration)
-                val reader = Reader(foreign, provider, NativeDialogLayoutPolicy.twoPane(
-                    configuration.orientation == Configuration.ORIENTATION_LANDSCAPE, displayMinDp
-                ))
+                val reader = Reader(foreign, provider, twoPane)
                 Result(reader.read(), if (supportsSystemFallbackOptions()) reader.fallbackCopy() else null)
             } catch (error: Exception) {
                 BiometricLoggerImpl.d { "NativeDialogStyle: unavailable (${error.javaClass.simpleName})" }
@@ -130,12 +142,17 @@ internal object SystemBiometricDialogResources {
         private fun id(name: String, type: String) = res.getIdentifier(name, type, pkg)
         private fun dimension(name: String): Int? = id(name, "dimen").takeIf { it != 0 }?.let(res::getDimensionPixelSize)
 
-        fun fallbackCopy(): FallbackCopy? {
+        private fun isSystemPackage(): Boolean {
             val systemFlags = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
-            if (context.applicationInfo.flags and systemFlags == 0) return null
-            fun string(name: String): String? = runCatching {
-                id(name, "string").takeIf { it != 0 }?.let(res::getString)?.takeIf { it.isNotBlank() }
-            }.getOrNull()
+            return context.applicationInfo.flags and systemFlags != 0
+        }
+
+        private fun string(name: String): String? = runCatching {
+            id(name, "string").takeIf { it != 0 }?.let(res::getString)?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+
+        fun fallbackCopy(): FallbackCopy? {
+            if (!isSystemPackage()) return null
             return FallbackCopy(
                 string("biometric_dialog_fallback_button"),
                 string("biometric_dialog_fallback_title"),
@@ -186,6 +203,16 @@ internal object SystemBiometricDialogResources {
             val right = nodes["rightGuideline"]?.guideEnd ?: return null
             // One-pane uses an explicit maximum; two-pane intentionally has no tablet width cap.
             if (!twoPane && panel.maxWidth == null) return null
+            val systemPackage = isSystemPackage()
+            val fingerprintGeometry = if (systemPackage && twoPane) {
+                val bottom = dimension("biometric_prompt_landscape_medium_bottom_padding")
+                val side = dimension("biometric_prompt_landscape_medium_horizontal_padding")
+                if (bottom != null && side != null) NativeFingerprintGeometry(bottom, side,
+                    dimension("biometric_prompt_two_pane_medium_horizontal_guideline_padding"),
+                    indicator.maxWidth) else null
+            } else if (systemPackage) {
+                dimension("biometric_prompt_portrait_medium_bottom_padding")?.let { NativeFingerprintGeometry(it) }
+            } else null
             return valid(NativeDialogStyle(
                 source = "$pkg/$name", border = left,
                 corner = dimension("biometric_dialog_corner_size") ?: return null,
@@ -198,7 +225,13 @@ internal object SystemBiometricDialogResources {
                 outerInsets = NativeInsets(left, left, right, right),
                 modern = NativeDialogModernStyle(twoPane, scroll.text.padding, panel.text.padding,
                     logo.width ?: return null, logo.height ?: return null, logoDescription.text,
-                    button.minHeight)
+                    button.minHeight,
+                    fingerprintGeometry = fingerprintGeometry,
+                    fingerprintSensorLabel = if (systemPackage) string("accessibility_fingerprint_label") else null,
+                    fingerprintRetryHint = if (systemPackage && supportsSystemFallbackOptions()) {
+                        string("fingerprint_dialog_touch_sensor")
+                    } else null
+                )
             ))
         }
 
@@ -294,7 +327,11 @@ internal object SystemBiometricDialogResources {
                 iconBottom = icon.text.padding.bottom + (nodes["space_below_icon"]?.height?.coerceAtLeast(0) ?: 0),
                 centeredButton = oplus && button.text.gravity == Gravity.CENTER,
                 buttonBarHeight = bar.height?.takeIf { it > 0 },
-                buttonBarPadding = bar.text.padding
+                buttonBarPadding = bar.text.padding,
+                widthPolicy = if (pkg == "com.android.systemui" && !oplus &&
+                    scroll.width == ViewGroup.LayoutParams.WRAP_CONTENT) {
+                    NativeDialogWidth.SHORT_EDGE
+                } else NativeDialogWidth.RESOURCE
             )
             val dm = res.displayMetrics
             return if (style.isValid(dm.density, dm.scaledDensity)) style else reject("values=$style density=${dm.density}/${dm.scaledDensity}")
@@ -313,16 +350,18 @@ internal object SystemBiometricDialogResources {
                     if (++count > 128) return null
                     if (root == null) root = xml.name
                     if (xml.name == "include") includes.add(xml.getAttributeResourceValue(null, "layout", 0))
-                    val element = element(xml.name, xml, parents[xml.depth - 1])
-                    parents[xml.depth] = element
                     val viewId = xml.getAttributeResourceValue(ANDROID_NS, "id", 0)
-                    if (viewId != 0) elements[res.getResourceEntryName(viewId)] = element
+                    val viewName = viewId.takeIf { it != 0 }?.let(res::getResourceEntryName)
+                    val exactIndicator = viewName == "indicator" && supportsSystemFallbackOptions()
+                    val element = element(xml.name, xml, parents[xml.depth - 1], exactIndicator)
+                    parents[xml.depth] = element
+                    if (viewName != null) elements[viewName] = element
                 }
             }
             return root?.let { Layout(it, elements, includes) }
         }
 
-        private fun element(tag: String, xml: AttributeSet, parent: Element?): Element {
+        private fun element(tag: String, xml: AttributeSet, parent: Element?, exactIndicator: Boolean): Element {
             val a = context.obtainStyledAttributes(xml, ATTRS, 0, 0)
             val appearanceId = a.getResourceId(index(Attr.textAppearance), 0)
             val appearance = appearanceId.takeIf { it != 0 }?.let { context.obtainStyledAttributes(it, ATTRS) }
@@ -356,7 +395,13 @@ internal object SystemBiometricDialogResources {
                         margin = NativeInsets(dimension(Attr.layout_marginStart) ?: dimension(Attr.layout_marginLeft) ?: marginHorizontal,
                             dimension(Attr.layout_marginTop) ?: marginVertical, dimension(Attr.layout_marginEnd) ?: dimension(Attr.layout_marginRight) ?: marginHorizontal,
                             dimension(Attr.layout_marginBottom) ?: marginVertical),
-                        includeFontPadding = bool(Attr.includeFontPadding), allCaps = bool(Attr.textAllCaps), textStyle = int(Attr.textStyle)
+                        includeFontPadding = bool(Attr.includeFontPadding), allCaps = bool(Attr.textAllCaps), textStyle = int(Attr.textStyle),
+                        fontFamily = if (exactIndicator) {
+                            value(Attr.fontFamily)?.getString(index(Attr.fontFamily))
+                                ?.takeIf { it.length in 1..64 && it.all { ch -> ch.isLetterOrDigit() || ch == '-' || ch == '_' } }
+                        } else null,
+                        letterSpacing = if (exactIndicator) value(Attr.letterSpacing)?.getFloat(index(Attr.letterSpacing), 0f) else null,
+                        lineHeight = if (exactIndicator) dimension(Attr.lineHeight)?.takeIf { it > 0 } else null
                     ), dimension(Attr.minHeight), customDimension("layout_constraintWidth_max"),
                     customDimension("layout_constraintGuide_begin"), customDimension("layout_constraintGuide_end"), parent)
             } finally {
@@ -383,6 +428,7 @@ internal object SystemBiometricDialogResources {
         android.R.attr.paddingStart, android.R.attr.paddingEnd,
         android.R.attr.layout_marginStart, android.R.attr.layout_marginEnd,
         android.R.attr.layout_marginHorizontal, android.R.attr.layout_marginVertical, android.R.attr.minHeight,
-        android.R.attr.textAllCaps, android.R.attr.textStyle
+        android.R.attr.textAllCaps, android.R.attr.textStyle, android.R.attr.fontFamily,
+        android.R.attr.letterSpacing, android.R.attr.lineHeight
     ).sortedArray() // obtainStyledAttributes requires ascending resource IDs, not declaration order.
 }

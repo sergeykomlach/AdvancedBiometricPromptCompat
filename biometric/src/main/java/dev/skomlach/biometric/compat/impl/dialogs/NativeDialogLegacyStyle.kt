@@ -26,10 +26,20 @@ internal object NativeDialogLegacyStyle {
         val button = nodes["button2"]?.takeIf { it.isButton() } ?: return null
         val bar = button.parent?.takeIf { it.tag == "LinearLayout" && it.parent === card } ?: return null
         val leftSpacer = nodes["leftSpacer"]?.takeIf { it.parent === bar }?.width?.coerceAtLeast(0) ?: 0
+        val usesAospSideSpacers = pkg == "com.android.systemui" && card.parent != null &&
+            listOf("left_space", "right_space").all { id ->
+                nodes[id]?.let { it.tag == "View" && it.width == 0 && it.parent === card.parent } == true
+            }
+        val widthPolicy = when {
+            usesAospSideSpacers && name == "fingerprint_dialog" && family == "fingerprint" &&
+                card.width == 0 -> NativeDialogWidth.DISPLAY_WIDTH
+            usesAospSideSpacers && name == "biometric_dialog" && family == "biometric" &&
+                card.width == -1 -> NativeDialogWidth.SHORT_EDGE
+            else -> NativeDialogWidth.RESOURCE
+        }
         return NativeDialogStyle(
             source = "$pkg/$name", border = card.text.margin.start,
             corner = dimension("${family}_dialog_corner_size") ?: return null,
-            // 0dp is a runtime-sized card. Keep valid native styling, but use our safe window width.
             gravity = 81, contentWidth = card.width.takeIf { it > 0 },
             title = title.text, subtitle = subtitle.text, description = description.text,
             button = button.text.copy(margin = button.text.margin.copy(start = button.text.margin.start + leftSpacer)),
@@ -37,7 +47,9 @@ internal object NativeDialogLegacyStyle {
             iconTop = icon.text.margin.top + icon.text.padding.top,
             iconBottom = icon.text.margin.bottom + icon.text.padding.bottom, centeredButton = false,
             outerInsets = card.text.margin, buttonBarHeight = bar.height?.takeIf { it > 0 },
-            buttonBarPadding = bar.text.padding, preserveLocalCardWidth = card.width == 0
+            buttonBarPadding = bar.text.padding,
+            preserveLocalCardWidth = card.width == 0 && widthPolicy == NativeDialogWidth.RESOURCE,
+            widthPolicy = widthPolicy
         )
     }
 

@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.impl.dialogs
 
+import android.view.Surface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -19,6 +20,13 @@ class NativeDialogLayoutPolicyTest {
     @Test fun phoneSwitchesPanesWithOrientation() {
         assertFalse(NativeDialogLayoutPolicy.twoPane(false, 411))
         assertTrue(NativeDialogLayoutPolicy.twoPane(true, 411))
+    }
+
+    @Test fun compactWindowFollowsTheDisplayRotationAndTabletKeepsOnePane() {
+        assertTrue(NativeDialogLayoutPolicy.twoPane(false, 411, Surface.ROTATION_90))
+        assertTrue(NativeDialogLayoutPolicy.twoPane(false, 411, Surface.ROTATION_270))
+        assertFalse(NativeDialogLayoutPolicy.twoPane(true, 411, Surface.ROTATION_180))
+        assertFalse(NativeDialogLayoutPolicy.twoPane(true, 800, Surface.ROTATION_90))
     }
 
     @Test fun unfoldedLargeDisplayKeepsOnePaneInLandscape() {

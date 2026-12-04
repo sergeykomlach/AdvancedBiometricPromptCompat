@@ -22,13 +22,17 @@ internal data class NativeDialogStyle(
     val modern: NativeDialogModernStyle? = null,
     val buttonBarPadding: NativeInsets = NativeInsets(),
     // The XML declares 0dp and external code supplies the width: preserve our local card sizing.
-    val preserveLocalCardWidth: Boolean = false
+    val preserveLocalCardWidth: Boolean = false,
+    val widthPolicy: NativeDialogWidth = NativeDialogWidth.RESOURCE
 ) {
-    fun windowWidth(available: Int, fallbackMaxWidth: Int): Int {
-        val maximum = contentWidth?.let { it.toLong() + outerInsets.start + outerInsets.end }
-            ?: (if (modern != null) available.toLong() else null)
-            ?: fallbackMaxWidth.takeIf { it > 0 }?.toLong()
-            ?: available.toLong()
+    fun windowWidth(available: Int, fallbackMaxWidth: Int, availableHeight: Int = available): Int {
+        val maximum = contentWidth?.let { it.toLong() + outerInsets.start + outerInsets.end } ?: when (widthPolicy) {
+            NativeDialogWidth.DISPLAY_WIDTH -> available.toLong()
+            NativeDialogWidth.SHORT_EDGE -> minOf(available, availableHeight).toLong()
+            NativeDialogWidth.RESOURCE -> if (modern != null || fallbackMaxWidth <= 0) {
+                available.toLong()
+            } else fallbackMaxWidth.toLong()
+        }
         return maximum.coerceIn(1L, available.coerceAtLeast(1).toLong()).toInt()
     }
 
@@ -50,6 +54,8 @@ internal data class NativeDialogStyle(
     }
 }
 
+internal enum class NativeDialogWidth { RESOURCE, DISPLAY_WIDTH, SHORT_EDGE }
+
 internal data class NativeDialogModernStyle(
     val twoPane: Boolean,
     val contentPadding: NativeInsets,
@@ -57,13 +63,26 @@ internal data class NativeDialogModernStyle(
     val logoWidth: Int,
     val logoHeight: Int,
     val logoDescription: NativeTextStyle,
-    val buttonMinHeight: Int?
+    val buttonMinHeight: Int?,
+    val fingerprintGeometry: NativeFingerprintGeometry? = null,
+    val fingerprintSensorLabel: String? = null,
+    val fingerprintRetryHint: String? = null
 ) {
     fun isValid(density: Float, scaledDensity: Float) =
         contentPadding.isValid(density) && panelPadding.isValid(density) &&
             logoWidth in 1..(96 * density).toInt() && logoHeight in 1..(96 * density).toInt() &&
             (buttonMinHeight == null || buttonMinHeight in 1..(96 * density).toInt()) &&
+            (fingerprintGeometry == null || fingerprintGeometry.isValid(density)) &&
             logoDescription.isValid(density, scaledDensity)
+}
+
+internal data class NativeFingerprintGeometry(
+    val bottom: Int, val side: Int? = null, val panelWidth: Int? = null, val indicatorWidth: Int? = null
+) {
+    fun isValid(density: Float) = bottom in 1..(240 * density).toInt() &&
+        (side == null || side in 1..(240 * density).toInt()) &&
+        (panelWidth == null || panelWidth in 1..(1000 * density).toInt()) &&
+        (indicatorWidth == null || indicatorWidth in 1..(640 * density).toInt())
 }
 
 internal data class NativeTextStyle(
@@ -73,12 +92,17 @@ internal data class NativeTextStyle(
     val margin: NativeInsets,
     val includeFontPadding: Boolean?,
     val allCaps: Boolean?,
-    val textStyle: Int?
+    val textStyle: Int?,
+    val fontFamily: String? = null,
+    val letterSpacing: Float? = null,
+    val lineHeight: Int? = null
 ) {
     fun isValid(density: Float, scaledDensity: Float): Boolean =
         (size == null || size.isFinite() && size >= 8 * scaledDensity && size <= 48 * scaledDensity) &&
             padding.isValid(density) && margin.isValid(density) &&
-            (textStyle == null || textStyle in 0..3)
+            (textStyle == null || textStyle in 0..3) &&
+            (letterSpacing == null || letterSpacing in -1f..1f) &&
+            (lineHeight == null || lineHeight in 1..(64 * scaledDensity).toInt())
 }
 
 internal data class NativeInsets(val start: Int = 0, val top: Int = 0, val end: Int = 0, val bottom: Int = 0) {
