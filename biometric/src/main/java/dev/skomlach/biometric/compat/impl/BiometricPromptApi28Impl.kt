@@ -69,12 +69,15 @@ import dev.skomlach.biometric.compat.crypto.BiometricCryptoObjectHelper
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.biometric.compat.engine.LegacyBiometricAuthenticationListener
 import dev.skomlach.biometric.compat.engine.StatusLegacyBiometricAuthenticationListener
+import dev.skomlach.biometric.compat.engine.PermissionFailureListener
+import dev.skomlach.biometric.compat.engine.TerminalLegacyBiometricAuthenticationListener
 import dev.skomlach.biometric.compat.engine.onStatus
+import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
 import dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialogImpl
 import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
 import dev.skomlach.biometric.compat.utils.DevicesWithKnownBugs
-import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
+import dev.skomlach.biometric.compat.utils.BiometricLockoutFix
 import dev.skomlach.biometric.compat.SelectedBiometricRoute
 import dev.skomlach.biometric.compat.readOwnedAuthStatus
 import dev.skomlach.biometric.compat.readOwnedAuthStatusWithDeadline
@@ -137,18 +140,6 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     @Volatile private var userActionPreparation: CancellationSignal? = null
     private var softwareEnrollTargetsAtStart: Set<BiometricType> = emptySet()
     private val pendingPromptCryptoObject = AtomicReference<BiometricCryptoObject?>(null)
-    private val isDeviceCredentialAllowed: Boolean
-        get() {
-            return if (isAtLeastR) {
-                if (builder.forceDeviceCredential()) {
-                    true
-                } else {
-                    builder.getAuthenticationCryptographyPurpose() == null
-                }
-            } else {
-                builder.forceDeviceCredential()
-            }
-        }
     private val biometricPromptInfo: PromptInfo
         get() {
             val promptInfoBuilder = PromptInfo.Builder()
@@ -160,50 +151,31 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 promptInfoBuilder.setDescription(it)
             }
 
-            if (!builder.forceDeviceCredential()) {
-                builder.getSubtitle()?.let {
-                    promptInfoBuilder.setSubtitle(it)
-                }
-                var buttonTextColor: Int =
-                    ContextCompat.getColor(
-                        builder.getContext(),
-                        if (Utils.isAtLeastS) R.color.material_blue_500 else R.color.material_deep_teal_500
-                    )
+            builder.getSubtitle()?.let { promptInfoBuilder.setSubtitle(it) }
+            var buttonTextColor: Int = ContextCompat.getColor(
+                builder.getContext(),
+                if (Utils.isAtLeastS) R.color.material_blue_500 else R.color.material_deep_teal_500
+            )
 
-                if (Utils.isAtLeastS) {
-                    val monetColors = SystemColorScheme()
-                    if (DarkLightThemes.isNightModeCompatWithInscreen(builder.getContext()))
-                        monetColors.accent2[100]?.toArgb()?.let {
-                            buttonTextColor = it
-                        }
-                    else
-                        monetColors.neutral2[500]?.toArgb()?.let {
-                            buttonTextColor = it
-                        }
-                }
-                (builder.getNegativeButtonText() ?: (builder.getActivity() ?: builder.getContext())
-                    .getString(android.R.string.cancel)).let {
-                    if (isAtLeastR) promptInfoBuilder.setNegativeButtonText(it) else promptInfoBuilder.setNegativeButtonText(
-                        getFixedString(
-                            it, color = buttonTextColor
-                        )
-                    )
-                }
+            if (Utils.isAtLeastS) {
+                val monetColors = SystemColorScheme()
+                val color = if (DarkLightThemes.isNightModeCompatWithInscreen(builder.getContext())) {
+                    monetColors.accent2[100]
+                } else monetColors.neutral2[500]
+                buttonTextColor = color?.toArgb() ?: buttonTextColor
             }
-
+            val negativeButtonText = builder.getNegativeButtonText()
+                ?: (builder.getActivity() ?: builder.getContext()).getString(android.R.string.cancel)
+            promptInfoBuilder.setNegativeButtonText(
+                if (isAtLeastR) negativeButtonText else getFixedString(negativeButtonText, color = buttonTextColor)
+            )
 
             if (isAtLeastR)
                 promptInfoBuilder.setAllowedAuthenticators(
-                    if (builder.forceDeviceCredential())
-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                    else
-                        if (builder.getAuthenticationCryptographyPurpose() != null)
-                            BiometricManager.Authenticators.BIOMETRIC_STRONG
-                        else
-                            (BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                    if (builder.getAuthenticationCryptographyPurpose() != null) {
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG
+                    } else BiometricManager.Authenticators.BIOMETRIC_WEAK
                 )
-            else
-                promptInfoBuilder.setDeviceCredentialAllowed(builder.forceDeviceCredential())
 
             promptInfoBuilder.setConfirmationRequired(false)
             return promptInfoBuilder.build()
@@ -212,6 +184,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     private var biometricPromptHost: FragmentActivity? = null
     private var systemAuthCallback: GuardedSystemAuthCallback? = null
     private var dialog: BiometricPromptCompatDialogImpl? = null
+    private var dialogFingerprintModule: BiometricModule? = null
     private var callback: BiometricPromptCompat.AuthenticationCallback? = null
     @Volatile private var parallelCapture: ParallelSoftwareCapture? = null
     private val parallelDelegates = java.util.concurrent.CopyOnWriteArrayList<SoftwareBiometricPromptDelegate>()
@@ -220,8 +193,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         HashMap<BiometricType?, AuthResult>()
 
     private var systemPromptCancellation: AndroidXPromptCancellation? = null
-    private val fmAuthCallback: LegacyBiometricAuthenticationListener =
-        LegacyBiometricAuthenticationCallbackImpl()
+    private val fmAuthCallback = LegacyBiometricAuthenticationCallbackImpl()
     private var sessionLegacyAuthCallback: LegacyBiometricAuthenticationListener? = null
 
     private val authCallback: BiometricPrompt.AuthenticationCallback =
@@ -277,13 +249,20 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                         }
                     }
                     val code = if (errorCode < 1000) errorCode else errorCode % 1000
-                    if (code == BiometricPrompt.ERROR_LOCKOUT || code == BiometricPrompt.ERROR_LOCKOUT_PERMANENT) {
-                        val types = nativePrimaryTypes
-                        val request = builder.getBiometricAuthRequest()
+                    val lockedTypes = nativePromptLockoutTypes(code, nativePrimaryTypes)
+                    if (lockedTypes.isNotEmpty()) {
                         readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post,
                             ::ownsAttempt, {
-                                if (code == BiometricPrompt.ERROR_LOCKOUT) HardwareAccessImpl.getInstance(request).lockout()
-                                else types.forEach(BiometricErrorLockoutPermanentFix::setBiometricSensorPermanentlyLocked)
+                                for (type in lockedTypes) {
+                                    if (!ownsAttempt()) break
+                                    if (code == BiometricPrompt.ERROR_LOCKOUT) {
+                                        if (!BiometricLockoutFix.isLockOut(type)) {
+                                            BiometricLockoutFix.lockout(type, ::ownsAttempt)
+                                        }
+                                    } else {
+                                        BiometricErrorLockoutPermanentFix.setBiometricSensorPermanentlyLocked(type)
+                                    }
+                                }
                             }
                         ) { updated ->
                             updated.onFailure { e(it) }
@@ -296,8 +275,13 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 val eventSessionToken = callbackDispatchSessionToken.get()
                 if (!authSessionState.owns(eventSessionToken)) return
-                builder.credentialConfirmed =
-                    result.authenticationType == BiometricPrompt.AUTHENTICATION_RESULT_TYPE_DEVICE_CREDENTIAL
+                if (result.authenticationType == BiometricPrompt.AUTHENTICATION_RESULT_TYPE_DEVICE_CREDENTIAL) {
+                    checkAuthResult(AuthResult.AuthResultState.FATAL_ERROR, AuthenticationResult(
+                        BiometricType.BIOMETRIC_ANY, reason = AuthenticationFailureReason.INSUFFICIENT_TRUST,
+                        description = builder.getContext().getString(R.string.biometriccompat_authentication_trust_required)
+                    ))
+                    return
+                }
                 d("BiometricPromptApi28Impl.onAuthenticationSucceeded: ${result.authenticationType}; Crypto=${result.cryptoObject}")
                 val resultCryptoObject = BiometricCryptoObject(
                     result.cryptoObject?.signature,
@@ -380,7 +364,8 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     private fun guardedLegacyAuthCallback(
         expectedSessionToken: Long
     ): LegacyBiometricAuthenticationListener {
-        return object : StatusLegacyBiometricAuthenticationListener {
+        return object : StatusLegacyBiometricAuthenticationListener, PermissionFailureListener,
+            TerminalLegacyBiometricAuthenticationListener {
             private fun isActive() = sessionLegacyAuthCallback === this && ownsActiveSession(expectedSessionToken)
 
             override fun onSuccess(result: AuthenticationResult) {
@@ -401,6 +386,19 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
 
             override fun onFailure(result: AuthenticationResult) {
                 if (isActive()) fmAuthCallback.onFailure(result)
+            }
+
+            override fun onTerminalFailure(result: AuthenticationResult) {
+                if (isActive()) {
+                    checkAuthResult(AuthResult.AuthResultState.FATAL_ERROR, result, fromSystemPrompt = false)
+                }
+            }
+
+            override fun onPermissionFailure(result: AuthenticationResult, type: BiometricType, moduleTag: Int) {
+                if (!isActive()) return
+                builder.recordPermissionFailure(type, moduleTag)
+                BiometricNotificationManager.dismiss(type)
+                checkAuthResult(AuthResult.AuthResultState.FATAL_ERROR, result, fromSystemPrompt = false)
             }
 
             override fun onCanceled(result: AuthenticationResult) {
@@ -426,7 +424,6 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
 
     override fun authenticate(cbk: BiometricPromptCompat.AuthenticationCallback?) {
         d("BiometricPromptApi28Impl.authenticate():")
-        builder.credentialConfirmed = false
         detachSystemAuthCallback()
         val previousCancellation = systemPromptCancellation
         systemPromptCancellation = null
@@ -468,8 +465,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         }
         if (requiresSensorSpecificRoute(
             builder.getBiometricAuthRequest().type,
-            builder.getPrimaryAvailableTypes().any { builder.selectedRoute(it)?.usesBiometricPromptHardware == true },
-            builder.forceDeviceCredential()
+            builder.getPrimaryAvailableTypes().any { builder.selectedRoute(it)?.usesBiometricPromptHardware == true }
         )) {
             callback?.onFailed(setOf(AuthenticationResult(
                 builder.getBiometricAuthRequest().type,
@@ -489,7 +485,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         biometricPromptHost = activity
         biometricPrompt = activity?.let { createSystemPrompt(it, sessionToken) }
         // Only a known OEM bug or a disabled provider proves missing UI. Unreadable XML does not.
-        val confirmedMissingSystemUi = DevicesWithKnownBugs.isMissedBiometricUI
+        val confirmedMissingSystemUi = builder.isSystemBiometricUiMissing()
         val hasSelectedSystemPromptRoute = builder.getPrimaryAvailableTypes().any { type ->
             builder.selectedRoute(type)?.usesBiometricPromptHardware == true
         }
@@ -501,11 +497,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         ) {
             //1) LG G8 do not have BiometricPrompt UI
             //2) One Plus 6T with InScreen fingerprint sensor
-            dialog = BiometricPromptCompatDialogImpl(
-                builder,
-                this@BiometricPromptApi28Impl,
-                shouldUseUnderDisplayFingerprintLayout(builder.getPrimaryAvailableTypes())
-            )
+            dialog = createCompatDialog(builder.getPrimaryAvailableTypes())
             dialog?.showDialog()
         } else {
             startAuth()
@@ -527,6 +519,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             callback = null
             val closingDialog = dialog
             dialog = null
+            dialogFingerprintModule = null
             e("BiometricPromptApi28Impl.cancelAuthentication():")
             try {
                 stopAuth()
@@ -552,10 +545,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 softwareEnrollTargetsAtStart.isNotEmpty() || requiresReadyExtrasBeforeAuthentication(type)
             },
             canPrepareInBackground = { type ->
-                dialog == null && SoftwareBiometricPromptRegistry.resolve(
-                    type,
-                    builder.getContext()
-                )
+                dialog == null && preparedSoftwareRuntime(type)
                     ?.supportsBackgroundPreparation(builder.enroll) == true
             }
         )
@@ -783,6 +773,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             val sessionToken = authSessionToken
             val legacyCallback = sessionLegacyAuthCallback ?: return
             val owner = legacySessionOwner
+            val fingerprintModule = dialogFingerprintModule
             val bundle = BundleBuilder.create(builder, extras)
             ExecutorHelper.postDelayed({
                 if (!authSessionState.owns(sessionToken) || legacySessionOwner !== owner) return@postDelayed
@@ -796,7 +787,9 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                     bundle,
                     builder.getBiometricAuthRequest().provider,
                     builder.getDisabledModuleTags() + deferredSkippedTags,
-                    builder.isCryptoFallbackAllowed()
+                    builder.isCryptoFallbackAllowed(),
+                    expectedFingerprintModule = fingerprintModule,
+                    onFingerprintRouteChanged = ::onPreAuthFailure
                 ) { ownsActiveSession(sessionToken) && legacySessionOwner === owner }
             }, 0)
         }
@@ -890,13 +883,8 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         return remainingSecondaryTypes()
     }
 
-    private fun requiresReadyExtrasBeforeAuthentication(type: BiometricType): Boolean {
-        return SoftwareBiometricPromptRegistry.resolve(
-            type,
-            builder.getContext()
-        )
-            ?.requiresReadyExtrasBeforeAuthentication == true
-    }
+    private fun requiresReadyExtrasBeforeAuthentication(type: BiometricType): Boolean =
+        preparedSoftwareRuntime(type)?.requiresReadyExtrasBeforeAuthentication == true
 
     // This route was checked by the background preflight or admitted deferred preparation.
     private fun preparedSoftwareRuntime(type: BiometricType) =
@@ -1121,24 +1109,9 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     private fun checkAuthResult(
         authResult: AuthResult.AuthResultState,
         module: AuthenticationResult?,
-        fromSystemPrompt: Boolean = true,
-        legacyLockoutRecorded: Boolean = false
+        fromSystemPrompt: Boolean = true
     ) {
-        if (!isOpened.get())
-            return
-        if (!legacyLockoutRecorded && shouldApplyExhaustedLegacyLockout(fromSystemPrompt, module?.reason)) {
-            val token = authSessionToken
-            val owner = legacySessionOwner
-            val request = builder.getBiometricAuthRequest()
-            readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post,
-                { ownsActiveSession(token) && legacySessionOwner === owner },
-                { HardwareAccessImpl.getInstance(request).lockout() }
-            ) {
-                it.onFailure { error -> e(error) }
-                checkAuthResult(authResult, module, fromSystemPrompt, legacyLockoutRecorded = true)
-            }
-            return
-        }
+        if (!isOpened.get()) return
         d("BiometricPromptApi28Impl.checkAuthResult(): stage 1")
         if (fromSystemPrompt) updateSystemPromptStarted(false)
         val normalizedModule = normalizeCryptoResult(module, authResult)
@@ -1159,54 +1132,33 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             }
         }
         if (fromSystemPrompt) hardwareConfirmation = normalizedAuthResult
-        var failureReason = normalizedModule?.reason
-        if (shouldApplyExhaustedLegacyLockout(fromSystemPrompt, failureReason)) {
-            failureReason = AuthenticationFailureReason.LOCKED_OUT
-        }
-        var added = false
         val completedTypes = if (fromSystemPrompt) nativePrimaryTypes
             else setOfNotNull(normalizedModule?.type)
-        if (fromSystemPrompt && isDeviceCredentialAllowed) {
-            for (m in completedTypes) {
-                authFinished[m] =
-                    AuthResult(
-                        normalizedAuthResult,
-                        AuthenticationResult(
-                            BiometricType.BIOMETRIC_ANY,
-                            normalizedModule?.cryptoObject,
-                            normalizedModule?.reason,
-                            normalizedModule?.description,
-                            normalizedModule?.cryptoSecurityLevel ?: CryptoSecurityLevel.NONE
-                        )
-                    )
-            }
-            added = true
-        } else
-            for (m in completedTypes) {
-                authFinished[m] =
-                    AuthResult(
-                        normalizedAuthResult,
-                        AuthenticationResult(
-                            if (fromSystemPrompt) BiometricType.BIOMETRIC_ANY else m,
-                            normalizedModule?.cryptoObject,
-                            normalizedModule?.reason,
-                            normalizedModule?.description,
-                            normalizedModule?.cryptoSecurityLevel ?: CryptoSecurityLevel.NONE
-                        )
-                    )
-                added = true
-
+        val nativePromptOwnsFeedback = fromSystemPrompt && isAtLeastR &&
+            builder.getAuthenticationCryptographyPurpose() == null
+        for (m in completedTypes) {
+            authFinished[m] = AuthResult(
+                normalizedAuthResult,
+                AuthenticationResult(
+                    if (fromSystemPrompt) BiometricType.BIOMETRIC_ANY else m,
+                    normalizedModule?.cryptoObject,
+                    normalizedModule?.reason,
+                    normalizedModule?.description,
+                    normalizedModule?.cryptoSecurityLevel ?: CryptoSecurityLevel.NONE
+                )
+            )
+            if (!nativePromptOwnsFeedback) {
                 BiometricNotificationManager.dismiss(m)
                 if (AuthResult.AuthResultState.SUCCESS == normalizedAuthResult) {
                     IconStateHelper.successType(m)
-                } else
+                } else {
                     IconStateHelper.errorType(m)
-
-
+                }
             }
+        }
         dialog?.authFinishedCopy = authFinished
         d("BiometricPromptApi28Impl.checkAuthResult(): stage 2")
-        if (added && builder.getBiometricAuthRequest().confirmation == BiometricConfirmation.ALL && AuthResult.AuthResultState.SUCCESS == normalizedAuthResult) {
+        if (completedTypes.isNotEmpty() && builder.getBiometricAuthRequest().confirmation == BiometricConfirmation.ALL && AuthResult.AuthResultState.SUCCESS == normalizedAuthResult) {
             Vibro.start()
         }
 
@@ -1281,12 +1233,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         ) {
             builder.waitingForSoftwareAfterNativePrompt = false
             if (dialog == null) {
-                dialog =
-                    BiometricPromptCompatDialogImpl(
-                        builder,
-                        this,
-                        shouldUseUnderDisplayFingerprintLayout(builder.getSecondaryAvailableTypes())
-                    )
+                dialog = createCompatDialog(builder.getSecondaryAvailableTypes())
                 dialog?.authFinishedCopy = authFinished
             }
             dialog?.showDialog()
@@ -1339,13 +1286,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         override fun onFailure(
             result: AuthenticationResult
         ) {
-            if (builder.disableBiometricForPermissionFailure(result)) {
-                BiometricNotificationManager.dismiss(result.type)
-                checkAuthResult(AuthResult.AuthResultState.FATAL_ERROR, result, fromSystemPrompt = false)
-                return
-            }
-            val isLockedOut = result.reason == AuthenticationFailureReason.LOCKED_OUT
-            if (isLockedOut || result.reason !in setOf(AuthenticationFailureReason.SENSOR_FAILED, AuthenticationFailureReason.AUTHENTICATION_FAILED)) {
+            if (!isRetryableBiometricFailure(result.reason)) {
                 checkAuthResult(AuthResult.AuthResultState.FATAL_ERROR, result, fromSystemPrompt = false)
             } else {
                 IconStateHelper.errorType(result.type)
@@ -1366,9 +1307,18 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         }
     }
 
-    private fun shouldUseUnderDisplayFingerprintLayout(types: Collection<BiometricType>): Boolean {
-        if (!types.contains(BiometricType.BIOMETRIC_FINGERPRINT)) return false
-        return builder.selectedRoute(BiometricType.BIOMETRIC_FINGERPRINT)?.provider == BiometricProviderType.HARDWARE &&
-                DevicesWithKnownBugs.hasUnderDisplayFingerprint
+    private fun createCompatDialog(types: Collection<BiometricType>): BiometricPromptCompatDialogImpl {
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val route = if (fingerprint in types) builder.selectedRoute(fingerprint) else null
+        val nativeFingerprint = route?.usesBiometricPromptHardware == true
+        val legacyFingerprint = if (fingerprint in types && !nativeFingerprint) {
+            builder.preferredPreparedLegacyModule(setOf(fingerprint))?.second
+        } else null
+        dialogFingerprintModule = legacyFingerprint
+        val hardwareFingerprint = nativeFingerprint ||
+            (legacyFingerprint != null && legacyFingerprint !is SoftwareBiometricModule)
+        return BiometricPromptCompatDialogImpl(
+            builder, this, hardwareFingerprint && DevicesWithKnownBugs.hasUnderDisplayFingerprint
+        )
     }
 }

@@ -19,6 +19,24 @@
 
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
+
+def signDemoRelease = providers.gradleProperty('signDemoRelease').map { value ->
+    if (value.isEmpty() || value.equalsIgnoreCase('true')) return true
+    if (value.equalsIgnoreCase('false')) return false
+    throw new GradleException('signDemoRelease must be true or false')
+}.getOrElse(false)
+def demoSigningValues = [:]
+if (signDemoRelease) {
+    def fields = ['ABPC_DEMO_KEYSTORE', 'ABPC_DEMO_STORE_PASSWORD',
+                  'ABPC_DEMO_KEY_ALIAS', 'ABPC_DEMO_KEY_PASSWORD']
+    fields.each { name -> demoSigningValues[name] = providers.environmentVariable(name).orNull }
+    def missing = fields.findAll { !demoSigningValues[it] }
+    if (missing) throw new GradleException("Missing demo signing inputs ${missing.join(', ')}")
+    if (!rootProject.file(demoSigningValues.ABPC_DEMO_KEYSTORE).isFile()) {
+        throw new GradleException('ABPC_DEMO_KEYSTORE must identify an existing keystore file')
+    }
+}
+
 android {
     lint {
         baseline = file("lint-baseline.xml")
@@ -34,12 +52,24 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (signDemoRelease) {
+            demoRelease {
+                storeFile rootProject.file(demoSigningValues.ABPC_DEMO_KEYSTORE)
+                storePassword demoSigningValues.ABPC_DEMO_STORE_PASSWORD
+                keyAlias demoSigningValues.ABPC_DEMO_KEY_ALIAS
+                keyPassword demoSigningValues.ABPC_DEMO_KEY_PASSWORD
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled true
             shrinkResources true
             jniDebuggable false
             debuggable false
+            if (signDemoRelease) signingConfig signingConfigs.demoRelease
             //renderscriptDebuggable false
             proguardFile "proguard-rules.pro"
             proguardFile getDefaultProguardFile("proguard-android-optimize.txt")
@@ -73,6 +103,7 @@ android {
     sourceSets.sherpaOnly.assets.srcDir new File(rootProject.ext.sherpaOnnxSdkDirectory, 'assets')
     ['debug', 'sdkAbsent', 'sherpaOnly'].each { variant ->
         sourceSets.getByName(variant).java.srcDir 'src/leakCanary/java'
+        sourceSets.getByName(variant).java.srcDir 'src/chucker/java'
     }
     buildFeatures {
         viewBinding true
@@ -134,8 +165,9 @@ dependencies {
     debugImplementation libs.leakcanary.android
     sdkAbsentImplementation libs.leakcanary.android
     sherpaOnlyImplementation libs.leakcanary.android
-    implementation(libs.chucker.library)
-    //releaseImplementation(libs.chucker.library.no.op)
+    debugImplementation libs.chucker.library
+    sdkAbsentImplementation libs.chucker.library
+    sherpaOnlyImplementation libs.chucker.library
 
     implementation libs.okhttp
     implementation libs.okhttp.urlconnection

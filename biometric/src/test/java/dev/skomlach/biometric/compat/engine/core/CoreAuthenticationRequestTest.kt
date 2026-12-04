@@ -37,6 +37,18 @@ class CoreAuthenticationRequestTest {
         assertEquals(listOf("failure:HARDWARE_UNAVAILABLE", "canceled"), events)
     }
 
+    @Test fun terminalDeliveryDetachesConsumerEvenWhenModuleRetainsItsListener() = withCore {
+        val module = RecordingModule(4011)
+        val events = mutableListOf<String>()
+        Core.authenticate(null, module, recorder(events), null)
+        val retained = module.listener!!
+        retained.onSuccess(module.tag(), null)
+        retained.onFailure(module.tag(), AuthenticationFailureReason.HARDWARE_UNAVAILABLE, null)
+        Core.cancelAuthentication(module)
+        retained.onCanceled(module.tag(), AuthenticationFailureReason.CANCELED, null)
+        assertEquals(listOf("success"), events)
+    }
+
     @Test fun originCleanupAfterReentrantConsumerCannotCancelReplacement() = withCore {
         val module = RecordingModule(4007)
         val events = mutableListOf<String>()
@@ -70,6 +82,25 @@ class CoreAuthenticationRequestTest {
         assertFalse(module.signal!!.isCanceled)
         Core.cancelAuthentication(module)
         assertTrue(module.signal!!.isCanceled)
+    }
+
+    @Test fun startupFailureIsDeliveredBeforeCleanupAndOtherSelectedRoutesStillStart() = withCore {
+        val failing = RecordingModule(4009)
+        val sibling = RecordingModule(4010)
+        val events = mutableListOf<String>()
+        failing.onStart = {
+            failing.signal!!.setOnCancelListener {
+                failing.listener!!.onCanceled(failing.tag(), AuthenticationFailureReason.CANCELED, null)
+            }
+            throw IllegalStateException("startup failed")
+        }
+
+        Core.authenticateSelected(null, recorder(events), null, selectedModules = listOf(failing, sibling))
+
+        assertEquals(listOf("failure:INTERNAL_ERROR"), events)
+        assertTrue(failing.signal!!.isCanceled)
+        assertEquals(1, sibling.starts)
+        assertFalse(sibling.signal!!.isCanceled)
     }
 
     @Test fun reentrantStartDuringCancelRemainsTracked() = withCore {

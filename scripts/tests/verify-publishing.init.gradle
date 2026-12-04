@@ -13,6 +13,29 @@ gradle.taskGraph.whenReady { graph ->
 gradle.projectsEvaluated {
     def root = gradle.rootProject
     def published = root.subprojects.findAll { !(it.name in ['app', 'biometric-custom-behavior']) }
+    def publicationNotices = [
+        biometric: ['THIRD_PARTY_NOTICES.md', 'third-party-licenses/TENCENT-SOTER-2.1.8-LICENSE.txt'],
+        'biometric-custom-face-tf': ['THIRD_PARTY_NOTICES.md'],
+    ]
+    root.tasks.register('verifyPublicationNotices') {
+        dependsOn(publicationNotices.keySet().collect { ":${it}:bundleReleaseAar" })
+        doLast {
+            publicationNotices.each { name, notices ->
+                def project = root.project(":$name")
+                def publication = project.publishing.publications.getByName('release')
+                def aar = publication.artifacts.find { it.extension == 'aar' && !it.classifier }
+                new ZipFile(aar.file).withCloseable { zip ->
+                    notices.each { path ->
+                        def entry = zip.getEntry("META-INF/$path")
+                        def content = entry == null ? null : zip.getInputStream(entry).withCloseable { it.bytes }
+                        if (content == null || !Arrays.equals(content, project.file(path).bytes)) {
+                            throw new GradleException("${project.path}: release AAR missing exact notice $path")
+                        }
+                    }
+                }
+            }
+        }
+    }
     def closureOf = { Task start ->
         def visited = [] as Set
         def pending = [start]
@@ -25,23 +48,28 @@ gradle.projectsEvaluated {
         }
         visited
     }
-    root.tasks.register('verifyPublishingContract') {
-        dependsOn(published.collectMany { project ->
-            project.tasks.findByName('androidJavadocJar') ? [project.tasks.named('androidJavadocJar')] : []
-        })
+    def verifyPlan = root.tasks.register('verifyPublishingPlan') {
         doLast {
             def failures = []
+            def credentialCheck = root.tasks.getByName('verifyReleasePublishingCredentials')
+            def requireCandidate = root.providers.gradleProperty('releaseCandidateRepository').isPresent()
+            def candidateCheck = root.tasks.findByName('verifyReleaseCandidate')
+            if (requireCandidate != (candidateCheck != null)) failures += 'Wrong Maven candidate check configuration'
             published.each { project ->
-                def publication = project.publishing.publications.getByName('release')
-                def docs = publication.artifacts.find { it.classifier == 'javadoc' && it.extension == 'jar' }
-                if (docs == null) {
-                    failures += "${project.path}: missing documentation artifact"
-                } else {
-                    new ZipFile(docs.file).withCloseable { zip ->
-                        if (zip.getEntry('index.html') == null) failures += "${project.path}: documentation JAR has no generated API index"
+                def upload = project.tasks.getByName('publishReleasePublicationToSonatypeRepository')
+                if (!upload.taskDependencies.getDependencies(upload).contains(credentialCheck)) {
+                    failures += "${upload.path}: missing credential preflight"
+                }
+                if (candidateCheck != null) {
+                    def sign = project.tasks.getByName('signReleasePublication')
+                    if (!upload.taskDependencies.getDependencies(upload).contains(candidateCheck) ||
+                            !sign.taskDependencies.getDependencies(sign).contains(candidateCheck)) {
+                        failures += "${upload.path}: signing and publication must depend on a successful candidate check"
                     }
-                    def signedFiles = project.tasks.getByName('signReleasePublication').signatures.collect { it.toSign }
-                    if (!signedFiles.contains(docs.file)) failures += "${project.path}: documentation artifact is not signed"
+                }
+                def sources = project.tasks.getByName('androidSourcesJar')
+                if (sources.preserveFileTimestamps || !sources.reproducibleFileOrder) {
+                    failures += "${sources.path}: source archive is not reproducible"
                 }
             }
             def transfers = root.allprojects.collect { it.tasks.findByName('postRelease') }.findAll { it != null }
@@ -52,6 +80,9 @@ gradle.projectsEvaluated {
                 if (!dependencies.containsAll(expectedUploads)) failures += "${transfer.path}: no successful-upload dependency barrier"
             }
             root.allprojects.each { project ->
+                if (project.plugins.hasPlugin('io.codearte.nexus-staging')) {
+                    failures += "${project.path}: legacy Nexus tasks can bypass the coordinator"
+                }
                 ['publish', 'publishRelease'].collect { project.tasks.findByName(it) }.findAll { it != null }.each { task ->
                     if (!task.finalizedBy.getDependencies(task).isEmpty()) failures += "${task.path}: deployment uses a finalizer"
                 }
@@ -70,7 +101,29 @@ gradle.projectsEvaluated {
                 failures += 'Generic publish selector includes Behavior upload'
             }
             if (!failures.isEmpty()) throw new GradleException(failures.join('\n'))
-            println "Publishing contract passed for ${published.size()} modules: docs, signing, one success-only transfer, Behavior excluded."
+            println "Publishing plan passed for ${published.size()} modules."
+        }
+    }
+    root.tasks.register('verifyPublishingContract') {
+        dependsOn(verifyPlan)
+        dependsOn(published.collect { it.tasks.named('androidJavadocJar') })
+        doLast {
+            def failures = []
+            published.each { project ->
+                def publication = project.publishing.publications.getByName('release')
+                def docs = publication.artifacts.find { it.classifier == 'javadoc' && it.extension == 'jar' }
+                if (docs == null) {
+                    failures += "${project.path}: missing documentation artifact"
+                } else {
+                    new ZipFile(docs.file).withCloseable { zip ->
+                        if (zip.getEntry('index.html') == null) failures += "${project.path}: documentation JAR has no generated API index"
+                    }
+                    def signedFiles = project.tasks.getByName('signReleasePublication').signatures.collect { it.toSign }
+                    if (!signedFiles.contains(docs.file)) failures += "${project.path}: documentation artifact is not signed"
+                }
+            }
+            if (!failures.isEmpty()) throw new GradleException(failures.join('\n'))
+            println "Publishing documentation contract passed for ${published.size()} modules."
         }
     }
 }

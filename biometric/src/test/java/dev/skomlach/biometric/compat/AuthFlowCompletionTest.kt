@@ -1,10 +1,124 @@
 package dev.skomlach.biometric.compat
 
+import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentCommits
+import dev.skomlach.biometric.compat.engine.internal.EnrollmentRollbackScope
+import dev.skomlach.biometric.compat.engine.internal.EnrollmentRollbackSession
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 class AuthFlowCompletionTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun explicitCancellationBeforeEnrollmentPublicationRollsBack() {
+        assertEnrollmentPublication(canceledBeforeCommit = true)
+    }
+
+    @Test fun lateCancellationKeepsAnAlreadyPublishedEnrollment() {
+        assertEnrollmentPublication(canceledBeforeCommit = false)
+    }
+
+    private fun assertEnrollmentPublication(canceledBeforeCommit: Boolean) {
+        val commits = SoftwareEnrollmentCommits { temporary.root }
+        val transaction = commits.newTransaction()
+        val session = EnrollmentRollbackSession(
+            start = { _: String -> EnrollmentRollbackScope(transaction) },
+            finish = { _, scope, succeeded -> scope.finish(succeeded) },
+            transaction = transaction
+        )
+        val scope = session.track("face")
+        val id = scope.nextId()
+        val templates = mutableSetOf("existing", id)
+        scope.record(id) { templates.remove(id) }
+        scope.confirm(id)
+
+        val publication = EnrollmentPublication()
+        val queue = ArrayDeque<() -> Unit>()
+        val events = mutableListOf<String>()
+        var committed = false
+        val completion = AuthFlowCompletion(
+            post = queue::addLast, ownsFlow = { true }, cleanup = {},
+            release = { true }, onClosed = { events += "closed" },
+            enrollmentPublication = publication,
+            afterCleanup = { complete ->
+                queue.addLast {
+                    committed = session.finish(succeeded = true, stillOwned = publication::claim)
+                    queue.addLast(complete)
+                }
+            }
+        )
+        completion.finish { events += if (committed) "success" else "canceled" }
+        queue.removeFirst().invoke()
+        assertEquals(SoftwareEnrollmentCommits.Status.PENDING, commits.status(id))
+
+        if (canceledBeforeCommit) assertTrue(completion.cancelPendingEnrollment())
+        queue.removeFirst().invoke()
+        if (!canceledBeforeCommit) assertFalse(completion.cancelPendingEnrollment())
+        queue.removeFirst().invoke()
+
+        if (canceledBeforeCommit) {
+            assertEquals(setOf("existing"), templates)
+            assertEquals(SoftwareEnrollmentCommits.Status.ABANDONED, commits.status(id))
+            assertEquals(listOf("canceled", "closed"), events)
+        } else {
+            assertEquals(setOf("existing", id), templates)
+            assertEquals(SoftwareEnrollmentCommits.Status.VISIBLE, commits.status(id))
+            assertEquals(listOf("success", "closed"), events)
+        }
+    }
+
+    @Test fun stalledCredentialStatusClosesTheOwnedFlowAndDropsItsLateResult() {
+        val ui = ArrayDeque<Runnable>()
+        val worker = ArrayDeque<Runnable>()
+        val deadlines = ArrayDeque<Runnable>()
+        val events = mutableListOf<String>()
+        var active = true
+        val completion = AuthFlowCompletion(
+            post = { ui.addLast(Runnable(it)) }, ownsFlow = { active }, cleanup = {},
+            release = { active = false; true }, onClosed = { events += "closed" }
+        )
+        readOwnedAuthStatusWithDeadline(
+            worker::addLast, ui::addLast, deadlines::addLast, deadlines::remove,
+            { active }, { 42L }
+        ) { status ->
+            assertTrue(status.exceptionOrNull() is TimeoutException)
+            completion.finish { events += "timeout" }
+        }
+        // Android's answer can return while the deadline callback is already on Main.
+        worker.removeFirst().run()
+        deadlines.removeFirst().run()
+        while (ui.isNotEmpty()) ui.removeFirst().run()
+
+        assertEquals(listOf("timeout", "closed"), events)
+        assertFalse(active)
+    }
+
+    @Test fun credentialSuccessChecksAccessibilityAfterAsynchronousCleanup() {
+        val queue = mutableListOf<() -> Unit>()
+        var active = true
+        var settingsGeneration = 10L
+        val credentialGeneration = settingsGeneration
+        val events = mutableListOf<String>()
+        val completion = AuthFlowCompletion(
+            post = { queue += it }, ownsFlow = { active }, cleanup = {},
+            release = { active = false; true }, onClosed = { events += "closed" },
+            afterCleanup = { complete -> queue += complete }
+        )
+        completion.finish {
+            events += if (isCredentialAccessibilityCurrent(credentialGeneration, settingsGeneration))
+                "success" else "canceled"
+        }
+
+        queue.removeAt(0).invoke()
+        assertTrue(events.isEmpty())
+        settingsGeneration++
+        queue.removeAt(0).invoke()
+        assertEquals(listOf("canceled", "closed"), events)
+    }
+
     @Test fun terminalCallbackCanStartNextFlowAfterCleanup() {
         val queue = mutableListOf<() -> Unit>()
         val calls = mutableListOf<String>()

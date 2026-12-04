@@ -28,15 +28,21 @@ import android.os.PowerManager
 import android.os.RemoteException
 import android.view.View
 import dev.skomlach.biometric.compat.biometricErrorWithCodeDescription
+import dev.skomlach.biometric.compat.custom.newSoftwareBiometricWorker
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.contextprovider.AndroidContext
+import dev.skomlach.common.misc.ExecutorHelper
 import java.lang.reflect.InvocationTargetException
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 
 class FaceLockHelper(private val faceLockInterface: FaceLockInterface) {
+    private val worker = newSoftwareBiometricWorker("LegacyFaceLock")
+    private val generation = AtomicLong()
+    private val pendingStartup = AtomicReference<Startup?>()
     private var activeInterface = faceLockInterface
-    private var targetView: View? = null
     private var mFaceLock: FaceLock? = null
     private var mFaceLockServiceRunning = false
     private var mBoundToFaceLockService = false
@@ -54,6 +60,7 @@ class FaceLockHelper(private val faceLockInterface: FaceLockInterface) {
         const val FACELOCK_NO_FACE_FOUND = 6
         const val FACELOCK_FAILED_ATTEMPT = 7
         const val FACELOCK_TIMEOUT = 8
+        private const val STARTUP_TIMEOUT_MS = 5_000L
         protected val TAG = FaceLockHelper::class.java.simpleName
         fun getMessage(code: Int): String {
             return when (code) {
@@ -84,19 +91,49 @@ class FaceLockHelper(private val faceLockInterface: FaceLockInterface) {
     }
 
 
-    fun destroy() {
-        stopFaceLock()
-        targetView = null
-        mCallback = null
-        mServiceConnection = null
-
-    }
+    fun destroy() = stopFaceLock()
 
 
     fun initFacelock() = initFacelock(faceLockInterface)
 
+    @Synchronized
     internal fun initFacelock(faceLockInterface: FaceLockInterface) {
-        stopFaceLock()
+        val attempt = generation.incrementAndGet()
+        val startup = Startup(attempt, faceLockInterface)
+        pendingStartup.getAndSet(startup)?.let { ExecutorHelper.removeCallbacks(it.timeout) }
+        ExecutorHelper.postDelayed(startup.timeout, STARTUP_TIMEOUT_MS)
+        worker.execute { if (generation.get() == attempt) bind(startup) }
+    }
+
+    private fun deliver(attempt: Long, action: () -> Unit) {
+        ExecutorHelper.post { if (generation.get() == attempt) action() }
+    }
+
+    private inner class Startup(val attempt: Long, val client: FaceLockInterface) {
+        val timeout = Runnable {
+            val retiredGeneration = synchronized(this@FaceLockHelper) {
+                if (!pendingStartup.compareAndSet(this, null)) return@Runnable
+                generation.incrementAndGet()
+            }
+            worker.execute { if (generation.get() == retiredGeneration) closeFaceLock() }
+            if (generation.get() == retiredGeneration) client.onError(FACELOCK_UNABLE_TO_BIND, getMessage(FACELOCK_UNABLE_TO_BIND))
+        }
+
+        fun finish(action: () -> Unit): Boolean {
+            if (!pendingStartup.compareAndSet(this, null)) return false
+            ExecutorHelper.removeCallbacks(timeout)
+            deliver(attempt, action)
+            return true
+        }
+
+        fun fail(code: Int): Boolean = finish { client.onError(code, getMessage(code)) }
+    }
+
+    private fun bind(startup: Startup) {
+        val attempt = startup.attempt
+        val faceLockInterface = startup.client
+        closeFaceLock()
+        if (generation.get() != attempt) return
         activeInterface = faceLockInterface
 
         d(TAG + ".initFacelock")
@@ -106,47 +143,38 @@ class FaceLockHelper(private val faceLockInterface: FaceLockInterface) {
                 var screenLock: PowerManager.WakeLock? = null
 
                 @Throws(RemoteException::class)
-                override fun unlock() {
-                    if (mCallback !== this) return
+                override fun unlock() = handle {
                     d(TAG + ".IFaceIdCallback.unlock")
-                    stopFaceLock()
+                    closeFaceLock()
                     d(TAG + ".IFaceIdCallback.exec onAuthorized")
-                    faceLockInterface.onAuthorized()
+                    deliver(attempt) { faceLockInterface.onAuthorized() }
                 }
 
                 @Throws(RemoteException::class)
-                override fun cancel() {
-                    if (mCallback !== this) return
+                override fun cancel() = handle {
                     d(TAG + ".IFaceIdCallback.cancel")
                     if (mBoundToFaceLockService) {
                         d(TAG + ".timeout")
                         if (screenLock?.isHeld == true) {
                             screenLock?.release()
                         }
-                        stopFaceLock()
-                        faceLockInterface.onError(FACELOCK_TIMEOUT, getMessage(FACELOCK_TIMEOUT))
+                        closeFaceLock()
+                        deliver(attempt) { faceLockInterface.onError(FACELOCK_TIMEOUT, getMessage(FACELOCK_TIMEOUT)) }
                     }
                 }
 
                 @Throws(RemoteException::class)
-                override fun reportFailedAttempt() {
-                    if (mCallback !== this) return
+                override fun reportFailedAttempt() = handle {
                     d(TAG + ".IFaceIdCallback.reportFailedAttempt")
-                    faceLockInterface.onError(
-                        FACELOCK_FAILED_ATTEMPT, getMessage(
-                            FACELOCK_FAILED_ATTEMPT
-                        )
-                    )
+                    deliver(attempt) { faceLockInterface.onError(FACELOCK_FAILED_ATTEMPT, getMessage(FACELOCK_FAILED_ATTEMPT)) }
                 }
 
                 @Throws(RemoteException::class)
-                override fun exposeFallback() {
-                    if (mCallback !== this) return
+                override fun exposeFallback() = handle {
                     d(TAG + ".IFaceIdCallback.exposeFallback")
                 }
 
-                override fun pokeWakelock(millis: Int) {
-                    if (mCallback !== this) return
+                override fun pokeWakelock(millis: Int) = handle {
                     d(TAG + ".IFaceIdCallback.pokeWakelock1")
                     try {
                         val pm =
@@ -167,8 +195,7 @@ class FaceLockHelper(private val faceLockInterface: FaceLockInterface) {
                 }
 
                 @Throws(RemoteException::class)
-                override fun pokeWakelock() {
-                    if (mCallback !== this) return
+                override fun pokeWakelock() = handle {
                     d(TAG + ".IFaceIdCallback.pokeWakelock2")
                     try {
                         val pm =
@@ -187,87 +214,65 @@ class FaceLockHelper(private val faceLockInterface: FaceLockInterface) {
                         e(e, TAG)
                     }
                 }
+
+                private fun handle(action: () -> Unit) {
+                    worker.execute { if (generation.get() == attempt && mCallback === this) action() }
+                }
             }
             mCallback = callback
             mServiceConnection = object : ServiceConnection {
                 override fun onServiceDisconnected(name: ComponentName) {
-                    if (mServiceConnection !== this) return
+                    if (mServiceConnection !== this || generation.get() != attempt) return
                     d(TAG + ".ServiceConnection.onServiceDisconnected")
-                    try {
-                        mFaceLock?.unregisterCallback(callback)
-                    } catch (e: Exception) {
-                        if (e is InvocationTargetException) {
-                            e(
-                                e, TAG + ("Caught invocation exception registering callback: "
-                                        + e
-                                    .targetException)
-                            )
-                        } else {
-                            e(e, TAG + "Caught exception registering callback: $e")
-                        }
-                    }
                     mFaceLockServiceRunning = false
-                    mBoundToFaceLockService = false
-                    faceLockInterface.onDisconnected()
+                    if (!startup.fail(FACELOCK_UNABLE_TO_BIND)) {
+                        deliver(attempt) { faceLockInterface.onDisconnected() }
+                    }
+                    closeFaceLock()
                 }
 
                 override fun onServiceConnected(name: ComponentName, service: IBinder) {
-                    if (mServiceConnection !== this) return
+                    if (mServiceConnection !== this || generation.get() != attempt) return
                     d(TAG + ".ServiceConnection.onServiceConnected")
                     mBoundToFaceLockService = true
                     try {
                         mFaceLock?.registerCallback(callback)
-                    } catch (e: Exception) {
-                        if (e is InvocationTargetException) {
-                            e(
-                                e, TAG + ("Caught invocation exception registering callback: "
-                                        + e
-                                    .targetException)
-                            )
-                        } else {
-                            e(e, TAG + "Caught exception registering callback: $e")
-                        }
-                        mBoundToFaceLockService = false
-                    }
-                    if (mServiceConnection === this) faceLockInterface.onConnected()
-                }
-            }
-            if (!mBoundToFaceLockService) {
-                mServiceConnection?.let {
-                    if (mFaceLock?.bind(it) == false) {
-                        faceLockInterface
-                            .onError(
-                                FACELOCK_UNABLE_TO_BIND,
-                                getMessage(FACELOCK_UNABLE_TO_BIND)
-                            )
-                        faceLockInterface.onDisconnected()
-                    } else {
-                        d(TAG + ".Binded, waiting for connection")
+                    } catch (error: Exception) {
+                        e((error as? InvocationTargetException)?.targetException ?: error, TAG)
+                        startup.fail(FACELOCK_UNABLE_TO_BIND)
+                        closeFaceLock()
                         return
                     }
+                    if (mServiceConnection === this) startup.finish { faceLockInterface.onConnected() }
                 }
-            } else {
-                d(TAG + ".Already mBoundToFaceLockService")
+            }
+            if (mFaceLock?.bind(checkNotNull(mServiceConnection), worker) != true) {
+                startup.fail(FACELOCK_UNABLE_TO_BIND)
+                closeFaceLock()
             }
         } catch (e: Exception) {
             e(e, TAG + "Caught exception creating FaceId: $e")
-            faceLockInterface.onError(
-                FACELOCK_API_NOT_FOUND,
-                getMessage(FACELOCK_API_NOT_FOUND)
-            )
+            startup.fail(FACELOCK_API_NOT_FOUND)
+            closeFaceLock()
         }
-        d(TAG + ".init failed")
-
     }
 
     // Tells the FaceId service to stop displaying its UI and stop recognition
 
+    @Synchronized
     fun stopFaceLock() {
+        val attempt = generation.incrementAndGet()
+        pendingStartup.getAndSet(null)?.let { ExecutorHelper.removeCallbacks(it.timeout) }
+        worker.execute { if (generation.get() == attempt) closeFaceLock() }
+    }
+
+    private fun closeFaceLock() {
 
         d(TAG + ".stopFaceLock")
         val callback = mCallback
         mCallback = null
         mServiceConnection = null
+        activeInterface = faceLockInterface
         if (mFaceLockServiceRunning) {
             try {
                 d(TAG + ".Stopping FaceId")
@@ -289,24 +294,24 @@ class FaceLockHelper(private val faceLockInterface: FaceLockInterface) {
     }
 
     // Tells the FaceId service to start displaying its UI and perform recognition
-    private fun startFaceAuth(targetView: View) {
+    private fun startFaceAuth(attempt: Long, token: IBinder?, rect: Rect) {
         d(TAG + ".startFaceLock")
         val callbacks = activeInterface
         val callback = mCallback ?: return
         if (!mFaceLockServiceRunning) {
             try {
                 d(TAG + ".Starting FaceId")
-                val rect = Rect()
-                targetView.getGlobalVisibleRect(rect)
                 d(TAG + " rect: $rect")
                 mFaceLock?.startUi(
-                    targetView.windowToken,
+                    token,
                     rect.left, rect.top,
                     rect.width(), rect.height()
                 )
             } catch (e: Exception) {
                 e(e, TAG + ("Caught exception starting FaceId: " + e.message))
-                if (mCallback === callback) callbacks.onError(FACELOCK_CANNT_START, getMessage(FACELOCK_CANNT_START))
+                if (mCallback === callback) deliver(attempt) {
+                    callbacks.onError(FACELOCK_CANNT_START, getMessage(FACELOCK_CANNT_START))
+                }
                 return
             }
             mFaceLockServiceRunning = true
@@ -317,12 +322,11 @@ class FaceLockHelper(private val faceLockInterface: FaceLockInterface) {
 
 
     fun startFaceLockWithUi(view: View?) {
-
-        d(TAG + ".startFaceLockWithUi")
-        targetView = view
-        targetView?.let {
-            startFaceAuth(it)
-        }
-
+        if (view == null) return
+        val attempt = generation.get()
+        val rect = Rect()
+        view.getGlobalVisibleRect(rect)
+        val token = view.windowToken
+        worker.execute { if (generation.get() == attempt) startFaceAuth(attempt, token, rect) }
     }
 }

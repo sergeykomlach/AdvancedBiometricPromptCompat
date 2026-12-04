@@ -64,10 +64,10 @@ object ScreenProtection {
         val obscuredTouchFilterAcquired: Boolean
     )
 
-    // Main-thread state. The process observer never owns a View or Activity.
+    // Main-thread state. The process observer never owns a Window, View or Activity.
     private val protectedWindows = WeakHashMap<Window, WindowProtectionState>()
     private val protectedViews = WeakHashMap<View, Unit>()
-    private var readerCheck = 0L
+    private var readerCheckGeneration: Long? = null
     private val observeSettings by lazy {
         val context = AndroidContext.appContext
         val resolver = context.contentResolver
@@ -264,19 +264,27 @@ object ScreenProtection {
     }
 
     private fun refreshReaderAccess(context: Context, legacyRetries: Int = 2) {
-        val check = ++readerCheck
         val generation = A11yDetection.settingsGeneration
-        if (protectedViews.isEmpty()) return
+        // All protected views use the same service snapshot, including views added during a scan.
+        if (protectedViews.isEmpty() || readerCheckGeneration == generation) return
+        readerCheckGeneration = generation
         ExecutorHelper.startOnBackground {
-            if (!observeSettings) return@startOnBackground
-            val allowed = A11yDetection.hasWhiteListedService(context)
-            val retry = !allowed && legacyRetries > 0 && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
-                !Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).isNullOrEmpty()
+            val allowed = runCatching {
+                generation == A11yDetection.settingsGeneration && observeSettings &&
+                    A11yDetection.hasWhiteListedService(context)
+            }.getOrDefault(false)
+            val retry = !allowed && legacyRetries > 0 && generation == A11yDetection.settingsGeneration &&
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
+                runCatching {
+                    observeSettings && !Settings.Secure.getString(context.contentResolver,
+                        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).isNullOrEmpty()
+                }.getOrDefault(false)
             ExecutorHelper.post {
-                if (check != readerCheck) return@post
+                if (readerCheckGeneration != generation) return@post
+                readerCheckGeneration = null
                 if (generation != A11yDetection.settingsGeneration) {
                     protectedViews.keys.forEach(::restrictAccessibility)
-                    refreshReaderAccess(context, legacyRetries)
+                    refreshReaderAccess(context)
                     return@post
                 }
                 if (allowed) {
@@ -296,10 +304,16 @@ object ScreenProtection {
                     }
                 } else {
                     protectedViews.keys.forEach(::restrictAccessibility)
-                    if (retry) {
+                    if (retry && protectedViews.isNotEmpty()) {
+                        readerCheckGeneration = generation
                         ExecutorHelper.postDelayed({
-                            if (check == readerCheck) {
-                                refreshReaderAccess(context, legacyRetries - 1)
+                            if (readerCheckGeneration == generation) {
+                                readerCheckGeneration = null
+                                if (generation == A11yDetection.settingsGeneration) {
+                                    refreshReaderAccess(context, legacyRetries - 1)
+                                } else {
+                                    refreshReaderAccess(context)
+                                }
                             }
                         }, LEGACY_SERVICE_BIND_RETRY_MS)
                     }

@@ -19,9 +19,52 @@ staging state for operator inspection; there is no automatic cleanup or rollback
 - A successful transfer request is not proof that Central validation/publication has completed.
   Confirm the deployment status and resulting artifacts in Central separately.
 
+Once the full Maven candidate has passed consumer QA, use its exact path for the release:
+
+```powershell
+.\gradlew.bat :publishRelease "-PreleaseCandidateRepository=$candidate" --console=plain
+```
+
+With this property, the release checks the source fingerprint and byte-for-byte matches the
+unsigned POMs, AARs, sources and Dokka JARs before signing or uploading. A rebuild that changes
+any bytes requires a new candidate and consumer verification. To run only the comparison, use
+`:verifyReleaseCandidate` with the same property.
+Failed candidate verification blocks signing and uploading, including when Gradle uses `--continue`.
+
 Every library publication attaches sources and a `javadoc`-classified documentation JAR before
 signing. The latter contains generated Dokka HTML API reference, documentation/source pointers,
-module README and existing third-party notices where available.
+module README and existing third-party notices where available. The core and FaceTF AARs also
+carry their notices under `META-INF/`. Resolve the open items in the [licence audit](../license-audit-2026-09-20.md)
+before distributing those binaries.
+
+## Maven signing inputs
+
+The Sonatype upload tasks check signing and Portal token inputs before uploading. Each nonblank
+`local.properties` value takes precedence over the matching environment variable.
+
+| `local.properties` key | Environment variable |
+| --- | --- |
+| `signing.keyId` | `SIGNING_KEY_ID` |
+| `signing.password` | `SIGNING_PASSWORD` |
+| `signing.secretKeyRingFile` | `SIGNING_SECRET_KEY_RING_FILE` |
+| `ossrTokenUsername` | `OSSRTOKEN_USERNAME` |
+| `ossrTokenPassword` | `OSSRTOKEN_PASSWORD` |
+
+An SDK-only `local.properties` can coexist with credentials supplied by the build runner.
+
+## Demo APK
+
+Build a demo APK from the exact reviewed revision intended for distribution. Supply
+`ABPC_DEMO_KEYSTORE`, `ABPC_DEMO_STORE_PASSWORD`, `ABPC_DEMO_KEY_ALIAS` and
+`ABPC_DEMO_KEY_PASSWORD` through the build runner's environment, then enable release signing.
+
+```powershell
+.\gradlew.bat :app:assembleRelease -PsignDemoRelease --console=plain
+apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+```
+
+Check the signer fingerprint against the demo signing certificate and record the APK hash next to
+the tagged release. Include the applicable third-party notices and licence texts with the APK.
 
 ## Reproducible build inputs
 
@@ -76,6 +119,8 @@ pwsh -NoProfile -File scripts/tests/verify-publishing-coordinator.ps1
 The first checks the actual eight publication models, documentation JAR contents, signing inputs
 and dependency graph. It rejects remote upload/transfer tasks before execution. It does not execute
 signing, assemble AARs, or verify credentials.
+Run `verifyPublishingPlan` with the same init script to check the task graph, upload preflight and
+archive settings without generating Dokka output.
 
 The second applies the production coordinator to an isolated Gradle fixture with fake uploads and
 transfer. It verifies complete/generic releases, failed upload with `--continue`, module-only upload,
@@ -98,16 +143,20 @@ sources and Dokka JARs without signing or uploading:
 ```
 
 This verifies the eight POM dependency sets, matching versions, documentation/source JAR contents,
-the core Parcelize runtime dependency, and absence of vendor classes/native payloads in the two adapter AARs. It writes only to
-`build/maven-consumer/<version>`. Signing, remote publication and Maven Local publication tasks are
-rejected before execution. This gate does build release libraries and generate their documentation;
-it is not part of ordinary local iteration and does not validate signatures.
+the core Parcelize runtime dependency and absence of vendor classes/native payloads in the two adapter AARs.
+It reports a new `build/maven-consumer/<version>/candidate-<id>` directory only after validating
+the entire set. Before resolving the artifacts, the consumer checks the candidate's SHA-256 manifest
+and independently hashes the publication's build and module inputs in the checkout. Use the same
+source files, build configuration and version in both steps.
+Signing, remote publication and Maven Local publication tasks are rejected before execution.
+The gate builds release libraries and generates their documentation.
 
 Set `ANDROID_HOME` for the independent consumer, or give it its own ignored `local.properties`
-containing only `sdk.dir`. Use the exact staged version and absolute repository path, for example:
+containing only `sdk.dir`. Set `$candidate` to the absolute path printed by staging and `$version`
+to the version in that candidate.
 
 ```powershell
-.\gradlew.bat -p scripts/tests/maven-consumer '-PbiometricVersion=2.4.rc-49' "-PmavenConsumerRepository=$PWD/build/maven-consumer/2.4.rc-49" :app:verifyKtxOnlyDebug :app:verifySdkAbsentDebug --console=plain
+.\gradlew.bat -p scripts/tests/maven-consumer "-PbiometricVersion=$version" "-PmavenConsumerRepository=$candidate" :app:verifyKtxOnlyDebug :app:verifySdkAbsentDebug --console=plain
 ```
 
 The KTX-only variant must compile core API usage and a real KTX extension through its transitive POM.
@@ -118,7 +167,12 @@ Additional explicit validation variants are `verifySherpaOnlyDebug` and `verifyS
 They need the separately supplied SDK/model/native inputs described above. Corresponding
 `verifyKtxOnlyMinified`, `verifySdkAbsentMinified`, `verifySherpaOnlyMinified` and
 `verifySdkPresentMinified` tasks exercise published consumer rules with R8 and no blanket library keep rules.
-Run those only as an intentional minified-integration gate.
+The SDK-present and Sherpa-only checks verify the applicable AAR, JAR and ZK JNI inputs against
+the shared SHA-256 pins, then verify the model and native libraries in the APK for the expected ABIs.
+The SDK-present check rejects missing or additional files in the supplied ZK `jniLibs/` directory.
+The model is supplied by the QA operator. The check records its SHA-256 and verifies that the
+packaged model matches. Each successful check prints the APK hash and applicable SDK input hashes.
+The SDK-absent checks require the optional vendor payloads to be absent.
 
 Install each selected consumer APK on a target device to check that its expected ServiceLoader
 providers survive packaging/minification; the activity fails explicitly if the provider count is wrong.

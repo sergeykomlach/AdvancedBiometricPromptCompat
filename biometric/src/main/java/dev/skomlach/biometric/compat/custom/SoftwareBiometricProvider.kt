@@ -56,7 +56,11 @@ abstract class SoftwareBiometricProvider {
      * retain its previously shipped ID to keep access to its stored state.
      *
      * Null preserves the legacy manager-class-name hash for providers built against the old API.
-     * New providers should override this with a fixed value; duplicate IDs are rejected.
+     * To migrate a published legacy provider, use the signed Java `String.hashCode()` of the exact
+     * manager binary name from the last shipped build. For an R8 build this is the right-hand name
+     * in the corresponding `mapping.txt`, including `$` for nested classes. Pin that integer here
+     * before changing the mapping or renaming the manager. An existing explicit ID stays fixed.
+     * New providers should choose a fixed ID; duplicate IDs are rejected.
      */
     open val moduleId: Int? = null
 
@@ -79,7 +83,13 @@ abstract class SoftwareBiometricProvider {
     internal fun createRuntime(context: Context): SoftwareBiometricRuntime {
         val manager = getCustomManager(context)
         return SoftwareBiometricRuntime(
-            moduleId = resolveModuleId { manager::class.java.name },
+            moduleId = resolveModuleId {
+                BiometricLoggerImpl.d(
+                    "Legacy software biometric provider uses a class-name-derived module ID. " +
+                            "Pin the module ID from the last shipped build before changing the R8 mapping."
+                )
+                manager::class.java.name
+            },
             manager = manager,
             promptFactory = getPromptFactory(),
             promptFactoryPriority = promptFactoryPriority

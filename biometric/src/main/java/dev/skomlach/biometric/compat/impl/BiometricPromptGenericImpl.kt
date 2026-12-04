@@ -35,6 +35,9 @@ import dev.skomlach.biometric.compat.resolveEnrollSessionOutcome
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.biometric.compat.engine.LegacyBiometricAuthenticationListener
 import dev.skomlach.biometric.compat.engine.StatusLegacyBiometricAuthenticationListener
+import dev.skomlach.biometric.compat.engine.PermissionFailureListener
+import dev.skomlach.biometric.compat.engine.TerminalLegacyBiometricAuthenticationListener
+import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
 import dev.skomlach.biometric.compat.engine.internal.fingerprint.API23FingerprintModule
 import dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialogImpl
@@ -51,6 +54,22 @@ internal fun legacyAuthStartDelayMillis(hideCompatDialog: Boolean): Long {
     return if (hideCompatDialog) 0L else 500L
 }
 
+internal fun resumeCompatPermissionRetry(
+    dialogFingerprint: BiometricModule?,
+    retryFingerprint: BiometricModule?,
+    ownsRetry: () -> Boolean,
+    dismiss: () -> Unit,
+    resume: (rebuildDialog: Boolean) -> Unit
+) {
+    if (!ownsRetry()) return
+    val rebuildDialog = dialogFingerprint !== retryFingerprint
+    if (rebuildDialog) {
+        dismiss()
+        if (!ownsRetry()) return
+    }
+    resume(rebuildDialog)
+}
+
 class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Builder) :
     IBiometricPromptImpl, AuthCallback {
     private var dialog: BiometricPromptCompatDialogImpl? = null
@@ -65,10 +84,12 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
     private val useUnderDisplayFingerprintLayout = AtomicBoolean(false)
     private val authFinished: MutableMap<BiometricType?, AuthResult> =
         HashMap<BiometricType?, AuthResult>()
+    private var requiredEnrollmentTypes: Set<BiometricType>? = null
     private val isOpened = AtomicBoolean(false)
     private val failureCounter = AtomicInteger(0)
     private var uiDecision = AuthenticationUiDecision(AuthenticationUiOwner.UNKNOWN, "not-prepared")
     private var systemUiModuleTag: Int? = null
+    private var fingerprintModuleForUi: BiometricModule? = null
     private var stageTypes: Set<BiometricType> = emptySet()
     private var remainingStageTypes: Set<BiometricType> = emptySet()
     internal var afterAuthenticationStopped: (() -> Unit)? = null
@@ -104,6 +125,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
         } else if (BiometricType.BIOMETRIC_FINGERPRINT in stageTypes) {
             builder.preferredPreparedLegacyModule(setOf(BiometricType.BIOMETRIC_FINGERPRINT))?.second
         } else null
+        fingerprintModuleForUi = fingerprintModule
         val hardwareFingerprint = fingerprintModule != null && fingerprintModule !is SoftwareBiometricModule
         val sensor = if (hardwareFingerprint) DevicesWithKnownBugs.fingerprintSensor else null
         val placement = when (sensor?.placement) {
@@ -117,7 +139,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
             software = selected?.second is SoftwareBiometricModule,
             frameworkFingerprint = selected?.second is API23FingerprintModule,
             placement = placement,
-            missingSystemUi = hardwareFingerprint && DevicesWithKnownBugs.isMissedBiometricUI,
+            missingSystemUi = hardwareFingerprint && builder.isSystemBiometricUiMissing(),
             frameworkOverride = builder.frameworkFingerprintUiOwner,
             verifiedFrameworkOwner = if (selected?.second is API23FingerprintModule)
                 dev.skomlach.biometric.compat.FrameworkFingerprintUiProfile.getVerifiedOwner()
@@ -136,6 +158,11 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
         fmAuthCallback = LegacyBiometricAuthenticationCallbackImpl(authSessionToken, stageGeneration)
         failureCounter.set(0)
         this.authFinished.clear()
+        requiredEnrollmentTypes = if (builder.enroll &&
+            builder.getBiometricAuthRequest().confirmation == BiometricConfirmation.ALL
+        ) {
+            builder.getCurrentEnrollCompletionTypes()
+        } else null
         seedPreSatisfiedEnrollResults()
         this.callback = callback
         val missing = builder.missingAuthenticationTrustResults()
@@ -174,6 +201,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
         authSessionState.invalidate()
         authSessionToken = -1L
         fmAuthCallback = null
+        requiredEnrollmentTypes = null
         d("BiometricPromptGenericImpl.cancelAuthentication():")
         try {
             onUiClosed()
@@ -187,11 +215,9 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
                 dialog = null
                 val stopped = afterAuthenticationStopped
                 afterAuthenticationStopped = null
-                if (stopped != null && closingDialog != null) closingDialog.dismissForStageHandoff(stopped)
-                else {
-                    closingDialog?.dismissDialog()
-                    stopped?.invoke()
-                }
+                if (stopped != null) closingDialog?.dismissForStageHandoff()
+                else closingDialog?.dismissDialog()
+                stopped?.invoke()
             }
         }
     }
@@ -201,6 +227,9 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
         d("BiometricPromptGenericImpl.startAuth():")
         val sessionToken = authSessionToken
         val legacyCallback = fmAuthCallback ?: return
+        val fingerprintModule = fingerprintModuleForUi
+        fun ownsStage() = authSessionState.owns(sessionToken) &&
+            fmAuthCallback === legacyCallback && builder.authFlowActive()
         val types: List<BiometricType?> = ArrayList(
             stageTypes.intersect(executionTypes())
         )
@@ -211,7 +240,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
             }.map { it.tag() }.filter { it != systemUiModuleTag }
         } else emptyList()
         pendingAuthStart.schedule(legacyAuthStartDelayMillis(systemPromptOwnsUi)) {
-            if (!authSessionState.owns(sessionToken)) return@schedule
+            if (!ownsStage()) return@schedule
             foregroundFeedback?.setSystemPromptActive(systemPromptOwnsUi)
             types.filterNotNull().forEach(builder::trackSoftwareEnrollment)
             LegacyBiometric.authenticateOffMain(
@@ -223,8 +252,11 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
                 BundleBuilder.create(builder),
                 builder.getBiometricAuthRequest().provider,
                 excludedTags,
-                builder.isCryptoFallbackAllowed()
-            ) { authSessionState.owns(sessionToken) && builder.authFlowActive() }
+                builder.isCryptoFallbackAllowed(),
+                expectedFingerprintModule = fingerprintModule,
+                onFingerprintRouteChanged = ::onPreAuthFailure,
+                isActive = ::ownsStage
+            )
         }
 
     }
@@ -312,7 +344,8 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
 
     private fun checkAuthResult(
         module: AuthenticationResult?,
-        authResult: AuthResult.AuthResultState
+        authResult: AuthResult.AuthResultState,
+        providerFinished: Boolean = false
     ) {
         if (!isOpened.get())
             return
@@ -323,6 +356,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
             authResult
         }
         val failureReason = normalizedModule?.reason
+        val retryable = isRetryableBiometricFailure(failureReason, providerFinished)
         if (normalizedAuthResult == AuthResult.AuthResultState.SUCCESS) {
             foregroundFeedback?.finishSource(normalizedModule?.type)
             if (builder.enroll && normalizedModule != null) {
@@ -333,11 +367,9 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
             }
             IconStateHelper.successType(normalizedModule?.type)
         } else if (normalizedAuthResult == AuthResult.AuthResultState.FATAL_ERROR) {
-            val terminal = failureReason != AuthenticationFailureReason.SENSOR_FAILED &&
-                failureReason != AuthenticationFailureReason.AUTHENTICATION_FAILED
             val status = normalizedModule?.description?.takeIf { it.isNotBlank() }
-                ?.let { SoftwarePromptStatus(it, terminal = terminal) }
-            if (terminal) {
+                ?.let { SoftwarePromptStatus(it, terminal = !retryable) }
+            if (!retryable) {
                 foregroundFeedback?.finishSource(normalizedModule?.type, status)
             } else if (status != null) {
                 foregroundFeedback?.show(normalizedModule.type, status)
@@ -345,17 +377,13 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
             failureCounter.incrementAndGet()
             dialog?.onFailure(failureReason == AuthenticationFailureReason.LOCKED_OUT)
             IconStateHelper.errorType(normalizedModule?.type)
-            if (failureReason != AuthenticationFailureReason.SENSOR_FAILED &&
-                failureReason != AuthenticationFailureReason.AUTHENTICATION_FAILED) {
+            if (!retryable) {
                 IconStateHelper.refreshAvailability()
             }
         }
 
         //non fatal
-        if (normalizedModule?.type != BiometricType.BIOMETRIC_BEHAVIOR && !builder.isBehaviorFirstStage() && mutableListOf(
-                AuthenticationFailureReason.SENSOR_FAILED,
-                AuthenticationFailureReason.AUTHENTICATION_FAILED
-            ).contains(failureReason)
+        if (retryable && normalizedModule?.type != BiometricType.BIOMETRIC_BEHAVIOR && !builder.isBehaviorFirstStage()
         ) {
             return
         }
@@ -364,12 +392,9 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
         dialog?.authFinishedCopy = authFinished
         BiometricNotificationManager.dismiss(normalizedModule?.type)
 
-        val authFinishedList: List<BiometricType?> = ArrayList(authFinished.keys)
-        val allList: MutableList<BiometricType?> = ArrayList(
-            completionTypes()
-        )
-        allList.removeAll(authFinishedList)
-        d("checkAuthResult.authFinished - ${builder.getBiometricAuthRequest()}: $allList; ($authFinished / ${completionTypes()})")
+        val scope = completionTypes()
+        val confirmation = builder.getBiometricAuthRequest().confirmation
+        d("checkAuthResult.authFinished - ${builder.getBiometricAuthRequest()}: ${scope - authFinished.keys}; ($authFinished / $scope)")
         val error =
             authFinished.values.firstOrNull { it.authResultState == AuthResult.AuthResultState.FATAL_ERROR }
         val success =
@@ -377,14 +402,14 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
         d("checkAuthResult.authFinished - ${builder.getBiometricAuthRequest()}: $error/$success")
         if (builder.enroll) {
             val outcome = resolveEnrollSessionOutcome(
-                confirmation = builder.getBiometricAuthRequest().confirmation,
-                scopeTypes = completionTypes(),
+                confirmation = confirmation,
+                scopeTypes = scope,
                 successResults = successfulResults(),
                 confirmedTypes = builder.getConfirmedEnrollTypes(),
                 failureResults = fatalErrorResults(),
                     canceledResults = canceledResults(),
                 rollbackEligibleTypes = builder.getRollbackEligibleEnrollTypes(),
-                terminal = error != null || allList.isEmpty()
+                terminal = isEnrollmentTerminal(confirmation, scope, authFinished, ::executionTypes)
             )
             when (outcome.status) {
                 EnrollTerminalStatus.CONTINUE -> {
@@ -408,8 +433,8 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
             return
         }
         val completion = resolveAuthenticationCompletion(
-            builder.getBiometricAuthRequest().confirmation,
-            completionTypes(),
+            confirmation,
+            scope,
             authFinished
         )
         if (completion == AuthenticationCompletion.PENDING) {
@@ -503,7 +528,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
 
     private fun completionTypes(): Set<BiometricType> {
         return if (builder.enroll) {
-            builder.getCurrentEnrollCompletionTypes()
+            requiredEnrollmentTypes ?: builder.getCurrentEnrollCompletionTypes()
         } else {
             builder.getAuthenticationCompletionTypes()
         }
@@ -557,7 +582,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
         private val expectedSessionToken: Long,
         private val expectedStageGeneration: Long
     ) :
-        StatusLegacyBiometricAuthenticationListener {
+        StatusLegacyBiometricAuthenticationListener, PermissionFailureListener, TerminalLegacyBiometricAuthenticationListener {
 
         override fun onSuccess(result: AuthenticationResult) {
             if (!authSessionState.owns(expectedSessionToken) || stageGeneration != expectedStageGeneration) return
@@ -583,20 +608,59 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
             result: AuthenticationResult
         ) {
             if (!authSessionState.owns(expectedSessionToken) || stageGeneration != expectedStageGeneration) return
-            if (builder.disableBiometricForPermissionFailure(result)) {
-                BiometricNotificationManager.dismiss(result.type)
-                if (systemPromptOwnsUi || executionTypes().isEmpty()) {
-                    checkAuthResult(result, AuthResult.AuthResultState.FATAL_ERROR)
-                } else {
-                    stopAuth()
-                    startAuth()
-                }
-                return
-            }
             checkAuthResult(
                 result,
                 AuthResult.AuthResultState.FATAL_ERROR
             )
+        }
+
+        override fun onTerminalFailure(result: AuthenticationResult) {
+            if (!authSessionState.owns(expectedSessionToken) || stageGeneration != expectedStageGeneration) return
+            checkAuthResult(result, AuthResult.AuthResultState.FATAL_ERROR, providerFinished = true)
+        }
+
+        override fun onPermissionFailure(result: AuthenticationResult, type: BiometricType, moduleTag: Int) {
+            if (!authSessionState.owns(expectedSessionToken) || stageGeneration != expectedStageGeneration) return
+            BiometricNotificationManager.dismiss(type)
+            if (systemPromptOwnsUi) {
+                builder.recordPermissionFailure(type, moduleTag)
+                checkAuthResult(result, AuthResult.AuthResultState.FATAL_ERROR)
+                return
+            }
+            // Invalidate this attempt before its backend can deliver a derived cancellation.
+            val retryGeneration = ++stageGeneration
+            fmAuthCallback = null
+            pendingAuthFailure.cancel()
+            stopAuth()
+            fun ownsRetry() = authSessionState.owns(expectedSessionToken) &&
+                stageGeneration == retryGeneration && fmAuthCallback == null && builder.authFlowActive()
+            builder.preparePermissionRetry(type, moduleTag, ::ownsRetry) {
+                val executable = stageTypes.intersect(executionTypes())
+                val confirmation = builder.getBiometricAuthRequest().confirmation
+                if (!canRetryAfterPermissionFailure(confirmation, type, executable, ::completionTypes)) {
+                    checkAuthResult(result, AuthResult.AuthResultState.FATAL_ERROR)
+                    return@preparePermissionRetry
+                }
+                val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+                val retryFingerprint = if (fingerprint in executable) {
+                    builder.preferredPreparedLegacyModule(setOf(fingerprint))?.second
+                } else null
+                resumeCompatPermissionRetry(fingerprintModuleForUi, retryFingerprint, ::ownsRetry, dismiss = {
+                    val closingDialog = dialog
+                    dialog = null
+                    closingDialog?.dismissForStageHandoff()
+                }) { rebuildDialog ->
+                    if (rebuildDialog) {
+                        if (builder.getActivity() == null) {
+                            onPreAuthFailure(result)
+                            return@resumeCompatPermissionRetry
+                        }
+                        prepareStage(executable)
+                    }
+                    fmAuthCallback = LegacyBiometricAuthenticationCallbackImpl(expectedSessionToken, retryGeneration)
+                    if (rebuildDialog) showStageUi() else startAuth()
+                }
+            }
         }
 
         override fun onCanceled(result: AuthenticationResult) {

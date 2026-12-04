@@ -45,6 +45,14 @@ internal interface StatusLegacyBiometricAuthenticationListener : LegacyBiometric
     fun onStatus(source: BiometricType?, status: SoftwarePromptStatus)
 }
 
+internal interface PermissionFailureListener : LegacyBiometricAuthenticationListener {
+    fun onPermissionFailure(result: AuthenticationResult, type: BiometricType, moduleTag: Int)
+}
+
+internal interface TerminalLegacyBiometricAuthenticationListener : LegacyBiometricAuthenticationListener {
+    fun onTerminalFailure(result: AuthenticationResult)
+}
+
 internal fun LegacyBiometricAuthenticationListener.onStatus(source: BiometricType?, status: SoftwarePromptStatus) {
     if (this is StatusLegacyBiometricAuthenticationListener) onStatus(source, status)
     else onHelp(status.asLegacyHelpMessage())

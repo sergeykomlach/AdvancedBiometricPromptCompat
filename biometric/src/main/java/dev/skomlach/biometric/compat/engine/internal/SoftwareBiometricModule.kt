@@ -57,6 +57,7 @@ import dev.skomlach.biometric.compat.engine.LegacyBiometricInitListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModuleState
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
+import dev.skomlach.biometric.compat.engine.core.interfaces.onTerminalFailure
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.misc.ExecutorHelper
@@ -287,17 +288,14 @@ class SoftwareBiometricModule internal constructor(
                 )
                 timeoutHandler.removeCallbacks(timeoutRunnable)
                 timeoutHandler.postDelayed(Runnable {
-                    sessionGate.dispatch {
-                        requestListener?.onFailure(
-                            tag(),
-                            AuthenticationFailureReason.TIMEOUT,
-                            manager?.getTimeoutMessage()
-                        )
-                        sessionGuard.tryTerminate(
-                            sessionToken,
-                            SoftwareBiometricTerminalState.EXPIRED
-                        )
-                        cancellationSignal?.cancel()
+                    sessionGate.terminate(SoftwareBiometricTerminalState.EXPIRED) {
+                        try {
+                            requestListener?.onTerminalFailure(
+                                tag(), AuthenticationFailureReason.TIMEOUT, manager?.getTimeoutMessage()
+                            )
+                        } finally {
+                            cancellationSignal?.cancel()
+                        }
                     }
                 }.also {
                     timeoutRunnable = it
@@ -513,7 +511,6 @@ class SoftwareBiometricModule internal constructor(
         private var errorTs = 0L
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)
-        private var selfCanceled = false
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
             callbackGate.dispatch { handleAuthenticationError(errMsgId, errString) }
         }
@@ -565,31 +562,25 @@ class SoftwareBiometricModule internal constructor(
                     failureReason = AuthenticationFailureReason.LOCKED_OUT
                 }
 
-                CUSTOM_BIOMETRIC_ERROR_USER_CANCELED, CUSTOM_BIOMETRIC_ERROR_USER_CANCELED -> {
+                CUSTOM_BIOMETRIC_ERROR_USER_CANCELED -> {
+                    callbackGate.terminate(SoftwareBiometricTerminalState.CANCELLED) {
+                        timeoutHandler.removeCallbacks(sessionTimeout)
+                        try {
+                            listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED_BY_USER, errString)
+                        } finally {
+                            cancelAuthentication(listener)
+                        }
+                    }
                     return
                 }
 
                 else -> {
-                    if (!selfCanceled) {
-                        listener?.onFailure(tag(), failureReason, errString)
-                        postCancelTask(listener) {
-                            if (callbackGate.canDispatch()) {
-                                selfCanceled = true
-                                listener?.onCanceled(
-                                    tag(),
-                                    AuthenticationFailureReason.CANCELED,
-                                    null
-                                )
-                                cancelAuthentication(listener)
-                            }
-                        }
-                    }
+                    finishFailure(failureReason, errString)
                     return
                 }
             }
             val canRetry = biometricMethod.biometricType != BiometricType.BIOMETRIC_BEHAVIOR
             if (canRetry && restartCauseTimeout(failureReason)) {
-                selfCanceled = true
                 cancellationSignal?.cancel()
                 ExecutorHelper.postDelayed({
                     authenticateInternal(
@@ -606,7 +597,6 @@ class SoftwareBiometricModule internal constructor(
                 ) {
                     listener?.onFailure(tag(), failureReason, errString)
                     if (!isAuthenticationCurrent(listener)) return
-                    selfCanceled = true
                     cancellationSignal?.cancel()
                     ExecutorHelper.postDelayed({
                         authenticateInternal(
@@ -636,11 +626,11 @@ class SoftwareBiometricModule internal constructor(
         }
 
         private fun finishFailure(failureReason: AuthenticationFailureReason, errString: CharSequence?) {
-            listener?.onFailure(tag(), failureReason, errString)
-            postCancelTask(listener) {
-                if (callbackGate.canDispatch()) {
-                    selfCanceled = true
-                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
+            callbackGate.terminate(SoftwareBiometricTerminalState.FAILED) {
+                timeoutHandler.removeCallbacks(sessionTimeout)
+                try {
+                    listener?.onTerminalFailure(tag(), failureReason, errString)
+                } finally {
                     cancelAuthentication(listener)
                 }
             }

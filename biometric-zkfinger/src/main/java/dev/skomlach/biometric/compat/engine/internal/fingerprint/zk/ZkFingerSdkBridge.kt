@@ -16,7 +16,6 @@ import com.zkteco.android.biometric.core.device.ParameterHelper
 import com.zkteco.android.biometric.core.device.TransportType
 import com.zkteco.android.biometric.module.fingerprintreader.FingerprintCaptureListener
 import com.zkteco.android.biometric.module.fingerprintreader.FingerprintSensor
-import com.zkteco.android.biometric.module.fingerprintreader.FingprintFactory
 import com.zkteco.android.biometric.module.fingerprintreader.ZKFingerService
 import com.zkteco.android.biometric.module.fingerprintreader.exception.FingerprintException
 
@@ -31,20 +30,19 @@ internal interface ZkFingerSdkBridge {
 
     fun setCaptureListener(
         sensor: Sensor,
-        deviceIndex: Int,
         onExtracted: (ByteArray?) -> Unit,
         onExtractError: (Int) -> Unit
     )
 
     fun setExceptionListener(sensor: Sensor, onDeviceException: () -> Unit)
 
-    fun open(sensor: Sensor, deviceIndex: Int)
+    fun open(sensor: Sensor, device: UsbDevice)
 
-    fun startCapture(sensor: Sensor, deviceIndex: Int)
+    fun startCapture(sensor: Sensor)
 
-    fun stopCapture(sensor: Sensor, deviceIndex: Int)
+    fun stopCapture(sensor: Sensor)
 
-    fun close(sensor: Sensor, deviceIndex: Int)
+    fun close(sensor: Sensor)
 
     fun destroy(sensor: Sensor)
 
@@ -76,38 +74,45 @@ internal interface ZkFingerSdkBridge {
  * native runtime, the factory catches the linkage failure before it can escape provider loading.
  */
 private class DirectZkFingerSdkBridge : ZkFingerSdkBridge {
+    private companion object {
+        // The vendor open(UsbDevice) overload operates on a single sensor at slot zero.
+        const val CAPTURE_SLOT = 0
+    }
+
     // JVM/ART may defer resolving method-body references. Resolve required API types while
     // still inside loadOrNull's LinkageError boundary, without starting USB/JNI work or using
     // reflective class lookup/invocation. Consumer rules retain this optional-linkage boundary.
     @Suppress("unused")
     private val requiredApiTypes = arrayOf(
         ParameterHelper::class.java,
-        FingprintFactory::class.java,
         FingerprintSensor::class.java,
         ZKFingerService::class.java
     )
 
-    private class DirectSensor(val value: FingerprintSensor) : ZkFingerSdkBridge.Sensor
+    private class DirectSensor(context: Context, parameters: Map<String, Any>) :
+        FingerprintSensor(context, TransportType.USB, parameters), ZkFingerSdkBridge.Sensor {
+        fun openAttachment(device: UsbDevice) {
+            // open(UsbDevice) skips the initialization that configures model-specific interfaces.
+            transportDevice.init()
+            open(device)
+        }
+    }
 
     override fun createSensor(context: Context, device: UsbDevice): ZkFingerSdkBridge.Sensor {
         val parameters = hashMapOf<String, Any>(
             ParameterHelper.PARAM_KEY_VID to device.vendorId,
             ParameterHelper.PARAM_KEY_PID to device.productId
         )
-        return DirectSensor(
-            FingprintFactory.createFingerprintSensor(context, TransportType.USB, parameters)
-                ?: error("ZKFinger factory returned no sensor")
-        )
+        return DirectSensor(context, parameters)
     }
 
     override fun setCaptureListener(
         sensor: ZkFingerSdkBridge.Sensor,
-        deviceIndex: Int,
         onExtracted: (ByteArray?) -> Unit,
         onExtractError: (Int) -> Unit
     ) {
         sensor.requireDirect().setFingerprintCaptureListener(
-            deviceIndex,
+            CAPTURE_SLOT,
             object : FingerprintCaptureListener {
                 override fun captureOK(image: ByteArray?) = Unit
 
@@ -131,20 +136,20 @@ private class DirectZkFingerSdkBridge : ZkFingerSdkBridge {
         sensor.requireDirect().SetFingerprintExceptionListener { onDeviceException() }
     }
 
-    override fun open(sensor: ZkFingerSdkBridge.Sensor, deviceIndex: Int) {
-        sensor.requireDirect().open(deviceIndex)
+    override fun open(sensor: ZkFingerSdkBridge.Sensor, device: UsbDevice) {
+        sensor.requireDirect().openAttachment(device)
     }
 
-    override fun startCapture(sensor: ZkFingerSdkBridge.Sensor, deviceIndex: Int) {
-        sensor.requireDirect().startCapture(deviceIndex)
+    override fun startCapture(sensor: ZkFingerSdkBridge.Sensor) {
+        sensor.requireDirect().startCapture(CAPTURE_SLOT)
     }
 
-    override fun stopCapture(sensor: ZkFingerSdkBridge.Sensor, deviceIndex: Int) {
-        sensor.requireDirect().stopCapture(deviceIndex)
+    override fun stopCapture(sensor: ZkFingerSdkBridge.Sensor) {
+        sensor.requireDirect().stopCapture(CAPTURE_SLOT)
     }
 
-    override fun close(sensor: ZkFingerSdkBridge.Sensor, deviceIndex: Int) {
-        sensor.requireDirect().close(deviceIndex)
+    override fun close(sensor: ZkFingerSdkBridge.Sensor) {
+        sensor.requireDirect().close(CAPTURE_SLOT)
     }
 
     override fun destroy(sensor: ZkFingerSdkBridge.Sensor) {
@@ -177,8 +182,8 @@ private class DirectZkFingerSdkBridge : ZkFingerSdkBridge {
         count: Int
     ): Int = ZKFingerService.identify(template, result, threshold, count)
 
-    private fun ZkFingerSdkBridge.Sensor.requireDirect(): FingerprintSensor =
-        (this as? DirectSensor)?.value ?: error("ZKFinger sensor belongs to another SDK bridge")
+    private fun ZkFingerSdkBridge.Sensor.requireDirect(): DirectSensor =
+        (this as? DirectSensor) ?: error("ZKFinger sensor belongs to another SDK bridge")
 }
 
 internal fun safelyCreateZkFingerSdkBridge(

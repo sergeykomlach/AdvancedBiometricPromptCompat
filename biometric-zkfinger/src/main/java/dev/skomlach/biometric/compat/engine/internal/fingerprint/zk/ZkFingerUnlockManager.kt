@@ -302,7 +302,7 @@ class ZkFingerUnlockManager(
         val resultHandler = handler ?: Handler(Looper.getMainLooper())
         // Own the request before posting it. A remove must also revoke a queued start,
         // and a different manager must not keep using the process-wide template cache.
-        val session = operationOwner.start {
+        val session = operationOwner.tryStart {
             ZkFingerCaptureSession(operation = templateOperations.newSession(), onInvalidated = { retired ->
                 resultHandler.post { callback?.onAuthenticationCancelled() }
                 nativeHandler.post {
@@ -310,21 +310,49 @@ class ZkFingerUnlockManager(
                     operationOwner.release(retired)
                 }
             }) { action -> nativeHandler.post { action() } }
+        } ?: run {
+            resultHandler.post {
+                if (cancel?.isCanceled != true) {
+                    callback?.onAuthenticationError(
+                        CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+                        context.getString(R.string.biometriccompat_zkfinger_help_sensor_unavailable)
+                    )
+                }
+            }
+            return
         }
         cancel?.setOnCancelListener { session.invalidate() }
         nativeHandler.post {
             if (!session.isActive) return@post
             try {
                 authenticateOnWorker(session, callback, resultHandler, extras)
-            } catch (error: ProtectedStorageUnavailableException) {
-                LogCat.logException(error)
-                onAuthenticationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
-                    localized(R.string.biometriccompat_zkfinger_help_sensor_unavailable))
-                stopAuthentication()
-                authCallback = null
-                sessionConfig = null
-                releaseSession(this)
+            } catch (error: Exception) {
+                failStartup(session, callback, resultHandler, error)
+            } catch (error: LinkageError) {
+                failStartup(session, callback, resultHandler, error)
             }
+        }
+    }
+
+    private fun failStartup(
+        session: ZkFingerCaptureSession,
+        callback: AuthenticationCallback?,
+        resultHandler: Handler,
+        error: Throwable
+    ) {
+        LogCat.logException(error)
+        val message = localized(R.string.biometriccompat_zkfinger_help_sensor_unavailable)
+        session.postCallback({ action -> resultHandler.post { action() } }, terminal = true) {
+            operationOwner.release(session)
+            callback?.onAuthenticationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, message)
+        }
+        if (captureSession === session) {
+            stopAuthentication()
+            authCallback = null
+            sessionConfig = null
+            releaseSession(this)
+        } else {
+            session.stopCapture()
         }
     }
 
@@ -543,15 +571,24 @@ class ZkFingerUnlockManager(
         deviceName == target.deviceName && vendorId == target.vendorId && productId == target.productId
 
     private fun openDevice(device: UsbDevice) {
-        if (!isSessionActive.get()) return
+        if (!isSessionActive.get() || !captureSession.isActive) return
         try {
+            val manager = checkNotNull(usbManager()) { "USB service unavailable" }
+            val current = checkNotNull(manager.currentAttachment(device)) { "USB attachment unavailable" }
+            if (!manager.hasPermission(current)) {
+                onAuthenticationError(
+                    CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS,
+                    localized(R.string.biometriccompat_zkfinger_help_usb_permission_denied)
+                )
+                stopAuthentication()
+                return
+            }
             val sdk = requireSdk()
             loadedTemplateIds = loadTemplatesIntoEngine(sdk)
-            val sensor = sdk.createSensor(context, device)
+            val sensor = sdk.createSensor(context, current)
             fingerprintSensor = sensor
             sdk.setCaptureListener(
                 sensor = sensor,
-                deviceIndex = effectiveConfig.deviceIndex,
                 onExtracted = captureSession.bindTemplate(::processTemplate),
                 onExtractError = captureSession.bind<Int> { errorCode ->
                     LogCat.logError(TAG, "extractError=$errorCode")
@@ -565,8 +602,8 @@ class ZkFingerUnlockManager(
                 )
                 stopAuthentication()
             })
-            sdk.open(sensor, effectiveConfig.deviceIndex)
-            sdk.startCapture(sensor, effectiveConfig.deviceIndex)
+            sdk.open(sensor, current)
+            sdk.startCapture(sensor)
             postHelp(initialScanMessage())
         } catch (e: Throwable) {
             LogCat.logException(e)
@@ -763,14 +800,14 @@ class ZkFingerUnlockManager(
         val sdk = sdkOrNull()
         try {
             if (sensor != null && sdk != null) {
-                sdk.stopCapture(sensor, effectiveConfig.deviceIndex)
+                sdk.stopCapture(sensor)
             }
         } catch (e: Throwable) {
             LogCat.logException(e)
         }
         try {
             if (sensor != null && sdk != null) {
-                sdk.close(sensor, effectiveConfig.deviceIndex)
+                sdk.close(sensor)
             }
         } catch (e: Throwable) {
             LogCat.logException(e)
@@ -795,10 +832,11 @@ class ZkFingerUnlockManager(
     private fun findSupportedDevice(): UsbDevice? {
         val usbManager = usbManager() ?: return null
         val currentConfig = effectiveConfig
-        return usbManager.deviceList.values.firstOrNull { device ->
+        val supported = usbManager.deviceList.values.asSequence().filter { device ->
             device.vendorId == currentConfig.vendorId &&
                     currentConfig.productIds.contains(device.productId)
         }
+        return selectZkFingerAttachment(supported, currentConfig.deviceIndex) { it.productId }
     }
 
     private fun sdkOrNull(): ZkFingerSdkBridge? = ZkFingerSdkBridge.loadOrNull()

@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.impl
 
+import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricConfirmation
 import dev.skomlach.biometric.compat.BiometricType
 import org.junit.Assert.*
@@ -11,6 +12,13 @@ class Api28EnrollmentCompletionTest {
     private val voice = BiometricType.BIOMETRIC_VOICE
     private val success = AuthResult(AuthResult.AuthResultState.SUCCESS, null)
     private val failed = AuthResult(AuthResult.AuthResultState.FATAL_ERROR, null)
+
+    @Test fun terminalProviderFailuresAreNotTreatedAsRetryableMatches() {
+        for (reason in listOf(AuthenticationFailureReason.AUTHENTICATION_FAILED, AuthenticationFailureReason.SENSOR_FAILED)) {
+            assertTrue(isRetryableBiometricFailure(reason))
+            assertFalse(isRetryableBiometricFailure(reason, providerFinished = true))
+        }
+    }
 
     @Test fun hardwareConfirmationCannotCompleteVoiceEnrollment() {
         for (confirmation in BiometricConfirmation.entries) {
@@ -54,11 +62,10 @@ class Api28EnrollmentCompletionTest {
     }
 
     @Test fun genericSystemPromptCannotProveEitherIndividualSensor() {
-        assertTrue(requiresSensorSpecificRoute(face, true, false))
-        assertTrue(requiresSensorSpecificRoute(finger, true, false))
-        assertFalse(requiresSensorSpecificRoute(BiometricType.BIOMETRIC_ANY, true, false))
-        assertFalse(requiresSensorSpecificRoute(finger, false, false))
-        assertFalse(requiresSensorSpecificRoute(face, true, true))
+        assertTrue(requiresSensorSpecificRoute(face, true))
+        assertTrue(requiresSensorSpecificRoute(finger, true))
+        assertFalse(requiresSensorSpecificRoute(BiometricType.BIOMETRIC_ANY, true))
+        assertFalse(requiresSensorSpecificRoute(finger, false))
     }
 
     @Test fun softwareFirstEnrollmentWaitsForSystemSuccessForAnyAndAll() {

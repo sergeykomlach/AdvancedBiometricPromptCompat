@@ -35,6 +35,30 @@ internal enum class FaceChallengeGuardDecision {
     ATTEMPTS_EXCEEDED
 }
 
+internal class FaceChallengeStepTimer {
+    private var startedAtMs: Long? = null
+    private var awaitingMatch = false
+
+    fun clear() {
+        startedAtMs = null
+        awaitingMatch = false
+    }
+
+    fun deferUntilMatch() {
+        startedAtMs = null
+        awaitingMatch = true
+    }
+
+    fun restart(nowMs: Long) {
+        if (!awaitingMatch) startedAtMs = nowMs
+    }
+
+    fun onMatchingFrame(nowMs: Long): Long {
+        awaitingMatch = false
+        return startedAtMs ?: nowMs.also { startedAtMs = it }
+    }
+}
+
 internal fun evaluateFaceChallengeGuard(
     stepStartedAtMs: Long,
     nowMs: Long,

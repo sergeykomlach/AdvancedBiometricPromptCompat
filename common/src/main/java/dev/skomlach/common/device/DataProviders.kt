@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.StringReader
 import java.net.URI
+import java.net.URISyntaxException
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -49,50 +50,25 @@ object DataProviders {
     internal const val CACHE_FORMAT_VERSION = 2
 
     internal fun extractFileNameFromUrl(urlStr: String?): String {
-        require(!urlStr.isNullOrBlank()) { "URL is empty" }
+        require(!urlStr.isNullOrBlank()) { "Invalid device dataset URL" }
 
         val uri = try {
             URI(urlStr)
-        } catch (e: Exception) {
-            throw IllegalArgumentException("Invalid URL: $urlStr", e)
+        } catch (_: URISyntaxException) {
+            // URISyntaxException contains the original input, including its query.
+            throw IllegalArgumentException("Invalid device dataset URL")
         }
 
-        var fileName: String? = null
-
-        // ---- 1. Try query parameters ----
-        uri.query?.let { query ->
-            val params = query.split("&").associate { kv ->
-                val parts = kv.split("=", limit = 2)
-                val key = URLDecoder.decode(parts[0], "UTF-8")
-                val value = if (parts.size > 1)
-                    URLDecoder.decode(parts[1], "UTF-8")
-                else ""
-                key to value
-            }
-
-            fileName = params["filename"]
-                ?: params["file"]
-                        ?: params["name"]
+        val parameters = uri.rawQuery?.split('&')?.associate { parameter ->
+            val parts = parameter.split('=', limit = 2)
+            val key = URLDecoder.decode(parts[0], "UTF-8")
+            val value = URLDecoder.decode(parts.getOrElse(1) { "" }, "UTF-8")
+            key to value
         }
-
-        // ---- 2. Last segment of path ----
-        if (fileName.isNullOrBlank()) {
-            var path = uri.path ?: ""
-
-            path = path.replace(Regex("/+$"), "")
-
-            if (path.isEmpty()) {
-                throw IllegalArgumentException("Could not extract path from URL: $urlStr")
-            }
-
-            fileName = path.substringAfterLast("/")
-        }
-
-        // ---- 3. Validate ----
-        if (fileName.isBlank()) {
-            throw IllegalArgumentException("Could not extract file name from URL: $urlStr")
-        }
-
+        val queryName = parameters?.get("filename") ?: parameters?.get("file") ?: parameters?.get("name")
+        val fileName = queryName?.takeIf { it.isNotBlank() }
+            ?: uri.path?.trimEnd('/')?.substringAfterLast('/')
+        require(!fileName.isNullOrBlank()) { "Device dataset URL has no file name" }
         return sanitizeCacheFileName(fileName, urlStr)
     }
 

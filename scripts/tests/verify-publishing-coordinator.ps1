@@ -33,3 +33,4 @@ Test-PublishingScenario -Task publishRelease -Uploads alpha,common -Transfer $tr
 Test-PublishingScenario -Task publish -ExtraArgs '--continue','-PfailModule=alpha' -Uploads alpha,common -Failure $true
 Test-PublishingScenario -Task ':alpha:publish' -Uploads alpha
 Test-PublishingScenario -Task ':biometric-custom-behavior:publish'
+Test-PublishingScenario -Task ':verifyPublishingCredentialResolution'

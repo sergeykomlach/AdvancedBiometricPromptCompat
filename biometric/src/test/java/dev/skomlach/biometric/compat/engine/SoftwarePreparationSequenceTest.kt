@@ -154,6 +154,51 @@ class SoftwarePreparationSequenceTest {
     }
 
     @Test
+    fun `preflight runs on worker and provider runs on main including fallback`() {
+        val workers = ArrayDeque<Runnable>()
+        val main = ArrayDeque<Runnable>()
+        val checked = mutableListOf<String>()
+        val started = mutableListOf<String>()
+        val events = mutableListOf<String>()
+        prepareSoftwareSequence(
+            modules = listOf("failed"),
+            prepare = { module, callback ->
+                started += module
+                if (module == "failed") error("provider unavailable")
+                callback.onPrepared()
+            },
+            onModuleSkipped = { events += "skip:$it" },
+            callback = object : PreparationCallback() {
+                override fun onPrepared() { events += "ready" }
+            },
+            isActive = { true },
+            dispatchContinuation = main::addLast,
+            dispatchPrepare = main::addLast,
+            dispatchPreflight = workers::addLast,
+            shouldPrepare = { checked.add(it); true },
+            fallbackFor = { "fallback" }
+        )
+
+        assertTrue(started.isEmpty())
+        workers.removeFirst().run()
+        assertEquals(listOf("failed"), checked)
+        assertTrue(started.isEmpty())
+        main.removeFirst().run()
+        assertEquals(listOf("failed"), started)
+        assertTrue(events.isEmpty())
+        main.removeFirst().run()
+        main.removeFirst().run()
+        assertEquals(listOf("skip:failed"), events)
+        workers.removeFirst().run()
+        assertEquals(listOf("failed", "fallback"), checked)
+        assertEquals(listOf("failed"), started)
+        main.removeFirst().run()
+        assertEquals(listOf("failed", "fallback"), started)
+        main.removeFirst().run()
+        assertEquals(listOf("skip:failed", "ready"), events)
+    }
+
+    @Test
     fun `deadline settles sequence once and ignores late provider result`() {
         val main = ArrayDeque<Runnable>()
         val events = mutableListOf<String>()

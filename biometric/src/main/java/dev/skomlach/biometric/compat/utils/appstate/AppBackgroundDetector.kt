@@ -30,6 +30,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dev.skomlach.biometric.compat.impl.IBiometricPromptImpl
 import dev.skomlach.biometric.compat.impl.PendingAuthStart
+import dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialog
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.misc.ExecutorHelper
 import java.util.concurrent.atomic.AtomicInteger
@@ -82,7 +83,7 @@ class AppBackgroundDetector(val impl: IBiometricPromptImpl, callback: () -> Unit
         override fun onFragmentStarted(fm: FragmentManager, f: Fragment) {
             if (f is BiometricFragment ||
                 f is FingerprintDialogFragment ||
-                f is dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialog
+                f is BiometricPromptCompatDialog
             ) {
                 BiometricLoggerImpl.d(
                     "AppBackgroundDetector.FragmentLifecycleCallbacks.onFragmentResumed - " +
@@ -97,7 +98,7 @@ class AppBackgroundDetector(val impl: IBiometricPromptImpl, callback: () -> Unit
         override fun onFragmentStopped(fm: FragmentManager, f: Fragment) {
             if (f is BiometricFragment ||
                 f is FingerprintDialogFragment ||
-                f is dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialog
+                f is BiometricPromptCompatDialog
             ) {
                 BiometricLoggerImpl.d(
                     "AppBackgroundDetector.FragmentLifecycleCallbacks.onFragmentPaused - " +
@@ -105,7 +106,7 @@ class AppBackgroundDetector(val impl: IBiometricPromptImpl, callback: () -> Unit
                 )
                 atomicBoolean.decrementAndGet()
                 pendingFragmentDismiss.cancel()
-                if (fragmentDismissPaused) return
+                if (fragmentDismissPaused || (f is BiometricPromptCompatDialog && f.dismissingForStageHandoff)) return
                 val delay =
                     impl.builder.getContext().resources.getInteger(android.R.integer.config_longAnimTime)
                         .toLong()

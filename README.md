@@ -34,6 +34,21 @@ The library helps with biometric interaction. Your application must still make i
 
 Use the latest version shown on Maven Central. Keep every optional module on the same version.
 The current dependencies require `compileSdk` 36.1 or higher and Android Gradle Plugin 8.13.0 or higher.
+In `settings.gradle.kts`, add Google's repository, Maven Central and a JitPack route scoped to the
+transitive `java-aes-crypto` dependency.
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        exclusiveContent {
+            forRepository { maven { url = uri("https://jitpack.io") } }
+            filter { includeModule("com.github.tozny", "java-aes-crypto") }
+        }
+    }
+}
+```
 
 <details open>
 <summary>Kotlin DSL</summary>
@@ -154,6 +169,16 @@ dependencies {
 
 Optional providers are discovered as part of the library lifecycle. Verify each selected provider and its required Android permissions on real target devices before releasing your app.
 
+### Stable IDs for custom providers
+
+Give each `SoftwareBiometricProvider` an explicit, unique `moduleId` and keep it stable across releases.
+If an older version used the default ID, take the manager's binary class name from the **right-hand side**
+of the R8 mapping for the last APK you shipped. For an unminified APK, use the manager's binary name in
+that APK. Include any `$` for nested classes. Compute Java `String.hashCode()` once for that exact name
+and use the signed `Int` result as the fixed `moduleId` in the upgrade. This keeps the existing enrollment
+baseline and cryptographic key namespace. If you shipped different IDs, inventory them before choosing a
+migration. Test a minified upgrade over a previous installation with enrollment and key data in place.
+
 Device dataset downloads now require explicit opt-in. Localization remains resource-first with
 an online fallback for missing translations. See [network policy](common/README.md#localization-and-network-policy)
 and [consumer manifest overrides](docs/consumer-manifest.md) for offline configuration and
@@ -161,7 +186,7 @@ removing declarations for unused features.
 
 ## Platform coverage and expectations
 
-The current project build baseline is **Android 7.0 (API 24)**. Behavior ultimately depends on the Android version, hardware, enrolled biometrics, and vendor implementation present on a user’s device.
+The current project build baseline is **Android 7.0 (API 24)**. Behavior ultimately depends on the Android version, hardware, enrolled biometrics, and vendor implementation present on a user's device.
 
 The library provides public support for requests involving common biometric families, including fingerprint, face, iris, voice, and selected additional providers. Availability is device-specific; not every device exposes every sensor or permits third-party applications to use it.
 
@@ -174,7 +199,8 @@ For the most portable integration:
 
 ## Demo application
 
-Try the bundled [demo APK](https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/app/app-debug.apk) on a test device. It is intended for evaluation and device-compatibility exploration; validate your own application’s permissions, user journeys, and security controls separately.
+Build the `app` module from the revision you want to evaluate. For a distributable demo, follow the
+[demo signing and verification steps](docs/publishing/README.md#demo-apk) and use the APK from its matching release tag.
 
 ## Screenshots
 

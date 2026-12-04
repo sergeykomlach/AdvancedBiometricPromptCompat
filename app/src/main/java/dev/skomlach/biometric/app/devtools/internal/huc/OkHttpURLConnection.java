@@ -20,7 +20,6 @@ package dev.skomlach.biometric.app.devtools.internal.huc;
 
 import android.net.TrafficStats;
 
-import com.chuckerteam.chucker.api.ChuckerInterceptor;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -51,7 +50,6 @@ import java.util.concurrent.TimeUnit;
 
 import dev.skomlach.biometric.app.devtools.internal.JavaNetHeaders;
 import dev.skomlach.biometric.app.devtools.internal.URLFilter;
-import dev.skomlach.common.contextprovider.AndroidContext;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.Dispatcher;
@@ -479,7 +477,7 @@ public final class OkHttpURLConnection extends HttpURLConnection implements Call
         clientBuilder.networkInterceptors().clear();
         clientBuilder.networkInterceptors().add(networkInterceptor);
 
-        clientBuilder.interceptors().add(new ChuckerInterceptor(AndroidContext.INSTANCE.getAppContext()));
+        ChuckerSupport.addInterceptor(clientBuilder);
 
         // Use a separate dispatcher so that limits aren't impacted. But use the same executor service!
         clientBuilder.dispatcher(new Dispatcher(client.dispatcher().executorService()));

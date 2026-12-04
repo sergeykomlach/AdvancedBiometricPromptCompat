@@ -116,6 +116,7 @@ abstract class AbstractSoftwareBiometricManager {
     }
     abstract fun getPermissions(): List<String>
 
+    /** Called on the main thread by the library. Dispatch blocking work before returning. */
     open fun prepareForAuthentication(
         callback: PreparationCallback
     ) {

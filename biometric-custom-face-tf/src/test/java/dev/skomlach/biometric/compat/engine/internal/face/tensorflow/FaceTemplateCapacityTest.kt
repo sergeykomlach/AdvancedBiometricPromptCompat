@@ -45,6 +45,17 @@ class FaceTemplateCapacityTest {
             assertFalse(model.getEnrolls().contains("face_new"))
             TensorFlowFaceUnlockManager(context).remove(null)
             assertTrue(model.getEnrolls().isEmpty())
+
+            val manager = TensorFlowFaceUnlockManager(context)
+            model.register("face2", recognition("previous-profile"))
+            val autoId = checkNotNull(manager.getEnrollBundle(null)
+                .getString(TensorFlowFaceUnlockManager.ENROLLMENT_TAG_KEY))
+            assertFalse(model.getEnrolls().contains(autoId))
+            assertTrue(model.registerNew(autoId, recognition("new-profile")))
+            val afterFirstRegistration = prefs.getString(REGISTERED_TEMPLATES_PREF_KEY, null)
+            assertFalse(model.registerNew(autoId, recognition("must-not-overwrite")))
+            assertEquals(afterFirstRegistration, prefs.getString(REGISTERED_TEMPLATES_PREF_KEY, null))
+            assertEquals(setOf("face2", autoId), model.getEnrolls())
         } finally {
             if (previous == null) cache.remove(namespace) else cache[namespace] = previous
         }

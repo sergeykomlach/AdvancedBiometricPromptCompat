@@ -22,9 +22,14 @@ package dev.skomlach.common.network
 import android.net.TrafficStats
 import android.net.Network
 import dev.skomlach.common.misc.ExecutorHelper
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.EOFException
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -33,6 +38,7 @@ import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.nio.ByteBuffer
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 
@@ -72,8 +78,9 @@ object NetworkApi {
 
     private data class RoutedCheck(val states: StateFlow<NetworkState>, val checker: NetworkReachability)
     private val networkChecks = LinkedHashMap<Network, RoutedCheck>()
+    private val probeReads = NetworkProbeReads(CoroutineScope(SupervisorJob() + Dispatchers.IO), 4)
 
-    private fun checkerFor(network: Network): NetworkReachability {
+    private fun checkerFor(network: Network): RoutedCheck {
         val states = Connection.stateForNetwork(network)
         return synchronized(networkChecks) {
             val current = networkChecks[network]?.takeIf { it.states === states }
@@ -82,7 +89,7 @@ object NetworkApi {
                 if (refreshed === states) refreshed.value else states.value
             }, ExecutorHelper.scope)).also { networkChecks[network] = it }
             if (networkChecks.size > 16) networkChecks.remove(networkChecks.keys.first())
-            routed.checker
+            routed
         }
     }
 
@@ -95,23 +102,16 @@ object NetworkApi {
      * Reuse a probe instance for request deduplication/cache reuse. The application's probe
      * must provide non-blocking start/cancel methods and use its normal HTTP/TLS policy.
      * HTTP 401/403/5xx remain REACHABLE with their status code; callers handle authorization.
-     * Cancelling the last waiter, a timeout, or a route change cancels the underlying probe.
+     * The timeout includes reading network policy, waiting for Android listeners, and refreshing
+     * route metadata. Cancelling the last waiter,
+     * a timeout with no remaining waiters, or a route change cancels the underlying probe.
      */
     suspend fun probeReachability(
         endpoint: String,
         probe: EndpointProbe,
         timeoutMillis: Long = 5_000L,
         cacheMillis: Long = 10_000L
-    ): ReachabilityResult = withContext(Dispatchers.IO) {
-        if (!LibraryNetworkPolicy.networkEnabled) {
-            return@withContext ReachabilityResult(ReachabilityStatus.BLOCKED, NetworkState())
-        }
-        require(timeoutMillis in 1..60_000L) { "Probe timeout must be between 1 and 60000 ms" }
-        if (!Connection.awaitNetworkListeners(timeoutMillis)) {
-            return@withContext ReachabilityResult(ReachabilityStatus.UNKNOWN, Connection.osNetworkState.value)
-        }
-        reachability.check(endpoint, probe, timeoutMillis, cacheMillis)
-    }
+    ): ReachabilityResult = probeReachabilityOnRoute(endpoint, probe, null, timeoutMillis, cacheMillis)
 
     /**
      * Check an explicitly routed request. The probe must use this same Network for sockets
@@ -124,15 +124,37 @@ object NetworkApi {
         network: Network,
         timeoutMillis: Long = 5_000L,
         cacheMillis: Long = 10_000L
-    ): ReachabilityResult = withContext(Dispatchers.IO) {
-        if (!LibraryNetworkPolicy.networkEnabled) {
-            return@withContext ReachabilityResult(ReachabilityStatus.BLOCKED, NetworkState())
-        }
+    ): ReachabilityResult = probeReachabilityOnRoute(endpoint, probe, network, timeoutMillis, cacheMillis)
+
+    private suspend fun probeReachabilityOnRoute(
+        endpoint: String,
+        probe: EndpointProbe,
+        network: Network?,
+        timeoutMillis: Long,
+        cacheMillis: Long
+    ): ReachabilityResult {
         require(timeoutMillis in 1..60_000L) { "Probe timeout must be between 1 and 60000 ms" }
-        if (!Connection.awaitNetworkListeners(timeoutMillis)) {
-            return@withContext ReachabilityResult(ReachabilityStatus.UNKNOWN, Connection.osNetworkState.value)
+        var routedState: StateFlow<NetworkState>? = null
+        return checkReachabilityWithinDeadline(
+            timeoutMillis, Connection::awaitNetworkListeners,
+            networkState = { if (network == null) Connection.osNetworkState.value else routedState?.value },
+            isNetworkEnabled = { probeReads.await { LibraryNetworkPolicy.networkEnabled } },
+            requestedNetworkId = network?.networkHandle
+        ) {
+            val checker: NetworkReachability
+            val route: NetworkState
+            if (network == null) {
+                checker = reachability
+                route = probeReads.await(Connection::refreshAndGetOsState)
+            } else {
+                val routed = probeReads.await { checkerFor(network) }
+                routedState = routed.states
+                checker = routed.checker
+                route = routed.states.value
+            }
+            // The shared probe keeps its configured timeout. This caller stops waiting at its own deadline.
+            checker.check(endpoint, probe, timeoutMillis, cacheMillis, route)
         }
-        checkerFor(network).check(endpoint, probe, timeoutMillis, cacheMillis)
     }
 
     /**
@@ -183,11 +205,24 @@ object NetworkApi {
     fun fastCopy(src: InputStream, dest: OutputStream) {
         if (src is FileInputStream && dest is FileOutputStream) {
             val inChannel = src.channel
-            val outChannel = dest.channel
             val size = inChannel.size()
+            val outChannel = dest.channel
             var position: Long = 0
             while (position < size) {
-                position += inChannel.transferTo(position, size - position, outChannel)
+                val transferred = inChannel.transferTo(position, size - position, outChannel)
+                if (transferred == 0L) break
+                position += transferred
+            }
+            if (position == size) return
+            // A zero transfer can mean an unsupported fast path or a file that shrank.
+            // Positional reads preserve the source cursor, as transferTo does.
+            val bytes = ByteArray(minOf(size - position, MAX_COPY_BUFFER_SIZE.toLong()).toInt())
+            while (position < size) {
+                val length = minOf(size - position, bytes.size.toLong()).toInt()
+                val count = inChannel.read(ByteBuffer.wrap(bytes, 0, length), position)
+                if (count <= 0) throw EOFException("Source file stopped before the end of the copy")
+                dest.write(bytes, 0, count)
+                position += count
             }
             return
         }
@@ -195,7 +230,13 @@ object NetworkApi {
         val buffer = ByteArray(size.coerceIn(MIN_COPY_BUFFER_SIZE, MAX_COPY_BUFFER_SIZE))
         var bytesRead: Int
         while (src.read(buffer).also { bytesRead = it } != -1) {
-            dest.write(buffer, 0, bytesRead)
+            if (bytesRead == 0) {
+                val next = src.read()
+                if (next == -1) return
+                dest.write(next)
+            } else {
+                dest.write(buffer, 0, bytesRead)
+            }
         }
     }
 
@@ -209,4 +250,37 @@ object NetworkApi {
 
     private const val MIN_COPY_BUFFER_SIZE = 8 * 1024
     private const val MAX_COPY_BUFFER_SIZE = 64 * 1024
+}
+
+internal suspend fun checkReachabilityWithinDeadline(
+    timeoutMillis: Long,
+    awaitNetworkListeners: suspend () -> Boolean,
+    networkState: () -> NetworkState?,
+    isNetworkEnabled: suspend () -> Boolean = { true },
+    requestedNetworkId: Long? = null,
+    check: suspend () -> ReachabilityResult
+): ReachabilityResult {
+    var timeoutStatus = ReachabilityStatus.UNKNOWN
+    return withTimeoutOrNull(timeoutMillis) {
+        if (!isNetworkEnabled()) return@withTimeoutOrNull ReachabilityResult(ReachabilityStatus.BLOCKED, NetworkState())
+        if (!awaitNetworkListeners()) return@withTimeoutOrNull null
+        timeoutStatus = ReachabilityStatus.TIMED_OUT
+        check()
+    } ?: ReachabilityResult(timeoutStatus, networkState() ?: NetworkState(networkId = requestedNetworkId))
+}
+
+/** A caller can stop waiting for Binder while the occupied slot stays reserved until Binder returns. */
+internal class NetworkProbeReads(private val scope: CoroutineScope, parallelism: Int) {
+    private val slots = Semaphore(parallelism)
+
+    suspend fun <T> await(read: () -> T): T {
+        slots.acquire()
+        val worker = scope.async { read() }
+        worker.invokeOnCompletion { slots.release() }
+        return try {
+            worker.await()
+        } finally {
+            worker.cancel()
+        }
+    }
 }

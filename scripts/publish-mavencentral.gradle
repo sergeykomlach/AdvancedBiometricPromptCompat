@@ -1,7 +1,20 @@
+import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
+
 apply plugin: 'org.jetbrains.dokka'
+
+def thirdPartyNotices = copySpec {
+    from(project.file('THIRD_PARTY_NOTICES.md')) { into 'META-INF' }
+    from(project.file('third-party-licenses')) { into 'META-INF/third-party-licenses' }
+}
+
+tasks.withType(Zip).matching { it.name.startsWith('bundle') && it.name.endsWith('Aar') }.configureEach {
+    with(thirdPartyNotices)
+}
 
 tasks.register('androidSourcesJar', Jar) {
     archiveClassifier.set('sources')
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
     from android.sourceSets.main.java.srcDirs
 }
 
@@ -15,7 +28,7 @@ tasks.register('androidJavadocJar', Jar) {
         rename { 'README.md' }
     }
     from(project.file('README.md')) { into 'module' }
-    from(project.file('THIRD_PARTY_NOTICES.md')) { into 'META-INF' }
+    with(thirdPartyNotices)
 }
 
 artifacts {
@@ -28,41 +41,15 @@ apply plugin: 'signing'
 group = PUBLISH_GROUP_ID
 version = PUBLISH_VERSION
 
-ext["signing.keyId"] = ''
-ext["signing.password"] = ''
-ext["signing.secretKeyRingFile"] = ''
-ext["ossrhUsername"] = ''
-ext["ossrhPassword"] = ''
-ext["sonatypeStagingProfileId"] = ''
-ext["ossrTokenUsername"] = ''
-ext["ossrTokenPassword"] = ''
+def releaseCredentials = rootProject.ext.releasePublishingCredentials.get()
+ext['signing.keyId'] = releaseCredentials['signing.keyId'] ?: ''
+ext['signing.password'] = releaseCredentials['signing.password'] ?: ''
+def keyRing = releaseCredentials['signing.secretKeyRingFile']
+ext['signing.secretKeyRingFile'] = keyRing ? rootProject.file(keyRing).absolutePath : ''
 
-File secretPropsFile = project.rootProject.file('local.properties')
-if (secretPropsFile.exists()) {
-    println "Found secret props file, loading props"
-    Properties p = new Properties()
-    secretPropsFile.withInputStream { p.load(it) }
-    p.each { name, value ->
-        ext[name] = value
-    }
-} else {
-    println "No props file, loading env vars"
-    ext["signing.keyId"] = System.getenv('SIGNING_KEY_ID')
-    ext["signing.password"] = System.getenv('SIGNING_PASSWORD')
-    ext["signing.secretKeyRingFile"] = System.getenv('SIGNING_SECRET_KEY_RING_FILE')
-    ext["ossrhUsername"] = System.getenv('OSSRH_USERNAME')
-    ext["ossrhPassword"] = System.getenv('OSSRH_PASSWORD')
-    ext["ossrTokenUsername"] = System.getenv('OSSRTOKEN_USERNAME')
-    ext["ossrTokenPassword"] = System.getenv('OSSRTOKEN_PASSWORD')
-    ext["sonatypeStagingProfileId"] = System.getenv('SONATYPE_STAGING_PROFILE_ID')
-}
-
-nexusStaging {
-    serverUrl = "https://ossrh-staging-api.central.sonatype.com/service/local/"
-    packageGroup = PUBLISH_GROUP_ID
-    stagingProfileId = sonatypeStagingProfileId
-    username = ossrhUsername
-    password = ossrhPassword
+def verifyReleaseCredentials = rootProject.tasks.named('verifyReleasePublishingCredentials')
+tasks.withType(PublishToMavenRepository).configureEach {
+    dependsOn(verifyReleaseCredentials)
 }
 
 publishing {
@@ -146,8 +133,8 @@ publishing {
             url = version.endsWith('SNAPSHOT') ? snapshotsRepoUrl : releasesRepoUrl
 
             credentials {
-                username ossrTokenUsername
-                password ossrTokenPassword
+                username releaseCredentials['ossrTokenUsername']
+                password releaseCredentials['ossrTokenPassword']
             }
         }
     }
@@ -160,12 +147,14 @@ signing {
 afterEvaluate {
     tasks.named('signReleasePublication') {
         dependsOn tasks.named('bundleReleaseAar')
+        mustRunAfter verifyReleaseCredentials
     }
 }
 // Module publish tasks upload only. The root coordinator owns deployment transfer.
 def getSonatypeCredentials() {
-    def username = ossrTokenUsername
-    def password = ossrTokenPassword
+    def values = rootProject.ext.releasePublishingCredentials.get()
+    def username = values['ossrTokenUsername']
+    def password = values['ossrTokenPassword']
 
     if (!username || !password) {
         throw new GradleException('OSSRH credentials are required for Sonatype API operations')

@@ -22,6 +22,7 @@
 
     <queries>
         <package android:name="com.android.systemui" />
+        <package android:name="com.prize.faceunlock" />
     </queries>
     <uses-feature
             android:name="android.hardware.fingerprint"

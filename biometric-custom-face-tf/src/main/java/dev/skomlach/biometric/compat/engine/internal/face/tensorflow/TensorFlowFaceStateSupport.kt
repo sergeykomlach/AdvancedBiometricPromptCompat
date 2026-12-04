@@ -2,8 +2,11 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import android.content.res.AssetManager
 import org.json.JSONObject
+import java.util.UUID
 
 internal const val REGISTERED_TEMPLATES_PREF_KEY = "registered"
+
+internal fun newFaceEnrollmentId(): String = "face_${UUID.randomUUID()}"
 
 /** Strictly read the persisted membership without requiring a camera or a loaded detector. */
 internal fun readStoredFaceEnrollmentIds(jsonString: String?): Set<String> {

@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat.custom
 
 import android.content.Context
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -30,14 +31,22 @@ class SoftwareBiometricProviderContractTest {
 
     @Test
     fun oldProviderKeepsItsPreviouslyStoredId() {
-        val provider = object : SoftwareBiometricProvider() {
-            override fun getCustomManager(context: Context): AbstractSoftwareBiometricManager {
-                error("unused")
-            }
-        }
+        val provider = legacyProvider()
 
         assertNull(provider.moduleId)
         assertEquals(-348482624, provider.resolveModuleId { "example.vendor.LegacyBiometricManager" })
+    }
+
+    @Test
+    fun pinningThePublishedNameHashPreservesTheLegacyIdAfterR8RemapsTheManager() {
+        val legacy = legacyProvider()
+        val shippedName = "a.b\$C"
+        val remappedName = "x.y\$D"
+        val shippedId = 91047284
+
+        assertEquals(shippedId, legacy.resolveModuleId { shippedName })
+        assertNotEquals(shippedId, legacy.resolveModuleId { remappedName })
+        assertEquals(shippedId, providerWithId(shippedId).resolveModuleId { remappedName })
     }
 
     private fun providerWithId(id: Int): SoftwareBiometricProvider =
@@ -49,15 +58,15 @@ class SoftwareBiometricProviderContractTest {
             }
         }
 
-
-    @Test
-    fun defaultPromptFactoryIsNull() {
-        val provider = object : SoftwareBiometricProvider() {
+    private fun legacyProvider(): SoftwareBiometricProvider =
+        object : SoftwareBiometricProvider() {
             override fun getCustomManager(context: Context): AbstractSoftwareBiometricManager {
                 error("unused")
             }
         }
 
-        assertNull(provider.getPromptFactory())
+    @Test
+    fun defaultPromptFactoryIsNull() {
+        assertNull(legacyProvider().getPromptFactory())
     }
 }

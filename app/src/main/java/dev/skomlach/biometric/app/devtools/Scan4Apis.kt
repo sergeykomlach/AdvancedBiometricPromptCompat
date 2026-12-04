@@ -23,7 +23,6 @@ import dev.skomlach.biometric.app.BuildConfig
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.contextprovider.AndroidContext
-import dev.skomlach.common.network.NetworkApi
 import org.jf.dexlib2.DexFileFactory
 import org.jf.dexlib2.Opcodes
 import java.io.BufferedOutputStream
@@ -32,13 +31,13 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.util.Arrays
 import java.util.Locale
 import java.util.UUID
-import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipFile
-import java.util.zip.ZipInputStream
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -46,14 +45,43 @@ import kotlinx.coroutines.ensureActive
 import kotlin.Array
 import kotlin.Boolean
 import kotlin.ByteArray
-import kotlin.Comparator
 import kotlin.Exception
-import kotlin.RuntimeException
 import kotlin.String
 import kotlin.Throwable
 import kotlin.Throws
 import kotlin.arrayOf
 import kotlin.plus
+
+private const val MAX_ARCHIVE_BYTES = 64L * 1024 * 1024
+private const val MAX_DEX_BYTES = 32L * 1024 * 1024
+private const val MAX_SCAN_BYTES = 256L * 1024 * 1024
+
+internal class DiagnosticScanLimit(val total: Boolean) : IOException()
+
+/** Shared by archive copies and the uncompressed DEX entries from those archives. */
+internal class DiagnosticScanBudget(private var remaining: Long) {
+    private val buffer = ByteArray(32 * 1024)
+
+    fun copy(source: InputStream, destination: OutputStream, fileLimit: Long, checkActive: () -> Unit) {
+        var remainingFile = fileLimit
+        while (true) {
+            checkActive()
+            // Read one extra byte to distinguish a file exactly at the limit from a larger file.
+            val size = minOf(buffer.size.toLong(), minOf(remainingFile, remaining) + 1).toInt()
+            val count = source.read(buffer, 0, size)
+            checkActive()
+            if (count == -1) return
+            if (count > remaining) {
+                remaining = 0
+                throw DiagnosticScanLimit(true)
+            }
+            remaining -= count
+            if (count > remainingFile) throw DiagnosticScanLimit(false)
+            remainingFile -= count
+            destination.write(buffer, 0, count)
+        }
+    }
+}
 
 class Scan4Apis {
     @WorkerThread
@@ -98,33 +126,20 @@ class Scan4Apis {
                             jars.add(r.absolutePath)
                 }
                 val stringBuilder = StringBuilder("\n\n")
+                val budget = DiagnosticScanBudget(MAX_SCAN_BYTES)
+                var limited = false
                 for (s in jars) {
                     scanContext.ensureActive()
-                    val dexInternalStoragePath = File(
-                        cache,
-                        File(s).name
-                    )
+                    val input = File(cache, "input")
                     try {
-                        if (dexInternalStoragePath.exists()) dexInternalStoragePath.delete()
-                        try {
-                            FileInputStream(s).use { bis ->
-                                FileOutputStream(dexInternalStoragePath).use { dexWriter ->
-                                    NetworkApi.fastCopy(bis, dexWriter)
-                                    dexWriter.flush()
-                                }
+                        if (File(s).length() > MAX_ARCHIVE_BYTES) throw DiagnosticScanLimit(false)
+                        FileInputStream(s).use { source ->
+                            FileOutputStream(input).use { destination ->
+                                budget.copy(source, destination, MAX_ARCHIVE_BYTES, scanContext::ensureActive)
                             }
-                        } catch (e: IOException) {
-                            throw RuntimeException(e)
                         }
-                        val dexes: MutableList<File> = ArrayList()
-                        if (isZipFileWithDex(dexInternalStoragePath)) {
-                            dexes.addAll(extractedDex(dexInternalStoragePath, cache))
-                        } else if (!isZipFile(dexInternalStoragePath)) {
-                            dexes.add(dexInternalStoragePath)
-                        }
-                        var counter = 0
                         val sb = StringBuilder()
-                        for (f in dexes) {
+                        val incomplete = visitDexFiles(input, cache, budget, scanContext) { f ->
                             val dexBackedDexFile =
                                 DexFileFactory.loadDexFile(f, Opcodes.getDefault())
                             for (d in dexBackedDexFile.classes) {
@@ -144,7 +159,6 @@ class Scan4Apis {
                                                 type.substring(1, type.length - 1).replace("/", ".")
                                             Class.forName(clzName, false, javaClass.classLoader)
                                             sb.append(type).append("\n")
-                                            counter++
                                         } catch (ignore: Throwable) {
 
                                         }
@@ -152,9 +166,9 @@ class Scan4Apis {
                                     }
                                 }
                             }
-                            f.delete()
                         }
-                        if (counter > 0) {
+                        limited = limited || incomplete
+                        if (sb.isNotEmpty()) {
                             stringBuilder.append("\n-------------------------\n")
                             stringBuilder.append(s)
                             stringBuilder.append("\n")
@@ -163,12 +177,16 @@ class Scan4Apis {
                         }
                     } catch (e: CancellationException) {
                         throw e
+                    } catch (limit: DiagnosticScanLimit) {
+                        limited = true
+                        if (limit.total) break
                     } catch (e: Exception) {
                         e.printStackTrace()
                     } finally {
-                        dexInternalStoragePath.delete()
+                        input.delete()
                     }
                 }
+                if (limited) stringBuilder.append("\nScan incomplete. Diagnostic size limit reached.\n")
                 scanContext.ensureActive()
                 return stringBuilder.toString().takeIf { it.isNotBlank() }
             } finally {
@@ -182,85 +200,45 @@ class Scan4Apis {
         return null
     }
 
-    private fun isZipFile(fileZip: File): Boolean {
-        try {
-            FileInputStream(fileZip).use { fis ->
-                ZipInputStream(fis).use { zis ->
-                    val zipEntry = zis.nextEntry
-                    val isZip = zipEntry != null
-                    if (isZip) {
-                        zis.closeEntry()
-                    }
-                    return isZip
-                }
-            }
-        } catch (ignore: Throwable) {
+    private fun visitDexFiles(
+        input: File, cache: File, budget: DiagnosticScanBudget, scope: CoroutineContext,
+        visit: (File) -> Unit
+    ): Boolean {
+        val zip = try { ZipFile(input) } catch (_: ZipException) { null }
+        if (zip == null) {
+            if (input.length() > MAX_DEX_BYTES) throw DiagnosticScanLimit(false)
+            visit(input)
+            return false
         }
-        return false
-    }
-
-    private fun isZipFileWithDex(fileZip: File): Boolean {
-        try {
-            val zipFile = ZipFile(fileZip)
-            try {
-                val entries = zipFile.entries()
-                // iterate through all the entries
-                while (entries.hasMoreElements()) {
-                    // get the zip entry
-                    val name = entries.nextElement()
-                    if (name.name.lowercase(Locale.ROOT).endsWith(".dex")) return true
-                }
-            } finally {
-                try {
-                    zipFile.close()
-                } catch (ignore: IOException) {
-                }
-            }
-        } catch (ignore: Throwable) {
-        }
-        return false
-    }
-
-    @Throws(Exception::class)
-    private fun extractedDex(fileZip: File, destDir: File): List<File> {
-        val files: MutableList<File> = ArrayList()
-        var zipFile: ZipFile? = null
-        try {
-            zipFile = ZipFile(fileZip)
-            val entries = zipFile.entries()
-            if (!destDir.exists()) {
-                destDir.mkdirs()
-            }
-            val zipEntries: MutableList<ZipEntry> = ArrayList()
-
-            // iterate through all the entries
+        var limited = false
+        zip.use { archive ->
+            val entries = archive.entries()
             while (entries.hasMoreElements()) {
-                // get the zip entry
-                val name = entries.nextElement()
-                if (name.name.lowercase(Locale.ROOT).endsWith(".dex")) zipEntries.add(name)
-            }
-            zipEntries.sortWith(Comparator { o1, o2 -> o1.name.compareTo(o2.name) })
-            for (zipEntry in zipEntries) {
-                if (!zipEntry.isDirectory) {
-                    val file = File(destDir, fileZip.name + "_" + zipEntry.name.replace("/", "-"))
-                    if (file.exists()) file.delete()
-                    FileOutputStream(file).use { fos ->
-                        zipFile.getInputStream(zipEntry).use { zis ->
-                            NetworkApi.fastCopy(zis, fos)
-                            fos.flush()
+                scope.ensureActive()
+                val entry = entries.nextElement()
+                if (entry.isDirectory || !entry.name.endsWith(".dex", ignoreCase = true)) continue
+                if (entry.size > MAX_DEX_BYTES) {
+                    limited = true
+                    continue
+                }
+                val dex = File.createTempFile("classes-", ".dex", cache)
+                try {
+                    archive.getInputStream(entry).use { source ->
+                        FileOutputStream(dex).use { destination ->
+                            budget.copy(source, destination, MAX_DEX_BYTES, scope::ensureActive)
                         }
                     }
-                    files.add(file)
+                    scope.ensureActive()
+                    visit(dex)
+                } catch (limit: DiagnosticScanLimit) {
+                    if (limit.total) throw limit
+                    limited = true
+                } finally {
+                    dex.delete()
                 }
             }
-            zipFile.close()
-        } finally {
-            try {
-                zipFile?.close()
-            } catch (ignore: IOException) {
-            }
         }
-        return files
+        return limited
     }
 
     private fun scanRecursively(

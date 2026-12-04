@@ -4,6 +4,7 @@ import android.content.Context
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
+import dev.skomlach.common.misc.ExecutorHelper
 import java.util.ServiceLoader
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -102,12 +103,15 @@ internal object SoftwareBiometricPromptRegistry {
         onComplete: () -> Unit
     ) {
         val selection = selection(context)
-        if (selection != null) selection.prepareInitial(type, isActive, enroll, onComplete)
-        else if (isActive()) onComplete()
+        if (selection != null) {
+            selection.prepareInitial(
+                type, isActive, enroll,
+                dispatchSelection = ExecutorHelper::startOnBackground,
+                dispatchPreparation = ExecutorHelper::post,
+                onComplete = onComplete
+            )
+        } else if (isActive()) onComplete()
     }
-
-    fun resolve(type: BiometricType, context: Context): SoftwareBiometricRuntime? =
-        selection(context)?.resolve(type)
 
     internal fun select(
         type: BiometricType,
@@ -188,6 +192,8 @@ internal class SoftwareBiometricRuntimeSelection(candidates: Iterable<SoftwareBi
         type: BiometricType,
         isActive: () -> Boolean,
         enroll: Boolean = false,
+        dispatchSelection: (Runnable) -> Unit = Runnable::run,
+        dispatchPreparation: (Runnable) -> Unit = Runnable::run,
         onComplete: () -> Unit
     ) {
         val choices = byType.filterKeys { type == BiometricType.BIOMETRIC_ANY || it == type }.values.toList()
@@ -209,21 +215,32 @@ internal class SoftwareBiometricRuntimeSelection(candidates: Iterable<SoftwareBi
             val completed = AtomicBoolean(false)
             val finish = {
                 if (completed.compareAndSet(false, true) && isActive()) {
-                    // Only the provider's confirmed FAILED state can authorize another runtime.
-                    prepareNext(if (!runtime.isRetired && choice.current() !== runtime) index else index + 1)
+                    dispatchSelection(Runnable {
+                        if (!isActive()) return@Runnable
+                        // Only the provider's confirmed FAILED state can authorize another runtime.
+                        prepareNext(if (!runtime.isRetired && choice.current() !== runtime) index else index + 1)
+                    })
                 }
             }
-            try {
-                runtime.manager.prepareForAuthentication(object : AbstractSoftwareBiometricManager.PreparationCallback() {
-                    override fun onAwaitingUserAction(timeoutMillis: Long, cancel: Runnable) = false
-                    override fun onPrepared() = finish()
-                    override fun onPreparationError(errMsgId: Int, errString: CharSequence?) = finish()
-                    override fun onPreparationCanceled() = finish()
-                })
-            } catch (_: Exception) { finish() }
-            catch (_: LinkageError) { finish() }
+            dispatchPreparation(Runnable {
+                if (!isActive()) return@Runnable
+                if (runtime.isRetired) {
+                    finish()
+                    return@Runnable
+                }
+                try {
+                    runtime.manager.prepareForAuthentication(object : AbstractSoftwareBiometricManager.PreparationCallback() {
+                        // Initial readiness is probed before a user-action stage exists.
+                        override fun onAwaitingUserAction(timeoutMillis: Long, cancel: Runnable) = false
+                        override fun onPrepared() = finish()
+                        override fun onPreparationError(errMsgId: Int, errString: CharSequence?) = finish()
+                        override fun onPreparationCanceled() = finish()
+                    })
+                } catch (_: Exception) { finish() }
+                catch (_: LinkageError) { finish() }
+            })
         }
-        prepareNext(0)
+        dispatchSelection(Runnable { prepareNext(0) })
     }
 }
 

@@ -17,6 +17,94 @@ import kotlin.coroutines.CoroutineContext
 
 class NetworkReachabilityTest {
     @Test(timeout = 5_000)
+    fun networkListenerStartupAndEndpointProbeShareOneDeadline() = withHarness {
+        val probe = EndpointProbe { _, _, complete ->
+            val response = workerScope.launch {
+                delay(450)
+                complete(ProbeResponse.Http(204))
+            }
+            ProbeCancellation { response.cancel() }
+        }
+
+        val result = checkReachabilityWithinDeadline(650, {
+            delay(350)
+            true
+        }, { states.value }) {
+            check(probe, timeout = 650)
+        }
+
+        assertEquals(ReachabilityStatus.TIMED_OUT, result.status)
+        assertEquals(states.value, result.network)
+    }
+
+    @Test(timeout = 5_000)
+    fun listenerStartupTimeoutLeavesReachabilityUnknownAndSkipsProbe() = withHarness {
+        val result = checkReachabilityWithinDeadline(100, { awaitCancellation() }, { states.value }) {
+            error("Started a probe before network listeners were ready")
+        }
+
+        assertEquals(ReachabilityStatus.UNKNOWN, result.status)
+        assertEquals(states.value, result.network)
+    }
+
+    @Test(timeout = 5_000)
+    fun explicitNetworkWithoutMetadataKeepsItsHandleWhenListenersTimeOut() = runBlocking {
+        val result = checkReachabilityWithinDeadline(
+            100, { awaitCancellation() }, { null }, requestedNetworkId = 42L
+        ) { error("Started an endpoint probe before network listeners were ready") }
+
+        assertEquals(ReachabilityStatus.UNKNOWN, result.status)
+        assertEquals(NetworkState(networkId = 42L), result.network)
+    }
+
+    @Test(timeout = 5_000)
+    fun explicitNetworkWithoutMetadataKeepsItsHandleWhenTheRouteReadTimesOut() = runBlocking {
+        val result = checkReachabilityWithinDeadline(
+            100, { true }, { null }, requestedNetworkId = 42L
+        ) { awaitCancellation() }
+
+        assertEquals(ReachabilityStatus.TIMED_OUT, result.status)
+        assertEquals(NetworkState(networkId = 42L), result.network)
+    }
+
+    @Test(timeout = 5_000)
+    fun policyLookupConsumesTheSameDeadlineAsListenerStartup() = runBlocking {
+        val result = checkReachabilityWithinDeadline(100,
+            { error("Started listeners before policy resolved") }, { NetworkState() },
+            isNetworkEnabled = { awaitCancellation() }) {
+            error("Started a probe before policy resolved")
+        }
+        assertEquals(ReachabilityStatus.UNKNOWN, result.status)
+    }
+
+    @Test(timeout = 5_000)
+    fun blockedRouteReadDoesNotOutliveTheCallerDeadlineOrReleaseItsWorkerSlotEarly() = runBlocking {
+        val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val reads = NetworkProbeReads(worker, 1)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val pending = async(start = CoroutineStart.UNDISPATCHED) {
+            checkReachabilityWithinDeadline(250, { true }, { NetworkState() }) {
+                reads.await {
+                    started.countDown()
+                    release.await()
+                }
+                error("Started the endpoint probe after caller timed out")
+            }
+        }
+        try {
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            assertEquals(ReachabilityStatus.TIMED_OUT, withTimeout(1_000) { pending.await() }.status)
+            assertNull(withTimeoutOrNull(100) { reads.await { "unexpected read" } })
+            release.countDown()
+            assertEquals("ready", withTimeout(1_000) { reads.await { "ready" } })
+        } finally {
+            release.countDown()
+            worker.cancel()
+        }
+    }
+
+    @Test(timeout = 5_000)
     fun timeoutAbortsTheProbeWithoutChangingOsValidation() = withHarness {
         val probe = WaitingProbe()
         val pending = async(start = CoroutineStart.UNDISPATCHED) { check(probe, timeout = 300) }

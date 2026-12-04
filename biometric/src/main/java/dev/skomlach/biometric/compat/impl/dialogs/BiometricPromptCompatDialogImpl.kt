@@ -38,8 +38,8 @@ import dev.skomlach.biometric.compat.R
 import dev.skomlach.biometric.compat.supportsSystemFallbackOptions
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptDelegate
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptHost
-import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptRegistry
 import dev.skomlach.biometric.compat.custom.SoftwarePromptStatus
+import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
 import dev.skomlach.biometric.compat.engine.internal.fingerprint.API23FingerprintModule
 import dev.skomlach.biometric.compat.impl.AuthCallback
 import dev.skomlach.biometric.compat.impl.AuthResult
@@ -53,7 +53,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class BiometricPromptCompatDialogImpl(
     private val compatBuilder: BiometricPromptCompat.Builder,
-    private val authCallback: AuthCallback?,
+    private var authCallback: AuthCallback?,
     private val isInScreen: Boolean = false
 ) {
 
@@ -78,7 +78,6 @@ class BiometricPromptCompatDialogImpl(
     @Volatile private var feedbackGeneration = 0L
     private val foregroundFeedback = compatBuilder.foregroundFeedback
     private var feedbackDialogView: View? = null
-    private var afterStageDismissed: (() -> Unit)? = null
     private val fallbackActions = compatBuilder.getCompatFallbackActions()
     private val onFallbackSelected = compatBuilder.onCompatFallbackSelected
 
@@ -136,7 +135,6 @@ class BiometricPromptCompatDialogImpl(
                 compatBuilder.getActivity()?.supportFragmentManager?.beginTransaction()?.remove(it)
                     ?.commitNow()
             }
-            afterStageDismissed?.also { afterStageDismissed = null }?.invoke()
         }
         dialog.setOnCancelListener {
             clearFeedback()
@@ -218,7 +216,8 @@ class BiometricPromptCompatDialogImpl(
         // Each visit owns its software capture and feedback independently.
         feedbackClosed = false
         val generation = ++feedbackGeneration
-        val source = primaryBiometricType
+        val primaryModule = primaryPreparedLegacyModule
+        val source = primaryModule?.first ?: BiometricType.BIOMETRIC_ANY
         fun active() = !feedbackClosed && feedbackGeneration == generation && dialog.isBiometricPageActive
         dialog.rootView?.findViewById<View>(R.id.dialogLayout)?.let { card ->
             feedbackDialogView = card
@@ -235,10 +234,10 @@ class BiometricPromptCompatDialogImpl(
         }
         e("BiometricPromptGenericImpl.AbstractBiometricPromptCompat. started.")
 
-        softwarePromptDelegate = SoftwareBiometricPromptRegistry.resolve(
-            source,
-            compatBuilder.getContext()
-        )?.createPrompt(
+        // The prepared module already passed provider availability checks off Main.
+        // Reuse its paired prompt factory and let authentication recheck lockout.
+        val runtime = (primaryModule?.second as? SoftwareBiometricModule)?.runtime
+        softwarePromptDelegate = runtime?.takeIf { it.promptFactory?.biometricType == source }?.createPrompt(
                 SoftwareBiometricPromptHost(
                     context = dialog.rootView?.context ?: compatBuilder.getContext(),
                     builder = compatBuilder,
@@ -442,16 +441,13 @@ class BiometricPromptCompatDialogImpl(
         dialog.requestDismiss()
     }
 
-    internal fun dismissForStageHandoff(done: () -> Unit) {
-        afterStageDismissed = done
-        val showing = dialog.isShowing
+    internal fun dismissForStageHandoff() {
+        // The old backend has already stopped. Its window no longer owns session callbacks.
+        authCallback = null
+        inProgress.set(false)
         clearFeedback()
         detachWindowListeners()
-        cancelAuth()
-        // Remove the first window synchronously. There is no half-closed interactive window
-        // whose Back/Cancel could be lost while a replacement backend is being scheduled.
-        if (showing) dialog.dismissNow()
-        if (!showing) afterStageDismissed?.also { afterStageDismissed = null }?.invoke()
+        dialog.dismissForStageHandoff()
     }
 
     fun onHelp(msg: CharSequence?) {

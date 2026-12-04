@@ -6,6 +6,65 @@ import org.junit.Test
 class EffectiveEnrollTypesTest {
 
     @Test
+    fun legacySoftwareFaceEnrollmentKeepsItsTargetWhenSystemFaceIsAvailable() {
+        val systemFace = SelectedBiometricRoute(
+            type = BiometricType.BIOMETRIC_FACE,
+            provider = BiometricProviderType.HARDWARE,
+            usesBiometricPromptHardware = true,
+            permissions = emptyList()
+        )
+        val softwareFace = systemFace.copy(
+            provider = BiometricProviderType.SOFTWARE,
+            usesBiometricPromptHardware = false
+        )
+        val route = pickSelectedBiometricRoute(
+            requestApi = BiometricApi.LEGACY_API,
+            preferSystemFaceHardware = true,
+            preferHighPrioritySoftware = false,
+            biometricPromptRoute = systemFace,
+            legacyHardwareRoute = null,
+            fallbackRoute = softwareFace,
+            requestType = BiometricType.BIOMETRIC_FACE
+        )
+        val effectiveTypes = resolveEffectiveEnrollTypes(
+            types = listOf(BiometricType.BIOMETRIC_FACE),
+            hasSystemHardware = { true },
+            keepSystemType = { shouldKeepSystemEnrollType(route) },
+            isActive = { true }
+        )
+
+        assertEquals(softwareFace, route)
+        assertEquals(listOf(BiometricType.BIOMETRIC_FACE), effectiveTypes)
+        assertEquals(
+            BiometricSetupContinuation.ENROLL_SOFTWARE,
+            resolveBiometricSetupContinuation(
+                hardwareEnrollmentStillRequired = false,
+                hasSoftwareEnrollmentTargets = effectiveTypes.isNotEmpty() &&
+                    route?.provider == BiometricProviderType.SOFTWARE,
+                hardwareEnrolledThisRun = false
+            )
+        )
+    }
+
+    @Test
+    fun keepingSelectedSoftwareRouteDoesNotBypassItsUnavailableEnrollmentState() {
+        val softwareFace = SelectedBiometricRoute(
+            type = BiometricType.BIOMETRIC_FACE,
+            provider = BiometricProviderType.SOFTWARE,
+            usesBiometricPromptHardware = false,
+            permissions = emptyList()
+        )
+        val effectiveTypes = resolveEffectiveEnrollTypes(
+            types = listOf(BiometricType.BIOMETRIC_FACE),
+            hasSystemHardware = { true },
+            keepSystemType = { shouldKeepSystemEnrollType(softwareFace) },
+            isActive = { false }
+        )
+
+        assertEquals(emptyList<BiometricType>(), effectiveTypes)
+    }
+
+    @Test
     fun `filters out types that already have system hardware during enroll`() {
         val effectiveTypes = resolveEffectiveEnrollTypes(
             types = listOf(

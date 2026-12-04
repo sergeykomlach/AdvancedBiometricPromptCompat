@@ -1,7 +1,6 @@
 package dev.skomlach.biometric.compat.impl
 
 import dev.skomlach.biometric.compat.*
-import dev.skomlach.biometric.compat.utils.DevicesWithKnownBugs
 import dev.skomlach.common.misc.ExecutorHelper
 
 /** Keeps the public auth flow and its completion owner alive across two backend lifetimes. */
@@ -37,7 +36,7 @@ internal class BehaviorFirstBiometricPromptImpl(
                             BiometricPromptSilentImpl(builder) else BiometricPromptGenericImpl(builder)
                     } else createBackend()).also { current = it }
                     builder.systemPromptOwnsUi = when (backend) {
-                        is BiometricPromptApi28Impl -> !DevicesWithKnownBugs.isMissedBiometricUI
+                        is BiometricPromptApi28Impl -> !builder.isSystemBiometricUiMissing()
                         is BiometricPromptGenericImpl -> backend.systemPromptOwnsUi
                         else -> false
                     }

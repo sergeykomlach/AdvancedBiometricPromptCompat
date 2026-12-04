@@ -39,6 +39,8 @@ import dev.skomlach.common.misc.ExecutorHelper
 class FaceunlockLavaModule(private var listener: LegacyBiometricInitListener?) :
     AbstractBiometricModule(BiometricMethod.FACEUNLOCK_LAVA) {
     private var faceLockHelper: FaceVerifyManager? = null
+    private val captureLock = Any()
+    @Volatile
     private var facelockProxyListener: ProxyListener? = null
     override var isManagerAccessible = false
     init {
@@ -51,9 +53,13 @@ class FaceunlockLavaModule(private var listener: LegacyBiometricInitListener?) :
     }
 
 
-    fun stopAuth() {
+    fun stopAuth() = stopAuth(null)
+
+    private fun stopAuth(owner: ProxyListener?) = synchronized(captureLock) {
+        if (owner != null && facelockProxyListener !== owner) return
+        facelockProxyListener = null
         faceLockHelper?.stopFaceVerify()
-        faceLockHelper?.setFaceUnlockCallback(null)
+        Unit
     }
 
     override fun getManagers(): Set<Any> {
@@ -92,39 +98,45 @@ class FaceunlockLavaModule(private var listener: LegacyBiometricInitListener?) :
     ) {
         if (!isAuthenticationActive(listener)) return
         val requestListener = ownAuthenticationRequest(listener, cancellationSignal)
-        if (!isAuthenticationActive(requestListener)) return
         if (!isAuthenticationActive(requestListener) || cancellationSignal?.isCanceled == true) return
         d("$name.authenticate - $biometricMethod; Crypto=$biometricCryptoObject")
         try {
             d("$name: Facelock call authorize")
             val proxy = ProxyListener(biometricCryptoObject, restartPredicate, cancellationSignal, requestListener)
-            cancellationSignal?.setOnCancelListener {
-                if (facelockProxyListener === proxy) stopAuth()
-            }
+            cancellationSignal?.setOnCancelListener { stopAuth(proxy) }
             authorize(proxy)
             return
         } catch (e: Throwable) {
             e(e, "$name: authenticate failed unexpectedly")
         }
-        requestListener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        ExecutorHelper.post {
+            if (isAuthenticationActive(requestListener)) {
+                requestListener.onFailure(
+                    tag(),
+                    AuthenticationFailureReason.INTERNAL_ERROR,
+                    startAuthenticationFailureDescription()
+                )
+            }
+        }
     }
 
-    private fun authorize(proxyListener: ProxyListener) {
+    private fun authorize(proxyListener: ProxyListener) = synchronized(captureLock) {
         if (!proxyListener.isActive()) return
-        faceLockHelper?.stopFaceVerify()
         facelockProxyListener = proxyListener
-        faceLockHelper?.setFaceUnlockCallback(object : FaceUnlockCallback {
+        authCallTimestamp.set(System.currentTimeMillis())
+        faceLockHelper?.startOwnedFaceVerify(object : FaceUnlockCallback {
             override fun onFaceVerifyChanged(resultCode: Int, msg: String?) {
+                if (facelockProxyListener !== proxyListener || !proxyListener.isActive()) return
                 if (resultCode == 1) proxyListener.onAuthenticationSucceeded(null)
                 else proxyListener.onAuthenticationError()
             }
+        }, onUnavailable = {
+            if (facelockProxyListener === proxyListener && proxyListener.isActive()) {
+                stopAuth(proxyListener)
+                proxyListener.onServiceUnavailable()
+            }
         })
-        authCallTimestamp.set(System.currentTimeMillis())
-        if (proxyListener.isActive()) faceLockHelper?.bindFaceVerifyService()
+        Unit
     }
 
 
@@ -137,66 +149,42 @@ class FaceunlockLavaModule(private var listener: LegacyBiometricInitListener?) :
         private var errorTs = 0L
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)
-        private var selfCanceled = false
+        private var handlingFailure = false
         internal fun isActive(): Boolean = isAuthenticationActive(listener) && cancellationSignal?.isCanceled != true
         fun onAuthenticationError(): Void? {
-            if (!isAuthenticationCurrent(listener)) return null
+            if (!isActive() || handlingFailure) return null
             d("$name.onAuthenticationError")
             val tmp = System.currentTimeMillis()
             if (tmp - errorTs <= skipTimeout)
                 return null
             errorTs = tmp
-            var failureReason = AuthenticationFailureReason.AUTHENTICATION_FAILED
-
-            if (restartCauseTimeout(failureReason)) {
-                selfCanceled = true
-                stopAuth()
-                ExecutorHelper.postDelayed({
-                    authenticate(
-                        biometricCryptoObject,
-                        cancellationSignal,
-                        listener,
-                        restartPredicate
-                    )
-                }, skipTimeout.toLong())
-            } else
-                if (failureReason == AuthenticationFailureReason.TIMEOUT || restartPredicate?.invoke(
-                        failureReason
-                    ) == true
-                ) {
-                    listener?.onFailure(tag(), failureReason, null)
-                    if (!isAuthenticationCurrent(listener)) return null
-                    selfCanceled = true
-                    stopAuth()
-                    ExecutorHelper.postDelayed({
-                        authenticate(
-                            biometricCryptoObject,
-                            cancellationSignal,
-                            listener,
-                            restartPredicate
-                        )
-                    }, 1000)
-                } else {
-                    if (mutableListOf(
-                            AuthenticationFailureReason.SENSOR_FAILED,
-                            AuthenticationFailureReason.AUTHENTICATION_FAILED
-                        ).contains(failureReason)
-                    ) {
-                        if (!isAuthenticationCurrent(listener)) return null
-                        lockout()
-                        failureReason = AuthenticationFailureReason.LOCKED_OUT
-                    }
-                    listener?.onFailure(tag(), failureReason, null)
-                    if (!isAuthenticationCurrent(listener)) return null
-                    postCancelTask(listener) {
-                        if (cancellationSignal?.isCanceled == false) {
-                            selfCanceled = true
-                            listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                            cancelAuthentication(listener)
-                        }
+            handlingFailure = true
+            ExecutorHelper.startOnBackground {
+                if (facelockProxyListener !== this || !isActive()) return@startOnBackground
+                val failed = AuthenticationFailureReason.AUTHENTICATION_FAILED
+                val retry = runCatching { restartPredicate?.invoke(failed) == true }
+                    .onFailure { e(it) }.getOrDefault(false)
+                if (!retry && facelockProxyListener === this && isActive()) {
+                    runCatching { lockout() }.onFailure { e(it) }
+                }
+                ExecutorHelper.post {
+                    if (facelockProxyListener !== this || !isActive()) return@post
+                    stopAuth(this)
+                    listener?.onFailure(tag(), if (retry) failed else AuthenticationFailureReason.LOCKED_OUT, null)
+                    if (retry && isActive()) {
+                        ExecutorHelper.postDelayed({
+                            authenticate(biometricCryptoObject, cancellationSignal, listener, restartPredicate)
+                        }, 1000)
+                    } else if (isAuthenticationCurrent(listener)) {
+                        cancelAuthentication(listener)
                     }
                 }
+            }
             return null
+        }
+
+        internal fun onServiceUnavailable() {
+            if (isActive()) listener?.onFailure(tag(), AuthenticationFailureReason.HARDWARE_UNAVAILABLE, null)
         }
 
         fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?): Void? {
@@ -206,6 +194,7 @@ class FaceunlockLavaModule(private var listener: LegacyBiometricInitListener?) :
         }
 
         fun onAuthenticationSucceeded(result: Any?): Void? {
+            if (!isActive() || handlingFailure) return null
             d("$name.onAuthenticationSucceeded $result")
             val tmp = System.currentTimeMillis()
             if (tmp - errorTs <= skipTimeout || tmp - authCallTimestamp.get() <= skipTimeout)

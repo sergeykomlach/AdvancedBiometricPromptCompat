@@ -1,10 +1,18 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+
+def fixture = new GroovyClassLoader(getClass().classLoader).parseClass(new File(settingsDir.parentFile, 'MavenConsumerFixture.groovy'))
+def repositoryPath = new File(providers.gradleProperty('mavenConsumerRepository').get())
+def modules = ['common'] as Set
+def source = fixture.sourceFingerprint(new File(settingsDir, '../../..'), modules)
+def repository = fixture.verify(repositoryPath, providers.gradleProperty('commonVersion').get(), modules, source)
+println "Maven candidate: $repository (release source SHA-256: $source)"
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         exclusiveContent {
             forRepository { maven {
-                url = uri(providers.gradleProperty('mavenConsumerRepository').get())
+                url = uri(repository)
                 metadataSources { mavenPom(); artifact() }
             } }
             filter { includeGroup 'dev.skomlach' }
@@ -12,7 +20,7 @@ dependencyResolutionManagement {
         google(); mavenCentral()
         exclusiveContent {
             forRepository { maven { url = uri('https://jitpack.io') } }
-            filter { includeGroup 'com.github.tozny' }
+            filter { includeModule 'com.github.tozny', 'java-aes-crypto' }
         }
     }
     versionCatalogs { libs { from(files('../../../gradle/libs.versions.toml')) } }

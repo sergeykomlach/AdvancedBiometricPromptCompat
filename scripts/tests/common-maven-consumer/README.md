@@ -6,7 +6,7 @@ project dependencies or dependency substitution. `verifyCommonMinified` uses R8 
 published consumer rules, without blanket keep rules. Both verification tasks reject
 OkHttp/Okio in the resolved dependency graph.
 The existing `java-aes-crypto` dependency is resolved from a JitPack repository restricted
-to `com.github.tozny`, matching the library's supported Maven consumer setup.
+to `com.github.tozny:java-aes-crypto`, matching the library's supported Maven consumer setup.
 
 From the library root, stage fresh unsigned release inputs:
 
@@ -19,17 +19,18 @@ Generate short-lived test certificates into a fresh directory outside source con
 
 ```powershell
 pwsh -NoProfile -File scripts/tests/common-maven-consumer/new-probe-fixtures.ps1 -Destination C:/temp/common-probe-fixtures
-.\gradlew.bat -p scripts/tests/common-maven-consumer '-PcommonVersion=2.4.rc-50' '-PmavenConsumerRepository=C:/path/to/checkout/build/common-maven-consumer/2.4.rc-50' '-PprobeTlsFixtures=C:/temp/common-probe-fixtures' :app:verifyCommonDebug :app:verifyCommonMinified :app:assembleDebugAndroidTest --console=plain
+.\gradlew.bat -p scripts/tests/common-maven-consumer "-PcommonVersion=$version" "-PmavenConsumerRepository=$candidate" '-PprobeTlsFixtures=C:/temp/common-probe-fixtures' :app:verifyCommonDebug :app:verifyCommonMinified :app:assembleDebugAndroidTest --console=plain
 ```
 
-Use the actual candidate version/repository. Fixtures are self-signed test keys with the
+Set `$version` and `$candidate` to the version and absolute candidate path printed by staging.
+Fixtures are self-signed test keys with the
 public test password `probe-only`, never production credentials. The test CA is trusted only
 by this consumer's debug configuration. Keys are packaged only in the instrumentation APK;
 the common AAR and minified consumer contain neither fixture keys nor a debug trust override.
 
-When iterating at the same unpublished version, copy the verified AAR, sources, Javadoc
-and POM to a new local repository directory before testing the changed candidate. This
-keeps an earlier immutable-coordinate cache entry from substituting an older AAR.
+Each successful stage prints a fresh `candidate-<id>` directory. Supply that exact path.
+The consumer verifies the complete artifact set and SHA-256 manifest before resolving
+any candidate dependencies. Use a fresh stage for each iteration of the same version.
 
 On an isolated Android QA device, install the debug APK and debug-androidTest APK. The VPN
 test deliberately stalls that device's entire Internet route, then closes it in `finally`:

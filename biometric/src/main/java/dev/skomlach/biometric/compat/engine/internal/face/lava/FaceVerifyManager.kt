@@ -23,127 +23,228 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import android.os.*
-import dev.skomlach.biometric.compat.engine.internal.OemCallbackSession
-import dev.skomlach.biometric.compat.engine.internal.ServiceBindingState
+import android.content.pm.ApplicationInfo
+import android.os.IBinder
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
+import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.misc.SettingsHelper
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
-internal class FaceVerifyManager(private val mContext: Context) {
-    companion object { private const val TAG = "PrizeFaceVerifyManager" }
+private const val PRIZE_PACKAGE = "com.prize.faceunlock"
+private const val PRIZE_SERVICE = "com.sensetime.faceunlock.service.PrizeFaceDetectService"
 
-    private var mIFaceVerifyService: IFaceVerifyService? = null
-    private var isBinded = false
-    private val serviceBindingState = ServiceBindingState()
-    private val callbacks = OemCallbackSession<FaceUnlockCallback>()
-    private var connection: ServiceConnection? = null
-    private var registeredCallback: IFaceVerifyServiceCallback? = null
-    private val mMainThread = HandlerThread(TAG).apply { start() }
-    private val mHandler = Handler(mMainThread.looper)
+internal fun isTrustedPrizeFaceService(packageName: String?, className: String?, flags: Int): Boolean =
+    packageName == PRIZE_PACKAGE && className == PRIZE_SERVICE &&
+            flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+
+internal class FaceVerifyManager(private val context: Context) {
+    companion object {
+        private const val STARTUP_TIMEOUT_MS = 5_000L
+        private val serviceComponent = ComponentName(PRIZE_PACKAGE, PRIZE_SERVICE)
+        private val bindings = ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+            Thread(task, "PrizeFaceBindings").apply { isDaemon = true }
+        }
+        // The vendor has one capture engine. Keep its calls serialized even across requests.
+        private val vendorCalls = ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS, ArrayBlockingQueue(4)) { task ->
+            Thread(task, "PrizeFaceVendorCalls").apply { isDaemon = true }
+        }
+    }
+
+    @Volatile
+    private var current: Request? = null
+    private var legacyCallback: FaceUnlockCallback? = null
+
+    @Synchronized
+    internal fun startOwnedFaceVerify(callback: FaceUnlockCallback, onUnavailable: () -> Unit) {
+        legacyCallback = null
+        startRequest(callback, onUnavailable)
+    }
+
+    private fun startRequest(callback: FaceUnlockCallback, onUnavailable: () -> Unit) {
+        retireCurrent(stopCapture = true)
+        val request = Request(callback, onUnavailable)
+        current = request
+        ExecutorHelper.postDelayed(request.startupDeadline, STARTUP_TIMEOUT_MS)
+        bindings.execute(request.bindTask)
+    }
+
+    @Synchronized
+    fun stopFaceVerify() {
+        legacyCallback = null
+        retireCurrent(stopCapture = true)
+    }
+
+    @Synchronized
+    fun unbindFaceVerifyService() {
+        legacyCallback = null
+        retireCurrent(stopCapture = false)
+    }
+
+    private fun retireCurrent(stopCapture: Boolean) {
+        current?.let { request ->
+            current = null
+            request.callback = null
+            request.onUnavailable = null
+            ExecutorHelper.removeCallbacks(request.startupDeadline)
+            request.startTask?.let(vendorCalls::remove)
+            if (!bindings.remove(request.bindTask)) bindings.execute { request.close(stopCapture) }
+        }
+    }
+
+    @Synchronized
+    fun setFaceUnlockCallback(callback: FaceUnlockCallback?) {
+        retireCurrent(stopCapture = true)
+        legacyCallback = callback
+    }
+
+    @Synchronized
+    fun bindFaceVerifyService() {
+        val callback = legacyCallback ?: return
+        if (current?.callback === callback) startFaceVerify()
+        else startRequest(callback) {}
+    }
+
+    fun startFaceVerify() {
+        val request = current ?: return
+        request.submitVendor { if (current === request) request.restart() }
+    }
 
     @Throws(Throwable::class)
     fun finalize() {
         stopFaceVerify()
-        mMainThread.quit()
     }
 
-    fun bindFaceVerifyService() {
-        val capture = callbacks.current() ?: return
-        if (isBinded) {
-            startFaceVerify()
-            return
+    private fun fail(request: Request) {
+        val callback = synchronized(this) {
+            if (current !== request) return
+            request.onUnavailable.also { retireCurrent(stopCapture = true) }
         }
-        if (serviceBindingState.isBindingActive()) return
-        val vendorCallback = object : IFaceVerifyServiceCallback.Stub() {
+        callback?.invoke()
+    }
+
+    private inner class Request(
+        @Volatile var callback: FaceUnlockCallback?,
+        var onUnavailable: (() -> Unit)?
+    ) : ServiceConnection {
+        val startupDeadline = Runnable { fail(this) }
+        val bindTask = Runnable { if (current === this) bind() }
+        var startTask: Runnable? = null // Protected by the manager monitor.
+        private var bindAttempted = false
+        private var remote: IFaceVerifyService? = null // Published under the manager monitor.
+        private var verificationRequested = false
+        private var verificationStarted = false
+        private var earlyResult: Pair<Int, String?>? = null
+        private val vendorCallback = object : IFaceVerifyServiceCallback.Stub() {
             override fun sendRecognizeResult(resultId: Int, commandStr: String?) {
-                mHandler.post {
-                    callbacks.deliver(capture) { it.onFaceVerifyChanged(resultId, commandStr) }
+                synchronized(this@Request) {
+                    if (!verificationRequested || current !== this@Request) return
+                    if (verificationStarted) postResult(resultId, commandStr)
+                    else if (earlyResult == null) earlyResult = resultId to commandStr
                 }
             }
         }
-        val requestConnection = object : ServiceConnection {
-            override fun onServiceDisconnected(name: ComponentName) {
-                if (connection !== this || !callbacks.owns(capture)) return
-                isBinded = false
-                mIFaceVerifyService = null
-                registeredCallback = null
-            }
 
-            override fun onServiceConnected(name: ComponentName, service: IBinder) {
-                if (connection !== this || !callbacks.owns(capture)) return
-                val remote = IFaceVerifyService.Stub.asInterface(service) ?: return
-                mIFaceVerifyService = remote
-                registeredCallback = vendorCallback
-                isBinded = true
-                try {
-                    remote.registerCallback(vendorCallback)
-                    if (connection === this && callbacks.owns(capture)) remote.startVerify()
-                } catch (e: RemoteException) {
-                    BiometricLoggerImpl.e(e)
+        private fun postResult(code: Int, message: String?) {
+            ExecutorHelper.post { if (current === this) callback?.onFaceVerifyChanged(code, message) }
+        }
+
+        fun submitVendor(task: Runnable) {
+            try {
+                vendorCalls.execute(task)
+            } catch (_: RejectedExecutionException) {
+                ExecutorHelper.post { fail(this) }
+            }
+        }
+
+        private fun bind() {
+            val intent = Intent().setComponent(serviceComponent)
+            val accepted = runCatching {
+                val resolved = context.packageManager.resolveService(intent, 0)?.serviceInfo
+                if (!isTrustedPrizeFaceService(resolved?.packageName, resolved?.name,
+                        resolved?.applicationInfo?.flags ?: 0) || current !== this
+                ) return@runCatching false
+                bindAttempted = true
+                context.bindService(intent, this, Context.BIND_AUTO_CREATE)
+            }.onFailure(BiometricLoggerImpl::e).getOrDefault(false)
+            if (!accepted) ExecutorHelper.post { fail(this) }
+        }
+
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            synchronized(this@FaceVerifyManager) {
+                if (current !== this || startTask != null) return
+                val task = Runnable { startRemote(name, service) }
+                startTask = task
+                submitVendor(task)
+            }
+        }
+
+        private fun startRemote(name: ComponentName, service: IBinder) {
+            val endpoint = IFaceVerifyService.Stub.asInterface(service)
+            if (name != serviceComponent || endpoint == null) {
+                ExecutorHelper.post { fail(this) }
+                return
+            }
+            synchronized(this@FaceVerifyManager) {
+                if (current !== this) return
+                remote = endpoint
+            }
+            runCatching {
+                endpoint.registerCallback(vendorCallback)
+                synchronized(this) {
+                    if (current !== this) return
+                    verificationRequested = true
                 }
+                endpoint.startVerify()
+                synchronized(this) {
+                    verificationStarted = true
+                    earlyResult?.let { (code, message) -> postResult(code, message) }
+                    earlyResult = null
+                }
+                ExecutorHelper.removeCallbacks(startupDeadline)
+            }.onFailure { error ->
+                BiometricLoggerImpl.e(error)
+                ExecutorHelper.post { fail(this) }
             }
         }
-        connection = requestConnection
-        val intent = Intent().setComponent(ComponentName(
-            "com.prize.faceunlock", "com.sensetime.faceunlock.service.PrizeFaceDetectService"
-        ))
-        val accepted = try {
-            mContext.bindService(intent, requestConnection, Context.BIND_AUTO_CREATE)
-        } catch (e: Exception) {
-            BiometricLoggerImpl.e(e)
-            false
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            ExecutorHelper.post { fail(this) }
         }
-        if (connection !== requestConnection) {
-            if (accepted) unbind(requestConnection)
-            return
+
+        override fun onBindingDied(name: ComponentName) {
+            ExecutorHelper.post { fail(this) }
         }
-        serviceBindingState.recordBindResult(accepted)
-        if (!accepted) connection = null
-    }
 
-    fun unbindFaceVerifyService() = retireConnection(stopCapture = false)
-
-    private fun unbind(oldConnection: ServiceConnection) {
-        try {
-            mContext.unbindService(oldConnection)
-        } catch (e: IllegalArgumentException) {
-            BiometricLoggerImpl.e(e)
-        } catch (e: SecurityException) {
-            BiometricLoggerImpl.e(e)
+        override fun onNullBinding(name: ComponentName) {
+            ExecutorHelper.post { fail(this) }
         }
-    }
 
-    private fun retireConnection(stopCapture: Boolean) {
-        val remote = mIFaceVerifyService
-        val callback = registeredCallback
-        val oldConnection = connection
-        val shouldUnbind = serviceBindingState.consumeUnbindRequest()
-        // Retire before any remote call can synchronously enqueue a callback or reenter start.
-        callbacks.clear()
-        connection = null
-        registeredCallback = null
-        mIFaceVerifyService = null
-        isBinded = false
-        if (stopCapture) {
-            try { remote?.stopVerify() } catch (e: RemoteException) { BiometricLoggerImpl.e(e) }
+        fun restart() {
+            val endpoint = synchronized(this@FaceVerifyManager) { remote }
+            runCatching { endpoint?.startVerify() }.onFailure { error ->
+                BiometricLoggerImpl.e(error)
+                ExecutorHelper.post { fail(this) }
+            }
         }
-        if (callback != null) {
-            try { remote?.unregisterCallback(callback) } catch (e: RemoteException) { BiometricLoggerImpl.e(e) }
+
+        fun close(stopCapture: Boolean) {
+            val endpoint = synchronized(this@FaceVerifyManager) { remote.also { remote = null } }
+            if (endpoint != null) submitVendor {
+                if (stopCapture) runCatching { endpoint.stopVerify() }.onFailure(BiometricLoggerImpl::e)
+                runCatching { endpoint.unregisterCallback(vendorCallback) }.onFailure(BiometricLoggerImpl::e)
+            }
+            // Local detach does not depend on the vendor acknowledging stop or unregister.
+            if (bindAttempted) {
+                bindAttempted = false
+                runCatching { context.unbindService(this) }.onFailure(BiometricLoggerImpl::e)
+            }
         }
-        if (shouldUnbind && oldConnection != null) unbind(oldConnection)
-    }
-
-    fun startFaceVerify() {
-        if (callbacks.current() == null) return
-        try { mIFaceVerifyService?.startVerify() } catch (e: RemoteException) { BiometricLoggerImpl.e(e) }
-    }
-
-    fun stopFaceVerify() = retireConnection(stopCapture = true)
-
-    fun setFaceUnlockCallback(callback: FaceUnlockCallback?) {
-        if (callback == null) callbacks.clear() else callbacks.begin(callback)
     }
 
     val isFaceUnlockOn: Boolean
-        get() = SettingsHelper.getInt(mContext, "prize_faceid_switch", 0) == 1
+        get() = SettingsHelper.getInt(context, "prize_faceid_switch", 0) == 1
 }

@@ -103,6 +103,9 @@ internal fun <T> prepareSoftwareSequence(
     isActive: () -> Boolean,
     dispatchFallback: (Runnable) -> Unit = Runnable::run,
     dispatchContinuation: (Runnable) -> Unit = Runnable::run,
+    dispatchPrepare: (Runnable) -> Unit = Runnable::run,
+    dispatchPreflight: (Runnable) -> Unit = Runnable::run,
+    shouldPrepare: (T) -> Boolean = { true },
     onProviderException: (Throwable) -> Unit = {},
     onProviderFinished: () -> Unit = {},
     onUserActionDeferred: ((T) -> Unit)? = null,
@@ -173,15 +176,29 @@ internal fun <T> prepareSoftwareSequence(
                 if (!continueAfterDeferringUserAction()) callback.onPreparationCanceled()
             }
         }
-        try {
-            prepare(module, attempt)
-        } catch (error: Exception) {
-            onProviderException(error)
-            attempt.onPreparationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, null)
-        } catch (error: LinkageError) {
-            onProviderException(error)
-            attempt.onPreparationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, null)
+        fun runProviderStep(action: () -> Unit) {
+            try {
+                action()
+            } catch (error: Exception) {
+                onProviderException(error)
+                attempt.onPreparationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, null)
+            } catch (error: LinkageError) {
+                onProviderException(error)
+                attempt.onPreparationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, null)
+            }
         }
+        dispatchPreflight(Runnable {
+            if (!isActive()) return@Runnable
+            runProviderStep {
+                if (shouldPrepare(module)) {
+                    dispatchPrepare(Runnable {
+                        if (isActive()) runProviderStep { prepare(module, attempt) }
+                    })
+                } else {
+                    attempt.onPrepared()
+                }
+            }
+        })
     }
     prepareNext(modules, 0)
 }

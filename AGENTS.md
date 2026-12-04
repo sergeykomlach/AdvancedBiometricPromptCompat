@@ -25,7 +25,7 @@
 - Do not run release, minified, R8, baseline-profile, or instrumented
   builds during normal local iteration.
 - Run no more than one Gradle process at a time.
-- Only the main agent may run Gradle. Subagents must remain read-only.
+- Only the main agent may run Gradle. Subagents may edit files within their assigned scope.
 - After a failed Gradle command, inspect the failure before retrying.
   Never repeat an unchanged failed command.
 
@@ -38,21 +38,20 @@
    run only that module's compile task.
 
    Example:
-   `.\gradlew.bat :feature:auth:compileDevDebugKotlin --console=plain`
+   `.\gradlew.bat :app:compileDebugKotlin --console=plain`
 
 3. Business logic covered by unit tests:
    run only the affected test class or method.
 
    Example:
-   `.\gradlew.bat :feature:auth:testDevDebugUnitTest
-   --tests "com.company.auth.AuthViewModelTest" --console=plain`
+   `.\gradlew.bat :app:testDebugUnitTest --tests "dev.skomlach.biometric.app.signature.SignatureSystemPolicyTest" --console=plain`
 
 4. Resources, manifest, dependency injection, navigation,
    build scripts, or cross-module integration:
    run one targeted app assemble task.
 
    Example:
-   `.\gradlew.bat :app:assembleDevDebug --console=plain`
+   `.\gradlew.bat :app:assembleDebug --console=plain`
 
 5. Full lint, all tests, release builds, and connected tests:
    run only when explicitly requested, preferably in CI or Codex Cloud.

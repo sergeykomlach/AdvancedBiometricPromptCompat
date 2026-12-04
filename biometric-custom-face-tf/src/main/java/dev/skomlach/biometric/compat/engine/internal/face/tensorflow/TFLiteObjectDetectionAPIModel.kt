@@ -298,11 +298,23 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
     }
 
     @Synchronized override fun register(name: String, rec: SimilarityClassifier.Recognition) {
+        check(saveTemplate(name, rec, replaceExisting = name.isNotBlank()))
+    }
+
+    @Synchronized internal fun registerNew(name: String, rec: SimilarityClassifier.Recognition): Boolean =
+        saveTemplate(name, rec, replaceExisting = false)
+
+    private fun saveTemplate(
+        name: String,
+        rec: SimilarityClassifier.Recognition,
+        replaceExisting: Boolean
+    ): Boolean {
         synchronized(templateStorageLock) {
             val safeName = sanitizeName(name)
             val sharedPreferences = getProtectedPreferences(STORAGE_NAME)
             val jsonString = sharedPreferences.getString(REGISTERED_TEMPLATES_PREF_KEY, null)
             val jsonObjectRoot = if (jsonString == null) JSONObject() else JSONObject(jsonString)
+            if (!replaceExisting && jsonObjectRoot.has(safeName)) return false
             val size = jsonObjectRoot.length()
             val canRegister = when {
                 size < MAX_REGISTERED_TEMPLATES -> true
@@ -316,6 +328,7 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
             sharedPreferences.editProtected {
                 putString(REGISTERED_TEMPLATES_PREF_KEY, jsonObjectRoot.toString())
             }
+            return true
         }
     }
 
@@ -324,7 +337,7 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
             .trim()
             .replace(Regex("[^A-Za-z0-9_.-]"), "_")
             .take(MAX_TEMPLATE_NAME_LENGTH)
-            .ifBlank { "face${registered.size + 1}" }
+            .ifBlank(::newFaceEnrollmentId)
     }
 
     @Synchronized private fun findNearest(emb: FloatArray): Pair<String, Float>? {
@@ -391,14 +404,12 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
         var recognitionId = "unknown"
         var label: String? = "face"
 
-        if (hasRegistered()) {
-            val nearest = findNearest(embeddings[0])
-            if (nearest != null) {
-                recognitionId = nearest.first
-                label = nearest.first
-                distance = nearest.second
-                LogCat.log(javaClass.simpleName, "nearest match found")
-            }
+        val nearest = findNearest(embeddings[0])
+        if (nearest != null) {
+            recognitionId = nearest.first
+            label = nearest.first
+            distance = nearest.second
+            LogCat.log(javaClass.simpleName, "nearest match found")
         }
 
         val recognitions = ArrayList<SimilarityClassifier.Recognition>(1)

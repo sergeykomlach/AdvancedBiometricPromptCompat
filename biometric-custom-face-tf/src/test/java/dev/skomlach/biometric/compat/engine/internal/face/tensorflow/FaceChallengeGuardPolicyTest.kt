@@ -5,6 +5,27 @@ import org.junit.Test
 
 class FaceChallengeGuardPolicyTest {
     @Test
+    fun `capture gap gives the next matching frame a fresh step deadline`() {
+        val timer = FaceChallengeStepTimer()
+        timer.restart(100L)
+        assertEquals(100L, timer.onMatchingFrame(500L))
+
+        timer.deferUntilMatch()
+        timer.restart(1_000L)
+        timer.restart(2_000L) // An unusable frame can reset the challenge before it reacquires a match.
+        val matchTime = 8_000L
+        assertEquals(matchTime, timer.onMatchingFrame(matchTime))
+        assertEquals(matchTime, timer.onMatchingFrame(9_000L))
+        assertEquals(
+            FaceChallengeGuardDecision.TIMEOUT,
+            evaluateFaceChallengeGuard(timer.onMatchingFrame(13_000L), 13_000L, 0, 3, 5_000L)
+        )
+
+        timer.restart(14_000L)
+        assertEquals(14_000L, timer.onMatchingFrame(15_000L))
+    }
+
+    @Test
     fun `active step remains valid before timeout`() {
         assertEquals(
             FaceChallengeGuardDecision.ALLOW,

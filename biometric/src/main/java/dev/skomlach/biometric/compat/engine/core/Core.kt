@@ -28,18 +28,38 @@ import dev.skomlach.biometric.compat.crypto.BiometricCryptoObjectHelper
 import dev.skomlach.biometric.compat.CryptoSecurityLevel
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.StatusAuthenticationListener
+import dev.skomlach.biometric.compat.engine.core.interfaces.TerminalAuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.onStatus
+import dev.skomlach.biometric.compat.engine.core.interfaces.onTerminalFailure
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.misc.ExecutorHelper
 import java.util.Collections
 import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 
 object Core {
 
-    private data class ActiveRequest(val signal: CancellationSignal, val onProviderRetired: (() -> Unit)?)
+    private class ActiveRequest(
+        val signal: CancellationSignal,
+        val consumer: AtomicReference<AuthenticationListener?>,
+        private val onProviderRetired: ((AuthenticationListener) -> Unit)?
+    ) {
+        fun cancel() {
+            if (consumer.get() != null) {
+                // Give asynchronous providers time to report their terminal cleanup result.
+                ExecutorHelper.startOnBackground(Runnable { consumer.set(null) }, 3_000L)
+            }
+            cancelSignal(signal)
+        }
+
+        fun takeRetirementCallback(): (() -> Unit)? {
+            val listener = consumer.getAndSet(null) ?: return null
+            return onProviderRetired?.let { notify -> { notify(listener) } }
+        }
+    }
 
     private val cancellationSignals =
         Collections.synchronizedMap(HashMap<BiometricModule, ActiveRequest>())
@@ -155,19 +175,23 @@ object Core {
         listener: AuthenticationListener?,
         restartPredicate: RestartPredicate? = RestartPredicatesImpl.defaultPredicate(),
         allowCryptoFallback: Boolean = false,
-        moduleTags: Set<Int>? = null,
-        isActive: () -> Boolean = { true }
+        selectedModules: List<BiometricModule>? = null,
+        isActive: () -> Boolean = { true },
+        canStart: () -> Boolean = { true }
     ) {
         val ownedPurpose = purpose?.copy(initVector = purpose.initVector?.copyOf())
-        val modules = synchronized(reprintModuleHashMap) { reprintModuleHashMap.values.toList() }
+        // Legacy has already reserved these exact routes. Keep them until startRequest
+        // can report retirement instead of dropping an entry through a second registry lookup.
+        val modules = selectedModules ?: synchronized(reprintModuleHashMap) { reprintModuleHashMap.values.toList() }
         for (module in modules) {
-            if (!isActive()) return
-            if (moduleTags != null && module.tag() !in moduleTags) continue
+            if (!isActive() || !canStart()) return
             if (ownedPurpose == null) {
-                startRequest(null, module, listener, restartPredicate, isActive = isActive)
+                startRequest(null, module, listener, restartPredicate, isActive = isActive,
+                    selectedRoute = selectedModules != null)
             } else {
                 val keyName = "BiometricModule${module.tag()}"
-                startRequest(null, module, listener, restartPredicate, isActive, keyName) {
+                startRequest(null, module, listener, restartPredicate, isActive, keyName,
+                    selectedRoute = selectedModules != null) {
                     val appFlow = !module.isUserAuthCanByUsedWithCrypto
                     if (appFlow) {
                         check(allowCryptoFallback) { "This operation requires biometric-bound cryptography" }
@@ -196,24 +220,32 @@ object Core {
         restartPredicate: RestartPredicate?,
         isActive: () -> Boolean = { true },
         cryptoKeyName: String? = null,
+        selectedRoute: Boolean = false,
         prepare: (() -> BiometricCryptoObject)? = null
     ) {
         val signal = CancellationSignal()
         val owner = ModuleRequestOwner()
+        val consumer = AtomicReference(listener)
         val runtime = (module as? dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule)?.runtime
         fun ownsRequest() = owner.isCurrent() && !signal.isCanceled && runtime?.isRetired != true && isActive()
-        val onProviderRetired: (() -> Unit)? = if (runtime != null) {
-            { if (isActive()) listener?.onCanceled(module.tag(), AuthenticationFailureReason.CANCELED, null) }
+        val onProviderRetired: ((AuthenticationListener) -> Unit)? = if (runtime != null) {
+            { retiredConsumer ->
+                if (isActive()) retiredConsumer.onCanceled(module.tag(), AuthenticationFailureReason.CANCELED, null)
+            }
         } else null
-        val request = ActiveRequest(signal, onProviderRetired)
+        val request = ActiveRequest(signal, consumer, onProviderRetired)
         val (admitted, previous) = synchronized(cancellationSignals) {
             if (runtime?.isRetired == true) return@synchronized false to null
             requestOwners.put(module, owner)?.supersede()
             true to cancellationSignals.put(module, request)
         }
-        previous?.signal?.let(::cancelSignal)
+        previous?.cancel()
         if (!admitted) {
-            request.onProviderRetired?.invoke()
+            if (selectedRoute) {
+                if (isActive()) listener?.onFailure(module.tag(), AuthenticationFailureReason.HARDWARE_UNAVAILABLE, null)
+            } else {
+                request.takeRetirementCallback()?.invoke()
+            }
             return
         }
         if (!ownsRequest()) return
@@ -222,9 +254,11 @@ object Core {
             if (!ownsRequest()) return
             val appFlow = prepare != null &&
                 prepared?.cryptoSecurityLevel == CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND
+            if (appFlow) consumer.compareAndSet(listener, listener.withPreparedCryptoObject(prepared))
             val requestListener = ModuleFeedbackListener(
-                if (appFlow) listener.withPreparedCryptoObject(prepared) else listener,
-                module.tag(), owner, cancelRequest = { cancelAuthentication(module, signal) },
+                null, module.tag(), owner, cancelRequest = { cancelAuthentication(module, signal) },
+                consumer = consumer,
+                retainTerminalFeedback = selectedRoute,
                 isActive = { !signal.isCanceled && runtime?.isRetired != true && isActive() }
             )
             try {
@@ -235,8 +269,14 @@ object Core {
                 module.authenticate(if (appFlow) null else prepared, signal, requestListener, restartPredicate)
             } catch (error: Exception) {
                 BiometricLoggerImpl.e(error)
-                cancelAuthentication(module, signal)
-                requestListener.onFailure(module.tag(), AuthenticationFailureReason.INTERNAL_ERROR, error.message)
+                try {
+                    if (isActive()) {
+                        requestListener.onFailure(module.tag(), AuthenticationFailureReason.INTERNAL_ERROR, error.message)
+                    }
+                } finally {
+                    requestListener.supersede()
+                    cancelAuthentication(module, signal)
+                }
             }
         }
 
@@ -251,7 +291,7 @@ object Core {
                     result.onSuccess(::launch).onFailure { error ->
                         BiometricLoggerImpl.e(error)
                         cancelAuthentication(module, signal)
-                        listener?.onFailure(module.tag(), AuthenticationFailureReason.CRYPTO_ERROR, error.message)
+                        consumer.getAndSet(null)?.onFailure(module.tag(), AuthenticationFailureReason.CRYPTO_ERROR, error.message)
                     }
                 }
             }
@@ -277,25 +317,27 @@ object Core {
                 cancellationSignals.remove(module)
             }
         }
-        ExecutorHelper.post {
-            retired.forEach { request ->
-                cancelSignal(request.signal)
-                runCatching { request.onProviderRetired?.invoke() }.onFailure { BiometricLoggerImpl.e(it) }
+        val callbacks = retired.mapNotNull(ActiveRequest::takeRetirementCallback)
+        // Retired modules already reject callbacks. Physical teardown can call provider code.
+        ExecutorHelper.startOnBackground {
+            retired.forEach(ActiveRequest::cancel)
+            ExecutorHelper.post {
+                callbacks.forEach { notify -> runCatching(notify).onFailure { BiometricLoggerImpl.e(it) } }
+                ExecutorHelper.startOnBackground { close() }
             }
-            ExecutorHelper.startOnBackground { close() }
         }
     }
 
     fun cancelAuthentication(module: BiometricModule) {
         val request = synchronized(cancellationSignals) { cancellationSignals.remove(module) }
-        request?.signal?.let(::cancelSignal)
+        request?.cancel()
     }
 
     private fun cancelAuthentication(module: BiometricModule, expected: CancellationSignal) {
         val request = synchronized(cancellationSignals) {
             if (cancellationSignals[module]?.signal !== expected) null else cancellationSignals.remove(module)
         }
-        request?.signal?.let(::cancelSignal)
+        request?.cancel()
     }
 
     private fun cancelSignal(signal: CancellationSignal) {
@@ -327,7 +369,7 @@ object Core {
         biometricCryptoObject: BiometricCryptoObject?
     ): AuthenticationListener? {
         val delegate = this ?: return null
-        return object : StatusAuthenticationListener {
+        return object : StatusAuthenticationListener, TerminalAuthenticationListener {
             override fun onHelp(msg: CharSequence?) {
                 delegate.onHelp(msg)
             }
@@ -350,6 +392,12 @@ object Core {
                 description: CharSequence?
             ) {
                 delegate.onFailure(moduleTag, reason, description)
+            }
+
+            override fun onTerminalFailure(
+                moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?
+            ) {
+                delegate.onTerminalFailure(moduleTag, reason, description)
             }
 
             override fun onCanceled(

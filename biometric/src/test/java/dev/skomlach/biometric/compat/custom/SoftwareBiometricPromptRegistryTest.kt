@@ -166,6 +166,34 @@ class SoftwareBiometricPromptRegistryTest {
         assertEquals(1, completed) // Only the unrelated FACE request completed.
     }
 
+    @Test fun initialPreparationInvokesTheProviderOnMainAndContinuesSelectionOnWorker() {
+        val runtime = fakeRuntime(FakeFactory(BiometricType.BIOMETRIC_VOICE))
+        val manager = runtime.manager as FakeManager
+        manager.initializationState = SoftwareBiometricInitializationState.NEW
+        manager.prepare = { callback ->
+            assertFalse(callback.onAwaitingUserAction(30_000L, Runnable { error("No user action was accepted") }))
+            manager.initializationState = SoftwareBiometricInitializationState.READY
+            callback.onPrepared()
+        }
+        val selection = SoftwareBiometricRuntimeSelection(listOf(runtime))
+        val worker = ArrayDeque<Runnable>()
+        val main = ArrayDeque<Runnable>()
+        var completed = false
+        selection.prepareInitial(
+            BiometricType.BIOMETRIC_VOICE, { true },
+            dispatchSelection = worker::addLast, dispatchPreparation = main::addLast
+        ) { completed = true }
+
+        assertTrue(main.isEmpty())
+        worker.removeFirst().run()
+        assertEquals(0, manager.preparationCalls)
+        main.removeFirst().run()
+        assertEquals(1, manager.preparationCalls)
+        assertFalse(completed)
+        worker.removeFirst().run()
+        assertTrue(completed)
+    }
+
     @Test fun initialPreparationDoesNotBypassLockoutOrUnreadableStorage() {
         val sherpa = fakeRuntime(FakeFactory(BiometricType.BIOMETRIC_VOICE))
         val manager = sherpa.manager as FakeManager

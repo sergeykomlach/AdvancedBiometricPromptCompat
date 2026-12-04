@@ -12,6 +12,16 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.window.layout.WindowMetricsCalculator
 import dev.skomlach.common.contextprovider.getFixedContext
 
+internal fun attachedDialogWindowSize(activity: Activity?): Point? {
+    val decor = activity?.window?.peekDecorView() ?: return null
+    if (!ViewCompat.isAttachedToWindow(decor) || decor.width <= 0 || decor.height <= 0) return null
+    val insets = ViewCompat.getRootWindowInsets(decor)
+        .toInsetsPx(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        ?: return null
+    val bounds = WindowBoundsPx(left = 0, top = 0, width = decor.width, height = decor.height)
+    return Point(resolveDialogWidthPx(Int.MAX_VALUE, bounds, insets), bounds.height)
+}
+
 internal fun buildWindowState(
     activity: Activity?,
     fallbackContext: Context,

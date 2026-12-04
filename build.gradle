@@ -25,8 +25,8 @@ buildscript {
 
 
     ext.libsMajorVersion = '2.4'
-    ext.libsMinorVersion = "rc-51"
-    ext.libsVersionCode = 288
+    ext.libsMinorVersion = "rc-52"
+    ext.libsVersionCode = 289
     ext.libsGroupId = "dev.skomlach"
     ext.libArtifactId_biometric = 'biometric'
     ext.libArtifactId_common = 'common'
@@ -53,7 +53,6 @@ buildscript {
         classpath libs.gradle
         //Dev Tools
         classpath libs.gradle.errorprone.plugin
-        classpath libs.gradle.nexus.staging.plugin
         classpath libs.kotlin.gradle.plugin
         classpath libs.firebase.crashlytics.gradle
         classpath libs.google.services
@@ -140,5 +139,3 @@ tasks.register('clean', Delete) {
 
 apply from: "${rootProject.projectDir}/scripts/vendor-sdks.gradle"
 apply from: "${rootProject.projectDir}/scripts/publish-release.gradle"
-
-apply plugin: 'io.codearte.nexus-staging'

@@ -6,6 +6,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DeferredSoftwarePreparationTest {
+    @Test fun initialPreparationDeadlineSettlesWaitAndIgnoresLateProviderCallback() {
+        val results = mutableListOf<Boolean>()
+        val removed = mutableListOf<Runnable>()
+        val wait = InitialSoftwarePreparationWait({ removed += it }, results::add)
+        assertTrue(wait.isActive)
+        wait.timeout.run()
+        wait.finish(ready = true)
+        assertFalse(wait.isActive)
+        assertEquals(listOf(false), results)
+        assertEquals(listOf(wait.timeout), removed)
+    }
+
+    @Test fun canceledInitialPreparationDoesNotCallThePromptBack() {
+        val wait = InitialSoftwarePreparationWait({}, { fail("Retired preparation called its prompt") })
+        wait.cancel()
+        wait.finish(ready = true)
+        wait.timeout.run()
+        assertFalse(wait.isActive)
+    }
+
     @Test fun rejectedVoiceCannotRemainACompatDialogCandidateBesideAdmittedBehavior() {
         val finger = BiometricType.BIOMETRIC_FINGERPRINT
         val voice = BiometricType.BIOMETRIC_VOICE

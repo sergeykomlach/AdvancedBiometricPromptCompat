@@ -1,12 +1,17 @@
 package dev.skomlach.biometric.compat.impl
 
+import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricConfirmation
 import dev.skomlach.biometric.compat.BiometricType
 
 internal enum class AuthenticationCompletion { PENDING, SUCCEEDED, FAILED }
 
-internal fun requiresSensorSpecificRoute(type: BiometricType, usesSystemPrompt: Boolean, deviceCredential: Boolean): Boolean =
-    type != BiometricType.BIOMETRIC_ANY && usesSystemPrompt && !deviceCredential
+internal fun requiresSensorSpecificRoute(type: BiometricType, usesSystemPrompt: Boolean): Boolean =
+    type != BiometricType.BIOMETRIC_ANY && usesSystemPrompt
+
+internal fun isRetryableBiometricFailure(reason: AuthenticationFailureReason?, providerFinished: Boolean = false) =
+    !providerFinished && (reason == AuthenticationFailureReason.SENSOR_FAILED ||
+        reason == AuthenticationFailureReason.AUTHENTICATION_FAILED)
 
 internal fun resolveApi28Completion(
     confirmation: BiometricConfirmation,
@@ -58,4 +63,24 @@ internal fun resolveAuthenticationCompletion(
             else -> AuthenticationCompletion.PENDING
         }
     }
+}
+
+internal fun canRetryAfterPermissionFailure(
+    confirmation: BiometricConfirmation,
+    deniedType: BiometricType,
+    executableTypes: Set<BiometricType>,
+    requiredTypes: () -> Set<BiometricType>
+): Boolean = executableTypes.isNotEmpty() &&
+    (confirmation != BiometricConfirmation.ALL || deniedType in executableTypes || deniedType !in requiredTypes())
+
+internal fun isEnrollmentTerminal(
+    confirmation: BiometricConfirmation,
+    requiredTypes: Set<BiometricType>,
+    results: Map<out BiometricType?, AuthResult>,
+    executableTypes: () -> Set<BiometricType>
+): Boolean = if (confirmation == BiometricConfirmation.ALL) {
+    requiredTypes.all { results[it] != null } ||
+        requiredTypes.any { results[it]?.authResultState == AuthResult.AuthResultState.FATAL_ERROR }
+} else {
+    executableTypes().none { it in requiredTypes && results[it] == null }
 }

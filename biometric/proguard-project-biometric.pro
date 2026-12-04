@@ -32,11 +32,16 @@
 -dontwarn com.samsung.android.fingerprint.IFingerprintClient$Stub
 -dontwarn com.samsung.android.fingerprint.IFingerprintClient
 
--keep class com.huawei.** { *; }
--keep interface com.huawei.** { *; }
+# Preserve the SDK packages bundled in this AAR and the matching Huawei system API.
+-keep class com.huawei.facerecognition.** { *; }
+-keep interface com.huawei.facerecognition.** { *; }
+-keep class com.huawei.security.localauthentication.** { *; }
+-keep interface com.huawei.security.localauthentication.** { *; }
 
--keep class com.tencent.soter.** { *; }
--keep interface com.tencent.soter.** { *; }
+-keep class com.tencent.soter.core.** { *; }
+-keep interface com.tencent.soter.core.** { *; }
+-keep class com.tencent.soter.soterserver.** { *; }
+-keep interface com.tencent.soter.soterserver.** { *; }
 
 # R8 recognizes Java ServiceLoader usage and adapts META-INF/services to the
 # obfuscated interface and implementation names. Keep only constructors so the

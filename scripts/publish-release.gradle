@@ -2,6 +2,76 @@
 def releaseExcludedModules = ['app', 'biometric-custom-behavior']
 def releaseProjects = subprojects.findAll { !releaseExcludedModules.contains(it.name) }
 
+def credentialEnvironment = [
+        'signing.keyId': 'SIGNING_KEY_ID',
+        'signing.password': 'SIGNING_PASSWORD',
+        'signing.secretKeyRingFile': 'SIGNING_SECRET_KEY_RING_FILE',
+        'ossrTokenUsername': 'OSSRTOKEN_USERNAME',
+        'ossrTokenPassword': 'OSSRTOKEN_PASSWORD',
+]
+def resolveCredentials = { Properties local, Closure lookupEnvironment ->
+    credentialEnvironment.collectEntries { property, environment ->
+        def value = local.getProperty(property)
+        [(property): value?.trim() ? value : lookupEnvironment(environment)]
+    }
+}
+ext.resolveReleasePublishingCredentials = resolveCredentials
+def readReleaseCredentials = {
+    def local = new Properties()
+    def localFile = file('local.properties')
+    if (localFile.isFile()) localFile.withInputStream { local.load(it) }
+    resolveCredentials(local, { name -> providers.environmentVariable(name).orNull })
+}.memoize()
+def releaseCredentials = providers.provider { readReleaseCredentials() }
+ext.releasePublishingCredentials = releaseCredentials
+
+tasks.register('verifyReleasePublishingCredentials') {
+    group = 'publishing'
+    description = 'Checks Central and signing inputs before a remote upload.'
+    doLast {
+        def values = releaseCredentials.get()
+        def missing = credentialEnvironment.keySet().findAll { !values[it]?.trim() }
+        if (missing) throw new GradleException("Missing publishing values: ${missing.join(', ')}")
+        def keyRing = rootProject.file(values['signing.secretKeyRingFile'])
+        if (!keyRing.isFile() || !keyRing.canRead()) {
+            throw new GradleException('signing.secretKeyRingFile must point to a readable file')
+        }
+    }
+}
+
+def candidatePath = providers.gradleProperty('releaseCandidateRepository').orNull
+if (candidatePath != null) {
+    def verifyReleaseCandidate = tasks.register('verifyReleaseCandidate') {
+        group = 'publishing'
+        description = 'Checks unsigned publication inputs against a validated Maven candidate.'
+        dependsOn(releaseProjects.collectMany { project ->
+            ['bundleReleaseAar', 'androidSourcesJar', 'androidJavadocJar', 'generatePomFileForReleasePublication']
+                    .collect { "${project.path}:$it" }
+        })
+        doLast {
+            def fixture = new GroovyClassLoader(getClass().classLoader).parseClass(file('scripts/tests/MavenConsumerFixture.groovy'))
+            def modules = releaseProjects*.name.toSet()
+            def source = fixture.sourceFingerprint(rootProject.projectDir, modules)
+            def version = rootProject.ext.libVersion
+            def candidate = fixture.verify(new File(candidatePath), version, modules, source)
+            releaseProjects.each { project ->
+                def publication = project.publishing.publications.getByName('release')
+                def pom = project.layout.buildDirectory.file('publications/release/pom-default.xml').get().asFile
+                fixture.verifyPublication(candidate, project.name, version, pom, publication.artifacts)
+            }
+            println "Release inputs match Maven candidate $candidate (source SHA-256: $source)"
+        }
+    }
+    releaseProjects.each { project ->
+        project.tasks.matching { it.name == 'publishReleasePublicationToSonatypeRepository' }.configureEach {
+            dependsOn(verifyReleaseCandidate)
+        }
+        project.tasks.matching { it.name == 'signReleasePublication' }.configureEach {
+            dependsOn(verifyReleaseCandidate)
+        }
+    }
+}
+
 def uploadReleaseArtifacts = tasks.register('uploadReleaseArtifacts') {
     group = 'publishing'
     description = 'Uploads release artifacts without transferring the staging repository.'

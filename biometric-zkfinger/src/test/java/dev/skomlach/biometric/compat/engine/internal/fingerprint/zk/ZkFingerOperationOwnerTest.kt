@@ -11,7 +11,7 @@ class ZkFingerOperationOwnerTest {
         val callbacks = ArrayDeque<() -> Unit>()
         val templates = mutableSetOf("old")
         var successes = 0
-        val session = owner.start { ZkFingerCaptureSession { it() } }
+        val session = checkNotNull(owner.tryStart { ZkFingerCaptureSession { it() } })
         val enteredNative = CountDownLatch(1)
         val finishNative = CountDownLatch(1)
         val worker = Thread {
@@ -38,7 +38,7 @@ class ZkFingerOperationOwnerTest {
         val owner = ZkFingerOperationOwner()
         val queue = ArrayDeque<() -> Unit>()
         var successes = 0
-        val session = owner.start { ZkFingerCaptureSession { it() } }
+        val session = checkNotNull(owner.tryStart { ZkFingerCaptureSession { it() } })
         session.postCallback({ queue.addLast(it) }, terminal = true) { successes++ }
         session.stopCapture()
         owner.revoke { }
@@ -64,7 +64,7 @@ class ZkFingerOperationOwnerTest {
         val owner = ZkFingerOperationOwner()
         val nativeQueue = ArrayDeque<() -> Unit>()
         var starts = 0
-        val session = owner.start { ZkFingerCaptureSession { nativeQueue.addLast(it) } }
+        val session = checkNotNull(owner.tryStart { ZkFingerCaptureSession { nativeQueue.addLast(it) } })
         session.post { starts++ }
         owner.revoke { }
         while (nativeQueue.isNotEmpty()) nativeQueue.removeFirst().invoke()
@@ -74,13 +74,45 @@ class ZkFingerOperationOwnerTest {
     @Test fun replacementManagerAndLateReleaseCannotRevokeNewOperation() {
         val owner = ZkFingerOperationOwner()
         var cancellations = 0
-        val old = owner.start { ZkFingerCaptureSession(onInvalidated = { cancellations++ }) { it() } }
-        val next = owner.start { ZkFingerCaptureSession { it() } }
+        val old = checkNotNull(owner.tryStart { ZkFingerCaptureSession(onInvalidated = { cancellations++ }) { it() } })
+        val next = checkNotNull(owner.tryStart { ZkFingerCaptureSession { it() } })
         owner.release(old)
         assertFalse(old.isActive)
         assertTrue(next.isActive)
         owner.revoke { }
         assertFalse(next.isActive)
         assertEquals(1, cancellations)
+    }
+
+    @Test fun blockedDeletionDeniesNewAdmissionWithoutHoldingTheOwnerMonitor() {
+        val owner = ZkFingerOperationOwner()
+        val old = checkNotNull(owner.tryStart { ZkFingerCaptureSession { it() } })
+        val removalStarted = CountDownLatch(1)
+        val finishRemoval = CountDownLatch(1)
+        val removal = Thread {
+            owner.revoke {
+                removalStarted.countDown()
+                check(finishRemoval.await(5, TimeUnit.SECONDS))
+            }
+        }
+        removal.start()
+        try {
+            assertTrue(removalStarted.await(5, TimeUnit.SECONDS))
+            assertFalse(old.isActive)
+            val observed = CountDownLatch(1)
+            var admitted: ZkFingerCaptureSession? = null
+            Thread {
+                owner.release(old)
+                admitted = owner.tryStart { ZkFingerCaptureSession { it() } }
+                observed.countDown()
+            }.start()
+            assertTrue(observed.await(2, TimeUnit.SECONDS))
+            assertNull(admitted)
+        } finally {
+            finishRemoval.countDown()
+            removal.join(5_000)
+        }
+        assertFalse(removal.isAlive)
+        assertNotNull(owner.tryStart { ZkFingerCaptureSession { it() } })
     }
 }

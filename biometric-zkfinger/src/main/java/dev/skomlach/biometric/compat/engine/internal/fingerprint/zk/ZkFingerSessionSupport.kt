@@ -13,6 +13,17 @@ internal fun resolveZkHardwareDetected(
     return usbHostAvailable && supportedDeviceConnected
 }
 
+internal fun <T> selectZkFingerAttachment(
+    supported: Sequence<T>,
+    index: Int,
+    productId: (T) -> Int
+): T? {
+    val first = supported.firstOrNull() ?: return null
+    val selectedProduct = productId(first)
+    // The vendor SDK previously applied the index within the first supported product's list.
+    return supported.filter { productId(it) == selectedProduct }.elementAtOrNull(index)
+}
+
 internal fun sanitizeZkEnrollmentTag(tag: String?): String? {
     val sanitized = tag
         ?.trim()

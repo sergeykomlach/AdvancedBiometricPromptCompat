@@ -160,8 +160,9 @@ internal fun pickSelectedBiometricRoute(
 }
 
 internal fun shouldKeepSystemEnrollType(route: SelectedBiometricRoute?): Boolean {
-    return route?.type == BiometricType.BIOMETRIC_FACE &&
-            route.provider == BiometricProviderType.HARDWARE
+    return route?.provider == BiometricProviderType.SOFTWARE ||
+            (route?.type == BiometricType.BIOMETRIC_FACE &&
+                route.provider == BiometricProviderType.HARDWARE)
 }
 
 internal data class Api28StartAuthStagePlan(
@@ -260,6 +261,21 @@ internal fun runAuthPreflightStages(
     }
 }
 
+internal fun canStartForcedCredentialOnly(
+    enroll: Boolean,
+    explicitlyAllowed: Boolean,
+    confirmation: BiometricConfirmation,
+    minimumTrust: BiometricTrustLevel
+): Boolean = explicitlyAllowed &&
+    canFinishWithDeviceCredential(enroll, confirmation, minimumTrust)
+
+internal fun canFinishWithDeviceCredential(
+    setup: Boolean,
+    confirmation: BiometricConfirmation,
+    minimumTrust: BiometricTrustLevel
+): Boolean = !setup && confirmation == BiometricConfirmation.ANY &&
+    minimumTrust != BiometricTrustLevel.SYSTEM_BIOMETRIC
+
 internal fun dispatchAfterFlowFinished(
     finishFlow: () -> Boolean,
     dispatch: () -> Unit
@@ -294,6 +310,22 @@ internal class AuthFlowRouteCache<K, V>(private val serializeCalculation: Boolea
     fun invalidate() {
         revision++
         values.clear()
+    }
+
+    @Synchronized
+    fun peek(key: K): V? = values[key]
+
+    @Synchronized
+    fun setPrepared(key: K, value: V) {
+        if (activeFlowId == null) return
+        revision++
+        values[key] = value
+    }
+
+    @Synchronized
+    fun updatePrepared(key: K, transform: (V) -> V) {
+        if (!values.containsKey(key)) return
+        setPrepared(key, transform(values.getValue(key)))
     }
 
     fun getOrPut(key: K, calculate: () -> V): V {
@@ -372,6 +404,15 @@ internal fun <T> readOwnedAuthStatusWithDeadline(
         callback(result)
     }
 }
+
+internal fun <T : Any> selectBiometricAuthHost(
+    explicitHost: T?,
+    resumedHost: () -> T?,
+    isUsable: (T) -> Boolean
+): T? = (explicitHost ?: resumedHost())?.takeIf(isUsable)
+
+internal fun isCredentialAccessibilityCurrent(credentialGeneration: Long?, settingsGeneration: Long): Boolean =
+    credentialGeneration == null || credentialGeneration == settingsGeneration
 
 /**
  * Adds a caller-facing permission explanation only when the platform/OEM error did not provide one.

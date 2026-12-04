@@ -5,6 +5,7 @@ import dev.skomlach.biometric.compat.BiometricConfirmation
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 internal fun canPrepareSoftwareAlongsideNative(
     enroll: Boolean,
@@ -63,5 +64,26 @@ internal class DeferredSoftwarePreparation(
         session.cancel()
         preparationCancellation.cancel()
         unscheduleTimeout()
+    }
+}
+
+/** The prompt owns this wait. An unresponsive provider must not retain its callbacks or UI. */
+internal class InitialSoftwarePreparationWait(
+    private val remove: (Runnable) -> Unit,
+    onFinished: (Boolean) -> Unit
+) {
+    private val completion = AtomicReference<((Boolean) -> Unit)?>(onFinished)
+    val isActive: Boolean get() = completion.get() != null
+    val timeout = Runnable { finish(ready = false) }
+
+    fun finish(ready: Boolean) {
+        val callback = completion.getAndSet(null) ?: return
+        remove(timeout)
+        callback(ready)
+    }
+
+    fun cancel() {
+        completion.getAndSet(null)
+        remove(timeout)
     }
 }

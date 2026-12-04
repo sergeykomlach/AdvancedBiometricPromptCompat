@@ -2,6 +2,12 @@ pluginManagement {
     repositories { google(); mavenCentral(); gradlePluginPortal() }
 }
 
+def fixture = new GroovyClassLoader(getClass().classLoader).parseClass(new File(settingsDir.parentFile, 'MavenConsumerFixture.groovy'))
+def repositoryPath = new File(providers.gradleProperty('mavenConsumerRepository').get())
+def source = fixture.sourceFingerprint(new File(settingsDir, '../../..'), fixture.ALL_MODULES)
+def repository = fixture.verify(repositoryPath, providers.gradleProperty('biometricVersion').get(), fixture.ALL_MODULES, source)
+println "Maven candidate: $repository (release source SHA-256: $source)"
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
@@ -9,7 +15,7 @@ dependencyResolutionManagement {
         exclusiveContent {
             forRepository {
                 maven {
-                    url = uri(providers.gradleProperty('mavenConsumerRepository').get())
+                    url = uri(repository)
                     metadataSources { mavenPom(); artifact() }
                 }
             }
@@ -19,7 +25,7 @@ dependencyResolutionManagement {
         mavenCentral()
         exclusiveContent {
             forRepository { maven { url = uri('https://jitpack.io') } }
-            filter { includeGroup 'com.github.tozny' }
+            filter { includeModule 'com.github.tozny', 'java-aes-crypto' }
         }
     }
     versionCatalogs {

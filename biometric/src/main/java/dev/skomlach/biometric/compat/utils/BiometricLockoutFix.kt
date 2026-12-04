@@ -48,7 +48,12 @@ object BiometricLockoutFix {
     }
 
     fun lockout(biometricType: BiometricType) {
+        lockout(biometricType) { true }
+    }
+
+    internal fun lockout(biometricType: BiometricType, isActive: () -> Boolean) {
         lock.withLock {
+            if (!isActive()) return
             BiometricLoggerImpl.d("BiometricLockoutFix.setLockout for " + biometricType.name)
             preferences.edit().putLong(
                 TS_PREF + "-" + biometricType.name,

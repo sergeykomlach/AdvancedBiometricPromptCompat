@@ -23,6 +23,8 @@ import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
+import android.os.SystemClock
 import android.view.SurfaceView
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
@@ -40,6 +42,7 @@ import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptRegistry
 import dev.skomlach.biometric.compat.custom.isConfirmedEmpty
 import dev.skomlach.biometric.compat.engine.core.Core
 import dev.skomlach.biometric.compat.engine.core.interfaces.StatusAuthenticationListener
+import dev.skomlach.biometric.compat.engine.core.interfaces.TerminalAuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModuleState
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
@@ -74,14 +77,17 @@ import java.util.concurrent.atomic.AtomicLong
 import dev.skomlach.biometric.compat.readOwnedAuthStatus
 import dev.skomlach.biometric.compat.impl.PendingAuthStart
 
+private const val INIT_AUTH_RETRY_DELAY_MS = 50L
+
 object LegacyBiometric {
-    private const val INIT_AUTH_RETRY_DELAY_MS = 50L
-    private const val INIT_AUTH_TIMEOUT_MS = 5000L
+    private const val INIT_AUTH_TIMEOUT_MS = 5_000L
     private const val SOFTWARE_PREPARATION_TIMEOUT_MS = 5_000L
     private val moduleHashMap =
         Collections.synchronizedMap(HashMap<BiometricModuleKey, BiometricModule>())
     private val customModuleHashMap =
         Collections.synchronizedMap(HashMap<BiometricModuleKey, AbstractSoftwareBiometricManager>())
+    // Provider factories and durable maintenance must not delay authentication cancellation.
+    private val softwareMaintenanceLock = Any()
 
     private val initInProgress = AtomicBoolean(false)
     private val authInProgress = AtomicBoolean(false)
@@ -127,10 +133,11 @@ object LegacyBiometric {
         maintainSoftwareModules { it.resetPermanentLockOut() }
     }
 
-    @Synchronized
     internal fun resetSoftwarePermanentLockOutForDevice(onlyIfDiscovered: Boolean): Boolean =
-        SoftwareBiometricPromptRegistry.maintain(AndroidContext.appContext, onlyIfDiscovered) {
-            it.resetPermanentLockOutDurably()
+        synchronized(softwareMaintenanceLock) {
+            SoftwareBiometricPromptRegistry.maintain(AndroidContext.appContext, onlyIfDiscovered) {
+                it.resetPermanentLockOutDurably()
+            }
         }
 
     fun resetSoftwareLockOut() {
@@ -179,16 +186,16 @@ object LegacyBiometric {
         }
     }
 
-    @Synchronized
     fun unregisterAllNonHardwareBiometrics() {
-        SoftwareBiometricPromptRegistry.maintain(AndroidContext.appContext, onlyIfDiscovered = false) {
-            it.remove(null)
+        synchronized(softwareMaintenanceLock) {
+            SoftwareBiometricPromptRegistry.maintain(AndroidContext.appContext, onlyIfDiscovered = false) {
+                it.remove(null)
+            }
         }
     }
 
-    @Synchronized
-    fun unloadSoftwareModules() {
-        if (customLoading) return
+    fun unloadSoftwareModules(): Unit = synchronized(softwareMaintenanceLock) {
+        if (customLoading) return@synchronized
         d("BiometricAuthentication", "resetSoftwareModules called")
         try {
             customLoading = true
@@ -213,9 +220,8 @@ object LegacyBiometric {
 
     /** Synchronous provider discovery. Never call from a UI event or while holding a UI-owned lock. */
     @androidx.annotation.WorkerThread
-    @Synchronized
-    fun loadSoftwareModules() {
-        if (customLoading || customModuleHashMap.isNotEmpty()) return
+    fun loadSoftwareModules(): Unit = synchronized(softwareMaintenanceLock) {
+        if (customLoading || customModuleHashMap.isNotEmpty()) return@synchronized
         d("BiometricAuthentication", "loadSoftwareModules called")
         try {
             customLoading = true
@@ -430,7 +436,9 @@ object LegacyBiometric {
         excludedModuleTags: Set<Int>,
         allowCryptoFallback: Boolean,
         dispatchBackground: (Runnable) -> Unit = ExecutorHelper::startOnBackground,
-        dispatchMain: (Runnable) -> Unit = ExecutorHelper::post,
+        dispatchMain: (Runnable) -> Unit = ::dispatchAuthenticationResultOnMain,
+        expectedFingerprintModule: BiometricModule? = null,
+        onFingerprintRouteChanged: (AuthenticationResult) -> Unit = listener::onFailure,
         isActive: () -> Boolean
     ) {
         val generation = selectionGeneration.get()
@@ -440,15 +448,28 @@ object LegacyBiometric {
                 selectAuthenticationModules(requestedMethods, provider, enroll, excludedModuleTags)
             }
         ) { selected ->
-            selected.onSuccess { modules ->
-                authenticateInternal(biometricCryptographyPurpose, targetView, requestedMethods, listener,
-                    bundle, provider, excludedModuleTags, allowCryptoFallback, owner, modules)
-            }.onFailure {
+            val modules = selected.getOrElse {
                 e(it)
-                listener.onFailure(AuthenticationResult(requestedMethods.firstOrNull(),
-                    reason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE))
+                emptyList()
             }
+            val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+            if (expectedFingerprintModule != null && fingerprint in requestedMethods &&
+                modules.none { (type, module) -> type == fingerprint && module === expectedFingerprintModule }
+            ) {
+                onFingerprintRouteChanged(AuthenticationResult(
+                    fingerprint, reason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE
+                ))
+                return@readOwnedAuthStatus
+            }
+            authenticateInternal(biometricCryptographyPurpose, targetView, requestedMethods, listener,
+                bundle, provider, excludedModuleTags, allowCryptoFallback, owner, modules,
+                selectionFailed = selected.isFailure, dispatchResult = dispatchMain, isActive = isActive)
         }
+    }
+
+    private fun dispatchAuthenticationResultOnMain(task: Runnable) {
+        if (Looper.myLooper() == Looper.getMainLooper()) task.run()
+        else ExecutorHelper.post(task)
     }
 
     private fun selectAuthenticationModules(
@@ -456,8 +477,24 @@ object LegacyBiometric {
         provider: BiometricProviderType,
         enroll: Boolean,
         excludedModuleTags: Set<Int>
-    ): List<Pair<BiometricType, BiometricModule>> = requestedMethods.filterNotNull().mapNotNull { type ->
+    ): List<Pair<BiometricType, BiometricModule>> = requestedMethods.filterNotNull().distinct().mapNotNull { type ->
         getPreferredBiometricModule(type, provider, enroll, excludedModuleTags)?.let { type to it }
+    }
+
+    private fun reportUnstartedTypes(
+        requestedMethods: List<BiometricType?>,
+        listener: LegacyBiometricAuthenticationListener,
+        reason: AuthenticationFailureReason,
+        isActive: () -> Boolean,
+        startingTypes: Collection<BiometricType> = emptySet(),
+        owner: Any? = null
+    ) {
+        val types: List<BiometricType?> = requestedMethods.filterNotNull().distinct().ifEmpty { listOf(null) }
+        for (type in types) {
+            if (!isActive()) return
+            if (type != null && (type in startingTypes || owner != null && !joinedSession.finishUnstarted(owner, type))) continue
+            listener.onFailure(AuthenticationResult(type, reason = reason))
+        }
     }
 
     @Synchronized
@@ -471,74 +508,104 @@ object LegacyBiometric {
         excludedModuleTags: Set<Int>,
         allowCryptoFallback: Boolean,
         owner: Any?,
-        selected: List<Pair<BiometricType, BiometricModule>>? = null
+        selected: List<Pair<BiometricType, BiometricModule>>? = null,
+        selectionFailed: Boolean = false,
+        dispatchResult: (Runnable) -> Unit = ::dispatchAuthenticationResultOnMain,
+        initializationDeadline: Long? = null,
+        isActive: () -> Boolean = { true }
     ) {
+        if (requestedMethods.isEmpty() || !isActive()) return
+        val generation = selectionGeneration.get()
+        fun canDeliver() = generation == selectionGeneration.get() && isActive()
+        fun sessionIsCurrent() = generation == selectionGeneration.get() && (owner == null || joinedSession.owns(owner))
+        fun ownsSession() = sessionIsCurrent() && isActive()
         val joining = owner != null && joinedSession.owns(owner)
-        if ((!joining && (authInProgress.get() || joinedSession.isOccupied())) || requestedMethods.isEmpty()) {
+        if (!joining && (authInProgress.get() || joinedSession.isOccupied())) {
             e("BiometricAuthentication not started, wrong state")
+            if (selected != null) reportUnstartedTypes(requestedMethods, listener,
+                AuthenticationFailureReason.HARDWARE_UNAVAILABLE, ::canDeliver)
             return
         }
 
         if (initInProgress.get()) {
-            if (owner != null) {
+            if (selected != null || owner != null) {
                 // Session callers run after module preflight. Never replay their work as an
                 // unowned request via the legacy initialization retry queue.
-                listener.onFailure(AuthenticationResult(requestedMethods.firstOrNull(),
-                    reason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE))
+                if (owner == null || joinedSession.claim(owner)) reportUnstartedTypes(requestedMethods, listener,
+                    AuthenticationFailureReason.HARDWARE_UNAVAILABLE, ::ownsSession, owner = owner)
                 return
             }
             val viewRef = WeakReference(targetView)
-            val methodsRef = requestedMethods.filterNotNull()
-            retryAuthenticationAfterInit(
-                biometricCryptographyPurpose,
-                viewRef,
-                methodsRef,
-                listener,
-                bundle,
-                provider,
-                excludedModuleTags,
-                allowCryptoFallback,
-                System.currentTimeMillis()
+            val methods = requestedMethods.filterNotNull()
+            val deadline = initializationDeadline ?: (SystemClock.elapsedRealtime() + INIT_AUTH_TIMEOUT_MS)
+            waitForLegacyInitialization(
+                deadline, SystemClock::elapsedRealtime, initInProgress::get, pendingAuthStart::schedule,
+                isActive = ::canDeliver,
+                onReady = {
+                    // PendingAuthStart owns its monitor while polling. Reenter Legacy after it releases that monitor.
+                    ExecutorHelper.post {
+                        authenticateInternal(
+                            biometricCryptographyPurpose, viewRef.get(), methods, listener, bundle,
+                            provider, excludedModuleTags, allowCryptoFallback, owner = null,
+                            initializationDeadline = deadline, isActive = ::canDeliver
+                        )
+                    }
+                },
+                onTimeout = {
+                    ExecutorHelper.post {
+                        reportUnstartedTypes(methods, listener, AuthenticationFailureReason.NOT_INITIALIZED_ERROR, ::canDeliver)
+                    }
+                }
             )
             return
         }
 
 
         val activeModules = HashMap<Int, BiometricType>()
-        var selectedAnyModule = false
         if (!joining) Core.cleanModules()
         if (owner != null && !joinedSession.claim(owner)) return
 
         val isEnroll = bundle?.getBoolean(BundleBuilder.ENROLL, false) == true
-        (selected ?: selectAuthenticationModules(requestedMethods, provider, isEnroll, excludedModuleTags))
-            .forEach { (type, module) ->
-                if ((module as? SoftwareBiometricModule)?.runtime?.isRetired == true) return@forEach
-                selectedAnyModule = true
-                if (owner != null && !joinedSession.add(owner, module.tag())) return@forEach
-                Core.registerSelectedModule(module)
-                if (module is FacelockOldModule) module.setCallerView(targetView)
-                if (module is SoterFaceUnlockModule) module.bundle = bundle
-                if (module is SoterFingerprintUnlockModule) module.bundle = bundle
-                if (module is SoftwareBiometricModule) module.bundle = bundle
-                activeModules[module.tag()] = type
-        }
+        val readyModules = (selected ?: selectAuthenticationModules(requestedMethods, provider, isEnroll, excludedModuleTags))
+            .mapNotNull { (type, module) ->
+                if ((module as? SoftwareBiometricModule)?.runtime?.isRetired == true) return@mapNotNull null
+                val tag = module.tag()
+                if (activeModules.containsKey(tag) || owner != null && !joinedSession.add(owner, type, tag)) return@mapNotNull null
+                activeModules[tag] = type
+                module
+            }
         d("BiometricAuthentication.authenticate $activeModules")
-        if (activeModules.isEmpty()) {
-            if (selectedAnyModule && joining) return
-            listener.onFailure(
-                AuthenticationResult(
-                    requestedMethods.firstOrNull(),
-                    reason = AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED
-                )
-            )
-            return
+
+        val hasReadyModules = readyModules.isNotEmpty()
+        if (hasReadyModules) authInProgress.set(true)
+        var startReadyModules = false
+        try {
+            reportUnstartedTypes(requestedMethods, listener,
+                if (selectionFailed) AuthenticationFailureReason.HARDWARE_UNAVAILABLE
+                else AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED,
+                ::ownsSession, activeModules.values, owner)
+            startReadyModules = hasReadyModules && ownsSession()
+        } finally {
+            if (hasReadyModules && !startReadyModules && !joining && sessionIsCurrent()) {
+                authInProgress.set(false)
+                if (owner != null) joinedSession.clear()
+            }
         }
+        if (!startReadyModules) return
 
-        authInProgress.set(true)
+        readyModules.forEach { module ->
+            Core.registerSelectedModule(module)
+            if (module is FacelockOldModule) module.setCallerView(targetView)
+            if (module is SoterFaceUnlockModule) module.bundle = bundle
+            if (module is SoterFingerprintUnlockModule) module.bundle = bundle
+            if (module is SoftwareBiometricModule) module.bundle = bundle
+        }
         val listenerRef = SoftReference(listener)
-        val cryptoFailures = Collections.synchronizedSet(HashSet<Int>())
+        val terminalFailures = Collections.synchronizedSet(HashSet<Int>())
+        val finishedProviders = Collections.synchronizedSet(HashSet<Int>())
+        val permissionFailures = Collections.synchronizedSet(HashSet<Int>())
 
-        Core.authenticateSelected(biometricCryptographyPurpose, object : StatusAuthenticationListener {
+        Core.authenticateSelected(biometricCryptographyPurpose, object : StatusAuthenticationListener, TerminalAuthenticationListener {
             override fun onHelp(msg: CharSequence?) {
                 if (owner != null && !joinedSession.owns(owner)) return
                 listenerRef.get()?.onHelp(msg)
@@ -559,21 +626,44 @@ object LegacyBiometric {
                 tag: Int,
                 reason: AuthenticationFailureReason?,
                 desc: CharSequence?
+            ) = handleFailure(tag, reason, desc, terminal = false)
+
+            override fun onTerminalFailure(
+                moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?
+            ) = handleFailure(moduleTag, reason, description, terminal = true)
+
+            private fun handleFailure(
+                tag: Int, reason: AuthenticationFailureReason?, desc: CharSequence?, terminal: Boolean
             ) {
                 if (owner != null && !joinedSession.owns(owner)) return
-                if (reason == AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR ||
-                    (reason == AuthenticationFailureReason.CRYPTO_ERROR &&
-                        cryptoFailures.add(tag) && cryptoFailures.size == activeModules.size)
+                if (terminal && !finishedProviders.add(tag)) return
+                val listener = listenerRef.get()
+                val type = activeModules[tag]
+                val result = AuthenticationResult(type, reason = reason,
+                    description = normalizeBiometricErrorDescription(desc)
+                )
+                if (listener is PermissionFailureListener && type != null &&
+                    reason == AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR
                 ) {
+                    if (!permissionFailures.add(tag)) return
+                    authInProgress.set(false)
+                    dispatchResult {
+                        if (sessionIsCurrent()) listener.onPermissionFailure(result, type, tag)
+                    }
+                    return
+                }
+                val terminalFailure = terminal || reason == AuthenticationFailureReason.CRYPTO_ERROR ||
+                    reason == AuthenticationFailureReason.INTERNAL_ERROR ||
+                    reason == AuthenticationFailureReason.HARDWARE_UNAVAILABLE
+                if (reason == AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR || (terminalFailure &&
+                        terminalFailures.add(tag) && terminalFailures.size == activeModules.size)) {
                     authInProgress.set(false)
                 }
-                listenerRef.get()?.onFailure(
-                    AuthenticationResult(
-                        activeModules[tag],
-                        reason = reason,
-                        description = normalizeBiometricErrorDescription(desc)
-                    )
-                )
+                if (terminal && listener is TerminalLegacyBiometricAuthenticationListener) {
+                    listener.onTerminalFailure(result)
+                } else {
+                    listener?.onFailure(result)
+                }
             }
 
             override fun onCanceled(
@@ -582,6 +672,7 @@ object LegacyBiometric {
                 desc: CharSequence?
             ) {
                 if (owner != null && !joinedSession.owns(owner)) return
+                if (reason == AuthenticationFailureReason.CANCELED && (tag in permissionFailures || tag in finishedProviders)) return
                 authInProgress.set(false)
                 listenerRef.get()?.onCanceled(
                     AuthenticationResult(
@@ -591,49 +682,8 @@ object LegacyBiometric {
                     )
                 )
             }
-        }, allowCryptoFallback = allowCryptoFallback, moduleTags = activeModules.keys,
-            isActive = { owner == null || joinedSession.owns(owner) })
-    }
-
-    private fun retryAuthenticationAfterInit(
-        biometricCryptographyPurpose: BiometricCryptographyPurpose?,
-        viewRef: WeakReference<SurfaceView?>,
-        requestedMethods: List<BiometricType>,
-        listener: LegacyBiometricAuthenticationListener,
-        bundle: Bundle?,
-        provider: BiometricProviderType,
-        excludedModuleTags: Set<Int>,
-        allowCryptoFallback: Boolean,
-        startTime: Long
-    ) {
-        if (initInProgress.get() && System.currentTimeMillis() - startTime < INIT_AUTH_TIMEOUT_MS) {
-            pendingAuthStart.schedule(INIT_AUTH_RETRY_DELAY_MS) {
-                retryAuthenticationAfterInit(
-                    biometricCryptographyPurpose,
-                    viewRef,
-                    requestedMethods,
-                    listener,
-                    bundle,
-                    provider,
-                    excludedModuleTags,
-                    allowCryptoFallback,
-                    startTime
-                )
-            }
-            return
-        }
-        pendingAuthStart.schedule(0) {
-            authenticate(
-                biometricCryptographyPurpose,
-                viewRef.get(),
-                requestedMethods,
-                listener,
-                bundle,
-                provider,
-                excludedModuleTags,
-                allowCryptoFallback
-            )
-        }
+        }, allowCryptoFallback = allowCryptoFallback, selectedModules = readyModules,
+            isActive = ::sessionIsCurrent, canStart = ::ownsSession)
     }
 
     @Synchronized
@@ -770,46 +820,36 @@ object LegacyBiometric {
         onUserActionDeferred: ((SoftwareBiometricModule) -> Unit)? = null
     ) {
         if (!isActive()) return
-        val preparation = cancellationSignal?.let { signal ->
-            OwnedSoftwarePreparation(
-                callback, isActive, SOFTWARE_PREPARATION_TIMEOUT_MS, onUserActionDeferred == null,
-                ExecutorHelper::postDelayed, ExecutorHelper::removeCallbacks
-            ).also {
-                signal.setOnCancelListener(it::cancel)
-                it.start()
-            }
-        }
-        val isPreparing = preparation?.let { it::isActive } ?: isActive
-        val completion = preparation ?: callback
-        readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post, isPreparing, {
+        val preparation = OwnedSoftwarePreparation(
+            callback, isActive, SOFTWARE_PREPARATION_TIMEOUT_MS, onUserActionDeferred == null,
+            ExecutorHelper::postDelayed, ExecutorHelper::removeCallbacks
+        )
+        cancellationSignal?.setOnCancelListener(preparation::cancel)
+        preparation.start()
+        readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post, preparation::isActive, {
             selectAuthenticationModules(types.toList(), request.provider, enroll, excludedModuleTags)
                 .map { it.second }.filterIsInstance<SoftwareBiometricModule>().distinct()
         }) { prepared ->
             val modules = prepared.getOrElse {
                 e(it)
-                completion.onPreparationError(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, null)
+                preparation.onPreparationError(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, null)
                 return@readOwnedAuthStatus
             }
             val skippedTags = excludedModuleTags.toMutableSet()
             prepareSoftwareSequence(modules, { module, completion ->
-                val manager = module.manager
-                when {
-                    manager == null -> completion.onPrepared()
-                    !enroll && manager.biometricType == BiometricType.BIOMETRIC_VOICE -> {
-                        readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post, isPreparing, {
-                            manager.getEnrollmentSnapshot().isConfirmedEmpty()
-                        }) { snapshot ->
-                            if (snapshot.getOrDefault(false)) completion.onPrepared()
-                            else manager.prepareForAuthentication(completion)
-                        }
-                    }
-                    else -> manager.prepareForAuthentication(completion)
-                }
-            }, onModuleSkipped, completion, isPreparing,
+                module.manager?.prepareForAuthentication(completion) ?: completion.onPrepared()
+            }, onModuleSkipped, preparation, preparation::isActive,
                 dispatchFallback = ExecutorHelper::startOnBackground,
                 dispatchContinuation = ExecutorHelper::post,
+                dispatchPrepare = ExecutorHelper::post,
+                dispatchPreflight = ExecutorHelper::startOnBackground,
+                shouldPrepare = { module ->
+                    val manager = module.manager
+                    manager != null && (enroll || manager.biometricType != BiometricType.BIOMETRIC_VOICE ||
+                        !manager.getEnrollmentSnapshot().isConfirmedEmpty())
+                },
                 onProviderException = { e(it) },
-                onProviderFinished = { preparation?.onProviderFinished() },
+                onProviderFinished = preparation::onProviderFinished,
                 onUserActionDeferred = onUserActionDeferred
             ) { failed ->
                 skippedTags += failed.tag()
@@ -868,6 +908,29 @@ object LegacyBiometric {
     private fun selectedModules(): List<BiometricModule> = synchronized(moduleHashMap) {
         moduleHashMap.values.filter(::isSelectedRuntime)
     }
+}
+
+/** Polls one direct Legacy request within its original initialization deadline. */
+internal fun waitForLegacyInitialization(
+    deadline: Long,
+    now: () -> Long,
+    isInitializing: () -> Boolean,
+    schedule: (Long, () -> Unit) -> Unit,
+    isActive: () -> Boolean,
+    onReady: () -> Unit,
+    onTimeout: () -> Unit
+) {
+    fun poll() {
+        if (!isActive()) return
+        if (!isInitializing()) {
+            onReady()
+            return
+        }
+        val remaining = deadline - now()
+        if (remaining <= 0) onTimeout()
+        else schedule(minOf(INIT_AUTH_RETRY_DELAY_MS, remaining), ::poll)
+    }
+    poll()
 }
 
 internal fun selectPreferredBiometricModule(

@@ -8,6 +8,13 @@ def sherpaDirectory = rootProject.file(providers.gradleProperty('sherpaOnnxSdkDi
         .getOrElse('../../../biometric-sherpa-onnx/vendor-sdk'))
 def zkDirectory = rootProject.file(providers.gradleProperty('zkFingerSdkDir')
         .getOrElse('../../../biometric-zkfinger/vendor-sdk'))
+def sherpaAar = new File(sherpaDirectory, 'libs/sherpa-onnx-1.13.8.aar')
+def sherpaModel = new File(sherpaDirectory, 'assets/sherpa-onnx/speaker-embedding.onnx')
+def zkJars = ['zkandroidcore.jar', 'zkandroidfingerservice.jar', 'zkandroidfpreader.jar']
+        .collect { new File(zkDirectory, "libs/$it") }
+def sdkChecksums = rootProject.file('../../../scripts/vendor-sdk-checksums.properties')
+def fixture = new GroovyClassLoader(getClass().classLoader).parseClass(
+        new File(rootProject.projectDir.parentFile, 'MavenConsumerFixture.groovy'))
 
 android {
     namespace 'dev.skomlach.biometric.mavenconsumer'
@@ -60,14 +67,30 @@ dependencies {
         }
     }
     sherpaOnlyImplementation "dev.skomlach:biometric-sherpa-onnx:$libraryVersion"
-    ['sherpaOnly', 'sdkPresent'].each { flavor ->
-        add("${flavor}Implementation", files(new File(sherpaDirectory, 'libs/sherpa-onnx-1.13.8.aar')))
-    }
-    sdkPresentRuntimeOnly files(['zkandroidcore.jar', 'zkandroidfingerservice.jar', 'zkandroidfpreader.jar']
-            .collect { new File(zkDirectory, "libs/$it") })
+    sherpaOnlyImplementation files(sherpaAar)
+    sdkPresentImplementation files(sherpaAar)
+    sdkPresentRuntimeOnly files(zkJars)
 }
 
 ['ktxOnly', 'sdkAbsent', 'sherpaOnly', 'sdkPresent'].each { flavor ->
+    def sherpa = flavor in ['sherpaOnly', 'sdkPresent']
+    def zk = flavor == 'sdkPresent'
+    Map<String, String> sdkHashes = [:]
+    if (sherpa) {
+        def verifySdk = tasks.register("verify${flavor.capitalize()}RuntimeInputs") {
+            doLast {
+                def sdkInputs = [(sherpaAar.name): sherpaAar]
+                if (zk) {
+                    sdkInputs.putAll(zkJars.collectEntries { [(it.name): it] })
+                    sdkInputs.putAll(fixture.zkNativeInputs(zkDirectory))
+                }
+                sdkHashes.putAll(fixture.verifySdkInputs(sdkInputs, sherpaModel, sdkChecksums))
+            }
+        }
+        def preBuildTasks = ['Debug', 'Minified'].collect { "pre${flavor.capitalize()}${it}Build".toString() }
+        tasks.matching { it.name in preBuildTasks }
+                .configureEach { dependsOn(verifySdk) }
+    }
     ['Debug', 'Minified'].each { buildType ->
         def variant = flavor + buildType
         tasks.register("verify${variant.capitalize()}") {
@@ -84,7 +107,12 @@ dependencies {
                 }
                 assert modules*.module.toSet() == expected : "Unexpected Maven module set: $modules"
                 assert modules.every { it.version == libraryVersion }
-                println "Maven consumer $variant assembled with ${modules.size()} exact-version library artifacts. Run on device to verify discovery/authentication."
+                def type = buildType.toLowerCase(Locale.ROOT)
+                def apk = layout.buildDirectory.file("outputs/apk/$flavor/$type/app-$flavor-$type.apk").get().asFile
+                def apkHash = fixture.verifySdkPayload(apk, sherpa, zk, sdkHashes['assets/sherpa-onnx/speaker-embedding.onnx'])
+                sdkHashes.each { name, hash -> println "Maven consumer $variant SDK input SHA-256: $hash $name" }
+                println "Maven consumer $variant APK SHA-256: $apkHash $apk"
+                println "Maven consumer $variant verified module versions and APK vendor payload. Run on device to verify discovery/authentication."
             }
         }
     }

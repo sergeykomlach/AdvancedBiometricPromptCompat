@@ -2,11 +2,13 @@ package dev.skomlach.biometric.compat.impl
 
 import androidx.biometric.BiometricPrompt
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
+import dev.skomlach.biometric.compat.BiometricType
 
-internal fun shouldApplyExhaustedLegacyLockout(
-    fromSystemPrompt: Boolean, reason: AuthenticationFailureReason?
-): Boolean = !fromSystemPrompt && (reason == AuthenticationFailureReason.SENSOR_FAILED ||
-    reason == AuthenticationFailureReason.AUTHENTICATION_FAILED)
+internal fun nativePromptLockoutTypes(code: Int, activeTypes: Set<BiometricType>): Set<BiometricType> =
+    when (code) {
+        BiometricPrompt.ERROR_LOCKOUT, BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> activeTypes
+        else -> emptySet()
+    }
 
 /** All non-cancellation errors close the native branch through the normal completion policy. */
 internal fun nativePromptFailureReason(code: Int): AuthenticationFailureReason =

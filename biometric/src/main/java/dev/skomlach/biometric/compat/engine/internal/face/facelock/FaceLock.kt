@@ -40,6 +40,7 @@ import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.misc.ReflectionTools.getClassFromPkg
 import java.lang.reflect.InvocationTargetException
+import java.util.concurrent.Executor
 
 @SuppressLint("PrivateApi")
 
@@ -87,12 +88,14 @@ class FaceLock {
         }
     }
 
-    fun bind(connection: ServiceConnection): Boolean {
+    fun bind(connection: ServiceConnection): Boolean = bind(connection, null)
+
+    internal fun bind(connection: ServiceConnection, callbackExecutor: Executor?): Boolean {
         d(TAG + " bind to service")
         if (serviceBindingState.isBindingActive()) return true
         try {
             if (mServiceConnection == null)
-                mServiceConnection = ServiceConnectionWrapper(connection)
+                mServiceConnection = ServiceConnectionWrapper(connection, callbackExecutor)
             val intent = Intent()
             intent.setPackage(pkg)
             val bindAccepted = context
@@ -111,6 +114,7 @@ class FaceLock {
         d(TAG + " unbind from service")
         val connection = mServiceConnection
         mServiceConnection = null
+        mFaceLockService = null
         if (serviceBindingState.consumeUnbindRequest()) {
             try {
                 connection?.let {
@@ -236,35 +240,47 @@ class FaceLock {
             ?.invoke(service, callback)
     }
 
-    private inner class ServiceConnectionWrapper(private val mServiceConnection: ServiceConnection) :
+    private inner class ServiceConnectionWrapper(
+        private val mServiceConnection: ServiceConnection,
+        private val callbackExecutor: Executor?
+    ) :
         ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            forward { forwardConnected(name, service) }
+        }
+
+        private fun forwardConnected(name: ComponentName, service: IBinder) {
             if (this@FaceLock.mServiceConnection !== this) return
             d(TAG + " service connected to $name")
             try {
-                mFaceLockService = flInterfaceStub?.getMethod("asInterface", IBinder::class.java)
-                    ?.invoke(null, service)
-                mServiceConnection.onServiceConnected(name, service)
-            } catch (e: IllegalArgumentException) {
-                if (this@FaceLock.mServiceConnection === this) mFaceLockService = null
-                e(e, TAG + e.message)
-            } catch (e: IllegalAccessException) {
-                if (this@FaceLock.mServiceConnection === this) mFaceLockService = null
-                e(e, TAG + e.message)
-            } catch (e: InvocationTargetException) {
-                if (this@FaceLock.mServiceConnection === this) mFaceLockService = null
-                e(e, TAG + e.message)
-            } catch (e: NoSuchMethodException) {
-                if (this@FaceLock.mServiceConnection === this) mFaceLockService = null
-                e(e, TAG + e.message)
+                mFaceLockService = checkNotNull(flInterfaceStub?.getMethod("asInterface", IBinder::class.java)
+                    ?.invoke(null, service)) { "FaceLock binder proxy is unavailable" }
+            } catch (error: Exception) {
+                e(error, TAG)
+                forwardDisconnected(name)
+                return
             }
+            mServiceConnection.onServiceConnected(name, service)
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
+            forward { forwardDisconnected(name) }
+        }
+
+        override fun onNullBinding(name: ComponentName) = onServiceDisconnected(name)
+
+        override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
+
+        private fun forwardDisconnected(name: ComponentName) {
             if (this@FaceLock.mServiceConnection !== this) return
             d(TAG + " service disconnected from $name")
             mFaceLockService = null
             mServiceConnection.onServiceDisconnected(name)
+        }
+
+        private fun forward(action: () -> Unit) {
+            val task = Runnable(action)
+            if (callbackExecutor == null) task.run() else callbackExecutor.execute(task)
         }
     }
 

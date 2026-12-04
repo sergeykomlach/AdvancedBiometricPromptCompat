@@ -20,50 +20,98 @@
 package dev.skomlach.biometric.compat.impl.dialogs
 
 import android.app.Dialog
-import android.graphics.Typeface
-import android.text.Spannable
-import android.text.SpannableStringBuilder
-import android.text.style.StyleSpan
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.FragmentActivity
 import dev.skomlach.biometric.compat.R
+import dev.skomlach.biometric.compat.readOwnedAuthStatusWithDeadline
+import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.permissionui.OwnedResultFragment
-import dev.skomlach.common.permissionui.resolveApplicationTitle
+import dev.skomlach.common.protection.A11yDetection
 import dev.skomlach.common.themes.SystemMonetDialogs
-import dev.skomlach.common.translate.LocalizationHelper
 
+internal const val CREDENTIAL_STATUS_TIMEOUT_MS = 5_000L
+
+internal fun trustedCredentialAccessibilityGeneration(context: Context): Long? {
+    val generation = A11yDetection.settingsGeneration
+    return generation.takeIf {
+        A11yDetection.shouldWeTrustA11y(context) && it == A11yDetection.settingsGeneration
+    }
+}
 
 class UntrustedAccessibilityFragment : OwnedResultFragment<Boolean>() {
     companion object {
         private const val TAG = "UntrustedAccessibilityFragment"
+        private const val TITLE = "title"
 
         fun askForTrust(activity: FragmentActivity, callback: (Boolean) -> Unit) {
-            launchOwned(activity, callback)
+            launchOwned(activity, null) { callback(it != null) }
         }
 
-        internal fun launchOwned(activity: FragmentActivity, callback: (Boolean) -> Unit): () -> Unit =
-            launchOwnedResult(activity, UntrustedAccessibilityFragment(), TAG) { callback(it == true) }
+        internal fun launchOwned(
+            activity: FragmentActivity,
+            title: CharSequence?,
+            canLaunchSettings: () -> Boolean = { true },
+            callback: (Long?) -> Unit
+        ): () -> Unit {
+            val fragment = UntrustedAccessibilityFragment().apply {
+                arguments = Bundle().apply { putCharSequence(TITLE, title) }
+                launchSettingsGuard = canLaunchSettings
+            }
+            return launchOwnedResult(activity, fragment, TAG) { confirmed ->
+                callback(fragment.trustedGeneration?.takeIf {
+                    confirmed == true && it == A11yDetection.settingsGeneration
+                })
+            }
+        }
     }
 
     private var alert: Dialog? = null
+    private var launchSettingsGuard: (() -> Boolean)? = null
+    private var trustedGeneration: Long? = null
+    @Volatile private var settingsCheckOwner: Any? = null
+    private val settings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val app = context?.applicationContext
+        val owner = Any()
+        settingsCheckOwner = owner
+        readOwnedAuthStatusWithDeadline(
+            ExecutorHelper::startOnBackground, ExecutorHelper::post,
+            { ExecutorHelper.postDelayed(it, CREDENTIAL_STATUS_TIMEOUT_MS) }, ExecutorHelper::removeCallbacks,
+            { settingsCheckOwner === owner }, { app?.let(::trustedCredentialAccessibilityGeneration) }
+        ) { result ->
+            settingsCheckOwner = null
+            trustedGeneration = result.getOrNull()
+            completeRequest(trustedGeneration != null)
+        }
+    }
 
     override fun launchRequest() {
-        val title = resolveApplicationTitle(this)
-        val shortText = LocalizationHelper.getLocalizedString(requireActivity(), R.string.biometriccompat_use_devicecredentials)
-        val longText = LocalizationHelper.getLocalizedString(
-            requireActivity(), R.string.biometriccompat_untrusted_a11y, shortText, title
-        )
-        val message = SpannableStringBuilder(longText)
-        if (shortText.length < longText.length) {
-            message.setSpan(StyleSpan(Typeface.BOLD), shortText.length, longText.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
+        val activity = requireActivity()
+        val info = activity.applicationInfo
+        val title = arguments?.getCharSequence(TITLE) ?: info.nonLocalizedLabel
+            ?: (if (info.labelRes != 0) activity.getText(info.labelRes) else activity.packageName)
         alert = SystemMonetDialogs.showAlertDialog(
-            requireActivity(), title = title, message = message, cancelable = false,
+            activity, title = title, message = getString(R.string.biometriccompat_untrusted_a11y_settings), cancelable = false,
             negativeText = getString(android.R.string.cancel), onNegative = { completeRequest(false) },
-            positiveText = getString(android.R.string.ok), onPositive = { completeRequest(true) }
+            positiveText = getString(R.string.biometriccompat_open_accessibility_settings), onPositive = {
+                try {
+                    if (launchSettingsGuard?.invoke() == true) {
+                        launchSettingsGuard = null
+                        settings.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    } else completeRequest(false)
+                } catch (_: RuntimeException) {
+                    completeRequest(false)
+                }
+            }
         )
     }
 
     override fun onDestroy() {
+        launchSettingsGuard = null
+        settingsCheckOwner = null
         super.onDestroy()
         alert?.dismiss()
         alert = null

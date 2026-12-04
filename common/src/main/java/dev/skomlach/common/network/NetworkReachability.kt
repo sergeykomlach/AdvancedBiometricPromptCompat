@@ -97,7 +97,8 @@ internal class NetworkReachability(
     private var flightSequence = 0L
 
     suspend fun check(
-        endpoint: String, probe: EndpointProbe, timeoutMillis: Long, cacheMillis: Long
+        endpoint: String, probe: EndpointProbe, timeoutMillis: Long, cacheMillis: Long,
+        routeSnapshot: NetworkState? = null
     ): ReachabilityResult {
         val uri = URI(endpoint)
         require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() &&
@@ -105,7 +106,7 @@ internal class NetworkReachability(
             (uri.port == -1 || uri.port in 1..65535)) { "A HTTPS endpoint without user info or fragment and with a valid port is required" }
         require(timeoutMillis in 1..60_000L) { "Probe timeout must be between 1 and 60000 ms" }
         require(cacheMillis in 0..60_000L) { "Probe cache must be between 0 and 60000 ms" }
-        val network = refresh()
+        val network = routeSnapshot ?: refresh()
         val unavailable = when (network.availability) {
             NetworkAvailability.UNKNOWN -> ReachabilityStatus.UNKNOWN
             NetworkAvailability.UNAVAILABLE -> ReachabilityStatus.NO_NETWORK

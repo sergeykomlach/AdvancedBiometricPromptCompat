@@ -1,0 +1,264 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+/** Contracts shared by the unsigned stage and the independent Maven consumers. */
+class MavenConsumerFixture {
+    static final String GROUP = 'dev.skomlach'
+    static final Set<String> ALL_MODULES = Set.of('common', 'biometric-api', 'biometric', 'biometric-ktx',
+            'biometric-custom-face-tf', 'biometric-custom-voice', 'biometric-sherpa-onnx', 'biometric-zkfinger')
+    private static final List<String> ARTIFACT_SUFFIXES = ['.pom', '.aar', '-sources.jar', '-javadoc.jar']
+    private static final String MANIFEST = 'candidate-integrity.json'
+    private static final String SHERPA_MODEL = 'sherpa-onnx/speaker-embedding.onnx'
+    private static final List<String> ARM_ABIS = ['arm64-v8a', 'armeabi-v7a']
+    private static final List<String> SHERPA_ABIS = ARM_ABIS + ['x86', 'x86_64']
+    private static final List<String> SHERPA_LIBS = ['libonnxruntime.so', 'libsherpa-onnx-c-api.so',
+            'libsherpa-onnx-cxx-api.so', 'libsherpa-onnx-jni.so']
+    private static final List<String> ZK_LIBS = ['libslkidcap.so', 'libzkalg12.so', 'libzkfinger10.so', 'libzksensorcore.so']
+    private static final List<String> BUILD_INPUTS = ['build.gradle', 'settings.gradle', 'gradle.properties', 'gradle',
+            'gradlew', 'gradlew.bat', 'scripts/vendor-sdks.gradle', 'scripts/vendor-sdk-checksums.properties',
+            'scripts/publish-mavencentral.gradle', 'scripts/publish-release.gradle', 'docs/publishing/JAVADOC-README.md']
+
+    static String sourceFingerprint(File checkout, Set<String> modules) {
+        Path root = checkout.toPath().toRealPath()
+        def inputs = BUILD_INPUTS + modules.collectMany { module ->
+            def files = new File(checkout, module).listFiles()?.findAll { it.name.endsWith('.pro') } ?: []
+            (['build.gradle', 'src/main', 'src/release', 'libs', 'README.md', 'THIRD_PARTY_NOTICES.md',
+              'third-party-licenses'] + files*.name).collect { "$module/$it".toString() }
+        }
+        Map<String, File> files = new TreeMap<>()
+        inputs.each { input ->
+            Path path = root.resolve(input)
+            if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+                Files.walk(path).withCloseable { entries ->
+                    entries.filter { !Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) }.forEach { candidate ->
+                        if (!Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS)) {
+                            throw new IllegalStateException("Release source input is not a regular file: $candidate")
+                        }
+                        files[root.relativize(candidate).toString().replace(File.separator, '/')] = candidate.toFile()
+                    }
+                }
+            }
+        }
+        def digest = MessageDigest.getInstance('SHA-256')
+        files.each { path, file ->
+            digest.update(path.getBytes('UTF-8'))
+            digest.update((byte) 0)
+            digest.update(sha256(file).getBytes('US-ASCII'))
+        }
+        return HexFormat.of().formatHex(digest.digest())
+    }
+
+    static File stage(File base, String version, Set<String> modules, String source, Closure populate) {
+        Set<String> expected = artifactPaths(version, modules)
+        Path parent = Files.createDirectories(base.toPath()).toRealPath()
+        String id = UUID.randomUUID().toString()
+        Path pending = Files.createDirectory(parent.resolve(".pending-$id"))
+        Path candidate = parent.resolve("candidate-$id")
+        try {
+            populate(pending.toFile())
+            requireFiles(pending, expected)
+            def checksums = expected.collectEntries { path -> [(path): sha256(pending.resolve(path).toFile())] }
+            Files.writeString(pending.resolve(MANIFEST), JsonOutput.prettyPrint(JsonOutput.toJson([
+                    format: 2, candidate: candidate.fileName.toString(), version: version,
+                    source: source, sha256: checksums
+            ])))
+            // A failed copy or validation never exposes a partial candidate. Both paths share a parent.
+            assert pending.parent == parent && candidate.parent == parent
+            Files.move(pending, candidate, StandardCopyOption.ATOMIC_MOVE)
+            return candidate.toFile()
+        } finally {
+            if (Files.isDirectory(pending, LinkOption.NOFOLLOW_LINKS)) {
+                assert pending.parent == parent && pending.fileName.toString() == ".pending-$id"
+                Files.walk(pending).withCloseable { entries ->
+                    entries.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
+                }
+            }
+        }
+    }
+
+    static File verify(File directory, String version, Set<String> modules, String source) {
+        Set<String> expected = artifactPaths(version, modules)
+        if (!directory.isAbsolute() || !directory.isDirectory()) {
+            throw new IllegalArgumentException('Set mavenConsumerRepository to the absolute path of a staged candidate.')
+        }
+        Path repo = directory.toPath().toRealPath()
+        Path manifest = repo.resolve(MANIFEST)
+        if (!Files.isRegularFile(manifest, LinkOption.NOFOLLOW_LINKS) || Files.size(manifest) > 16384) {
+            throw new IllegalStateException("Missing or invalid $MANIFEST in $repo. Stage a fresh candidate first.")
+        }
+        def data = new JsonSlurper().parse(manifest.toFile(), 'UTF-8')
+        if (!(data instanceof Map) || data.format != 2 || data.candidate != repo.fileName.toString() ||
+                data.version != version || !(data.sha256 instanceof Map) || data.sha256.keySet() != expected) {
+            throw new IllegalStateException("Candidate manifest does not match the requested version and module set in $repo")
+        }
+        if (data.source != source) {
+            throw new IllegalStateException("Candidate source fingerprint does not match this checkout: $repo")
+        }
+        requireFiles(repo, expected + MANIFEST)
+        expected.each { path ->
+            if (data.sha256[path] != sha256(repo.resolve(path).toFile())) {
+                throw new IllegalStateException("SHA-256 mismatch for $path in $repo")
+            }
+        }
+        return repo.toFile()
+    }
+
+    static Map<String, File> copyPublication(File repository, String module, String version,
+                                            File pom, Collection artifacts) {
+        Map<String, File> inputs = publicationInputs(module, pom, artifacts)
+        return ARTIFACT_SUFFIXES.collectEntries { suffix ->
+            def destination = new File(repository, artifactPath(module, version, suffix)).toPath()
+            Files.createDirectories(destination.parent)
+            Files.copy(inputs[suffix].toPath(), destination)
+            [(suffix): destination.toFile()]
+        }
+    }
+
+    static void verifyPublication(File repository, String module, String version, File pom, Collection artifacts) {
+        publicationInputs(module, pom, artifacts).each { suffix, file ->
+            def path = artifactPath(module, version, suffix)
+            if (!file.isFile() || sha256(file) != sha256(new File(repository, path))) {
+                throw new IllegalStateException("Publication input differs from validated candidate: $path")
+            }
+        }
+    }
+
+    private static Map<String, File> publicationInputs(String module, File pom, Collection artifacts) {
+        Map<String, File> inputs = ['.pom': pom]
+        artifacts.each { artifact ->
+            String suffix = (artifact.classifier ? "-${artifact.classifier}" : '') + ".${artifact.extension}"
+            if (inputs.put(suffix, artifact.file) != null) {
+                throw new IllegalStateException("Duplicate publication artifact for $module$suffix")
+            }
+        }
+        if (inputs.keySet() != ARTIFACT_SUFFIXES.toSet()) {
+            throw new IllegalStateException("Unexpected publication artifact set for $module")
+        }
+        return inputs
+    }
+
+    private static Set<String> artifactPaths(String version, Set<String> modules) {
+        if (!(version ==~ /[A-Za-z0-9][A-Za-z0-9._-]*/) || modules.empty || !ALL_MODULES.containsAll(modules)) {
+            throw new IllegalArgumentException('Invalid Maven fixture version or module set')
+        }
+        return modules.sort().collectMany { module -> ARTIFACT_SUFFIXES.collect { suffix ->
+            artifactPath(module, version, suffix)
+        } }.toSet()
+    }
+
+    private static String artifactPath(String module, String version, String suffix) {
+        return "${GROUP.replace('.', '/')}/$module/$version/$module-$version$suffix"
+    }
+
+    private static void requireFiles(Path directory, Set<String> expected, String description = 'Maven candidate') {
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IllegalStateException("Missing or invalid $description directory: $directory")
+        }
+        Set<String> actual = [] as Set
+        Files.walk(directory).withCloseable { entries ->
+            entries.filter { !Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) }.forEach { path ->
+                if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) == 0) {
+                    throw new IllegalStateException("Expected a nonempty regular file at $path")
+                }
+                actual.add(directory.relativize(path).toString().replace(File.separator, '/'))
+            }
+        }
+        if (actual != expected) {
+            throw new IllegalStateException("Incomplete or unexpected $description files in $directory. " +
+                    "Missing: ${expected - actual}; unexpected: ${actual - expected}")
+        }
+    }
+
+    static void verifyHookProbe(ZipFile aar) {
+        SHERPA_ABIS.each { abi ->
+            String name = "jni/$abi/libabpc_hookprobe.so"
+            if (!(aar.getEntry(name)?.size > 0)) {
+                throw new IllegalStateException("Missing or empty $name in ${aar.name}")
+            }
+        }
+    }
+
+    static Map<String, String> verifySdkInputs(Map<String, File> inputs, File model, File checksums) {
+        def pins = new Properties()
+        checksums.withInputStream { pins.load(it) }
+        def hashes = inputs.collectEntries { name, file ->
+            String expected = pins.getProperty(name)
+            if (!(expected ==~ /[0-9a-f]{64}/)) {
+                throw new IllegalStateException("Missing or invalid SDK SHA-256 pin for $name")
+            }
+            if (!file.isFile() || sha256(file) != expected) {
+                throw new IllegalStateException("SDK SHA-256 mismatch or missing input: $file")
+            }
+            [(name): expected]
+        }
+        if (model != null) {
+            if (!model.isFile()) throw new IllegalStateException("Missing Sherpa model: $model")
+            hashes["assets/$SHERPA_MODEL".toString()] = sha256(model)
+        }
+        return hashes
+    }
+
+    static Map<String, File> zkNativeInputs(File sdkDirectory) {
+        def nativeDirectory = new File(sdkDirectory, 'jniLibs')
+        Set<String> paths = ARM_ABIS.collectMany { abi -> ZK_LIBS.collect { "$abi/$it".toString() } }.toSet()
+        requireFiles(nativeDirectory.toPath(), paths, 'ZK JNI')
+        return paths.collectEntries { path -> [("jniLibs/$path".toString()): new File(nativeDirectory, path)] }
+    }
+
+    static String verifySdkPayload(File apk, boolean sherpa, boolean zk, String modelHash) {
+        Set<String> expected = [] as Set
+        if (sherpa) {
+            expected.add("assets/$SHERPA_MODEL".toString())
+            SHERPA_ABIS.each { abi ->
+                SHERPA_LIBS.each { expected.add("lib/$abi/$it".toString()) }
+            }
+        }
+        if (zk) {
+            ARM_ABIS.each { abi ->
+                ZK_LIBS.each { expected.add("lib/$abi/$it".toString()) }
+            }
+        }
+        new ZipFile(apk).withCloseable { zip ->
+            Set<String> actual = [] as Set
+            zip.entries().each { entry ->
+                String name = entry.name
+                String fileName = name.substring(name.lastIndexOf('/') + 1)
+                if (name == "assets/$SHERPA_MODEL" || (name.startsWith('lib/') &&
+                        (fileName in SHERPA_LIBS || fileName in ZK_LIBS))) {
+                    if (entry.directory || entry.size <= 0 || !actual.add(name)) {
+                        throw new IllegalStateException("Empty or duplicate $name in $apk")
+                    }
+                }
+            }
+            if (actual != expected) {
+                throw new IllegalStateException("Vendor payload mismatch in $apk. Missing: ${expected - actual}; unexpected: ${actual - expected}")
+            }
+            if (sherpa) {
+                def entry = zip.getEntry("assets/$SHERPA_MODEL")
+                if (zip.getInputStream(entry).withCloseable { sha256(it) } != modelHash) {
+                    throw new IllegalStateException("Packaged Sherpa model does not match the configured model in $apk")
+                }
+            }
+        }
+        return sha256(apk)
+    }
+
+    private static String sha256(File file) {
+        return file.withInputStream { sha256(it) }
+    }
+
+    private static String sha256(InputStream input) {
+        def digest = MessageDigest.getInstance('SHA-256')
+        byte[] buffer = new byte[65536]
+        int count
+        while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count)
+        return HexFormat.of().formatHex(digest.digest())
+    }
+}

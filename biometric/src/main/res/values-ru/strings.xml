@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">Отключите непроверенные службы специальных возможностей в настройках, прежде чем использовать блокировку экрана.</string>
+    <string name="biometriccompat_open_accessibility_settings">Настройки специальных возможностей</string>
     <string name="biometriccompat_use_devicecredentials">Биометрические датчики сейчас недоступны.\nПожалуйста, используйте PIN-код, графический ключ или пароль устройства, чтобы подтвердить свою личность.</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\nВнимание: %2$s не смог проверить безопасность одной из служб специальных возможностей. Она может записывать ваш PIN-код, графический ключ или пароль устройства.\nПродолжайте, только если вы полностью уверены, что ваши действия безопасны.</string>
     <string name="biometriccompat_widegamut_error">Текущие настройки экрана мешают корректной работе оптического датчика</string>

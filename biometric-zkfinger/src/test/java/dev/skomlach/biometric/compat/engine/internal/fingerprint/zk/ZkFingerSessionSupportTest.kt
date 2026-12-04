@@ -41,4 +41,17 @@ class ZkFingerSessionSupportTest {
             resolveZkPermissionAction("dev.skomlach.sample", second)
         )
     }
+
+    @Test
+    fun `device index selects among attachments of the first supported model`() {
+        val firstReader = 0x0120 to "usb-1"
+        val anotherModel = 0x0124 to "usb-2"
+        val secondReader = 0x0120 to "usb-3"
+        val attachments = sequenceOf(firstReader, anotherModel, secondReader)
+
+        assertEquals(firstReader, selectZkFingerAttachment(attachments, 0) { it.first })
+        assertEquals(secondReader, selectZkFingerAttachment(attachments, 1) { it.first })
+        assertNull(selectZkFingerAttachment(attachments, 2) { it.first })
+        assertNull(selectZkFingerAttachment(attachments, -1) { it.first })
+    }
 }

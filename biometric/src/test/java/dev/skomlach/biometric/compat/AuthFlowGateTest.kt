@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
@@ -11,6 +12,32 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 class AuthFlowGateTest {
+    @Test
+    fun verifiedDeviceCredentialCannotFinishAnOperationRequiringBiometrics() {
+        assertTrue(canFinishWithDeviceCredential(false, BiometricConfirmation.ANY, BiometricTrustLevel.TRUSTED_CAPTURE))
+        assertFalse(canFinishWithDeviceCredential(false, BiometricConfirmation.ALL, BiometricTrustLevel.TRUSTED_CAPTURE))
+        assertFalse(canFinishWithDeviceCredential(false, BiometricConfirmation.ANY, BiometricTrustLevel.SYSTEM_BIOMETRIC))
+        assertFalse(canFinishWithDeviceCredential(true, BiometricConfirmation.ANY, BiometricTrustLevel.TRUSTED_CAPTURE))
+    }
+
+
+    @Test
+    fun explicitCredentialRequestDoesNotDependOnBiometricRouteAvailability() {
+        assertTrue(canStartForcedCredentialOnly(false, true, BiometricConfirmation.ANY,
+            BiometricTrustLevel.TRUSTED_CAPTURE))
+    }
+
+    @Test
+    fun credentialOnlyRouteDoesNotReplaceEnrollmentOrRequiredBiometrics() {
+        assertFalse(canStartForcedCredentialOnly(false, false, BiometricConfirmation.ANY,
+            BiometricTrustLevel.TRUSTED_CAPTURE))
+        assertFalse(canStartForcedCredentialOnly(true, true, BiometricConfirmation.ANY,
+            BiometricTrustLevel.TRUSTED_CAPTURE))
+        assertFalse(canStartForcedCredentialOnly(false, true, BiometricConfirmation.ALL,
+            BiometricTrustLevel.TRUSTED_CAPTURE))
+        assertFalse(canStartForcedCredentialOnly(false, true, BiometricConfirmation.ANY,
+            BiometricTrustLevel.SYSTEM_BIOMETRIC))
+    }
 
     @Test
     fun statusReadRunsBeforeMainDeliveryAndDropsReplacedFlow() {
@@ -82,6 +109,13 @@ class AuthFlowGateTest {
         assertTrue(deadlines.isEmpty())
         deadline.run()
         assertEquals(1, outcomes.size)
+    }
+
+    @Test
+    fun omittedHostUsesTheResumedActivityButAnInvalidExplicitHostDoesNotRetarget() {
+        assertEquals("resumed", selectBiometricAuthHost(null, { "resumed" }) { it == "resumed" })
+        assertNull(selectBiometricAuthHost("destroyed", { error("explicit host retargeted") }) { false })
+        assertNull(selectBiometricAuthHost<String>(null, { null }) { true })
     }
 
     @Test
@@ -197,6 +231,77 @@ class AuthFlowGateTest {
         cache.getOrPut("face", calculate)
         assertTrue(calculations == 4)
         cache.endFlow(7)
+    }
+
+    @Test
+    fun permissionRetryReplacesOnlyItsPreparedRoute() {
+        val cache = AuthFlowRouteCache<String, String?>(serializeCalculation = false)
+        cache.beginFlow(7)
+        cache.getOrPut("face") { "denied provider" }
+        cache.getOrPut("fingerprint") { "prepared fingerprint" }
+
+        cache.setPrepared("face", "replacement provider")
+
+        assertEquals("replacement provider", cache.peek("face"))
+        assertEquals("replacement provider", cache.getOrPut("face") { error("re-read replacement") })
+        assertEquals("prepared fingerprint", cache.getOrPut("fingerprint") { error("re-read unrelated route") })
+
+        cache.setPrepared("face", null)
+
+        assertNull(cache.getOrPut("face") { error("re-read exhausted route") })
+    }
+
+    @Test
+    fun permissionRetryFiltersPreparedAvailabilityOnlyWithinItsFlow() {
+        val primary = true
+        val secondary = false
+        val cache = AuthFlowRouteCache<Boolean, Set<String>>(serializeCalculation = false)
+        cache.setPrepared(primary, setOf("inactive route"))
+        assertNull(cache.peek(primary))
+
+        cache.beginFlow(7)
+        cache.getOrPut(primary) { setOf("face", "fingerprint") }
+        cache.updatePrepared(primary) { it - "face" }
+        cache.updatePrepared(secondary) { error("updated an unprepared entry") }
+        assertEquals(setOf("fingerprint"), cache.getOrPut(primary) { error("re-read availability") })
+        assertNull(cache.peek(secondary))
+
+        cache.invalidate()
+        assertNull(cache.peek(primary))
+        cache.setPrepared(primary, setOf("old route"))
+        cache.endFlow(7)
+        cache.beginFlow(8)
+
+        assertNull(cache.peek(primary))
+        assertEquals(setOf("face"), cache.getOrPut(primary) { setOf("face") })
+    }
+
+    @Test
+    fun workerReadCannotOverwritePreparedPermissionRetryRoute() {
+        val cache = AuthFlowRouteCache<String, String>(serializeCalculation = false)
+        val reading = CountDownLatch(1)
+        val allowResult = CountDownLatch(1)
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            cache.beginFlow(7)
+            val old = worker.submit<String> {
+                cache.getOrPut("face") {
+                    reading.countDown()
+                    check(allowResult.await(5, TimeUnit.SECONDS))
+                    "old provider"
+                }
+            }
+            assertTrue(reading.await(5, TimeUnit.SECONDS))
+
+            cache.setPrepared("face", "replacement provider")
+            allowResult.countDown()
+            old.get(5, TimeUnit.SECONDS)
+
+            assertEquals("replacement provider", cache.getOrPut("face") { error("re-read replacement") })
+        } finally {
+            allowResult.countDown()
+            worker.shutdownNow()
+        }
     }
 
     @Test

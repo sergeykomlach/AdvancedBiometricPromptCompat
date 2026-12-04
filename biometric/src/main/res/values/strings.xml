@@ -18,6 +18,8 @@
   -->
 
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">Turn off untrusted accessibility services in Settings before using your screen lock.</string>
+    <string name="biometriccompat_open_accessibility_settings">Accessibility settings</string>
     <string name="biometriccompat_use_devicecredentials">Biometric sensors are not available right now.\nPlease, use your PIN, graphic key, or device password to confirm your identity.</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\nWarning: %2$s could not verify the security of one of the accessibility services - it may record your PIN, graphic key, or device password.\nContinue only if you are completely sure that your actions are safe.</string>
     <string name="biometriccompat_widegamut_error">Current screen settings prevent the optical sensor from working properly</string>

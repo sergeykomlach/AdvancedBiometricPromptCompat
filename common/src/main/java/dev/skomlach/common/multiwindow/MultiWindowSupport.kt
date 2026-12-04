@@ -32,6 +32,7 @@ import android.view.KeyEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.Window
+import androidx.annotation.RestrictTo
 import dev.skomlach.common.R
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.contextprovider.getFixedContext
@@ -217,6 +218,18 @@ class MultiWindowSupport private constructor(
             configuredWidthPx = configuredWidthPx,
             currentBounds = windowState.currentBounds,
             safeInsets = windowState.safeInsets
+        )
+    }
+
+    /** Available dialog width (after safe insets) and current host window height. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    @JvmSynthetic
+    fun dialogWindowSize(useAttachedGeometry: Boolean = true): Point {
+        if (useAttachedGeometry) attachedDialogWindowSize(hostActivity)?.let { return it }
+        val state = currentWindowState()
+        return Point(
+            resolveDialogWidthPx(Int.MAX_VALUE, state.currentBounds, state.safeInsets),
+            state.currentBounds.height
         )
     }
 

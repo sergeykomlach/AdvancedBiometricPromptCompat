@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Collections
 
 object Connection {
@@ -135,8 +134,7 @@ object Connection {
         }
     }
 
-    internal suspend fun awaitNetworkListeners(timeoutMillis: Long): Boolean =
-        withTimeoutOrNull(timeoutMillis) { listenersReady.await() } == true && internetScope.isActive
+    internal suspend fun awaitNetworkListeners(): Boolean = listenersReady.await() && internetScope.isActive
 
     fun notifyConnectionChanged(lastKnownConnection: Boolean) {
         val listeners = synchronized(netlistLis) { netlistLis.toList() }

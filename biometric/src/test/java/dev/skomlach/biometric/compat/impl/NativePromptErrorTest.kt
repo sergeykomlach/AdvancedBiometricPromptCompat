@@ -8,13 +8,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativePromptErrorTest {
-    @Test fun oneNativeProcessingFailureDoesNotInventALockout() {
-        for (reason in listOf(AuthenticationFailureReason.AUTHENTICATION_FAILED, AuthenticationFailureReason.SENSOR_FAILED)) {
-            assertFalse(shouldApplyExhaustedLegacyLockout(true, reason))
-            assertTrue(shouldApplyExhaustedLegacyLockout(false, reason))
+    @Test fun processingErrorsDoNotRecordALockout() {
+        val nativeTypes = setOf(BiometricType.BIOMETRIC_FINGERPRINT)
+        for (code in listOf(BiometricPrompt.ERROR_UNABLE_TO_PROCESS, BiometricPrompt.ERROR_NO_SPACE,
+            BiometricPrompt.ERROR_TIMEOUT, BiometricPrompt.ERROR_VENDOR)) {
+            assertTrue(nativePromptLockoutTypes(code, nativeTypes).isEmpty())
         }
-        assertFalse(shouldApplyExhaustedLegacyLockout(false, AuthenticationFailureReason.UNKNOWN))
     }
+
+    @Test fun reportedLockoutIsScopedToTheTypesAdmittedToTheNativePrompt() {
+        val nativeTypes = setOf(BiometricType.BIOMETRIC_FACE)
+        for (code in listOf(BiometricPrompt.ERROR_LOCKOUT, BiometricPrompt.ERROR_LOCKOUT_PERMANENT)) {
+            assertEquals(nativeTypes, nativePromptLockoutTypes(code, nativeTypes))
+            assertTrue(nativePromptLockoutTypes(code, emptySet()).isEmpty())
+        }
+    }
+
     @Test fun terminalSensorErrorsAreClassifiedWithoutRestartingADeadPrompt() {
         assertEquals(AuthenticationFailureReason.AUTHENTICATION_FAILED,
             nativePromptFailureReason(BiometricPrompt.ERROR_UNABLE_TO_PROCESS))

@@ -103,7 +103,7 @@ class SelectedBiometricRouteResolverTest {
     }
 
     @Test
-    fun `software face route does not keep system type for enroll filtering`() {
+    fun `selected software face remains eligible when system face exists`() {
         val route = SelectedBiometricRoute(
             type = BiometricType.BIOMETRIC_FACE,
             provider = BiometricProviderType.SOFTWARE,
@@ -111,7 +111,7 @@ class SelectedBiometricRouteResolverTest {
             permissions = listOf(Manifest.permission.CAMERA)
         )
 
-        assertFalse(shouldKeepSystemEnrollType(route))
+        assertTrue(shouldKeepSystemEnrollType(route))
     }
 
     @Test

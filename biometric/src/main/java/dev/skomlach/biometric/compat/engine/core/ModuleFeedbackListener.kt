@@ -5,10 +5,13 @@ import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.StatusAuthenticationListener
+import dev.skomlach.biometric.compat.engine.core.interfaces.TerminalAuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.onStatus
+import dev.skomlach.biometric.compat.engine.core.interfaces.onTerminalFailure
 import dev.skomlach.biometric.compat.impl.PendingAuthStart
 import dev.skomlach.common.misc.ExecutorHelper
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import androidx.core.os.CancellationSignal
 
 /** Covers direct OEM callers as well as Core and preserves a listener across internal retries. */
@@ -42,20 +45,23 @@ internal class ModuleRequestOwner {
 
 /** Binds feedback and successful results to the originating Core request. */
 internal class ModuleFeedbackListener(
-    private val delegate: AuthenticationListener?,
+    delegate: AuthenticationListener?,
     private val source: Int,
     private val owner: ModuleRequestOwner = ModuleRequestOwner(),
     private val cancelRequest: () -> Unit = {},
     post: (Runnable, Long) -> Unit = { task, delay -> ExecutorHelper.postDelayed(task, delay) },
     remove: (Runnable) -> Unit = { ExecutorHelper.removeCallbacks(it) },
+    private val consumer: AtomicReference<AuthenticationListener?> = AtomicReference(delegate),
+    private val retainTerminalFeedback: Boolean = false,
     private val isActive: () -> Boolean
-) : StatusAuthenticationListener {
+) : StatusAuthenticationListener, TerminalAuthenticationListener {
     private val pendingCancel = PendingAuthStart(post, remove)
     fun isCurrentRequest(): Boolean = owner.isCurrent()
     fun isAuthenticationActive(): Boolean = isCurrentRequest() && isActive()
     fun cancelAuthentication() = cancelRequest()
     fun supersede() {
         owner.supersede()
+        consumer.set(null)
     }
 
     fun postCancelTask(task: Runnable) {
@@ -63,17 +69,24 @@ internal class ModuleFeedbackListener(
         pendingCancel.schedule(2_000L) { if (isCurrentRequest()) task.run() }
     }
 
+    // An aggregated flow may filter a cleanup event and still need a later user cancellation.
+    private fun terminalConsumer() = if (retainTerminalFeedback) consumer.get() else consumer.getAndSet(null)
+
     override fun onSuccess(moduleTag: Int, biometricCryptoObject: BiometricCryptoObject?) {
-        if (isAuthenticationActive()) delegate?.onSuccess(moduleTag, biometricCryptoObject)
+        if (isAuthenticationActive()) terminalConsumer()?.onSuccess(moduleTag, biometricCryptoObject)
     }
 
     // Some providers cancel their Core signal before reporting a genuine terminal error.
     override fun onFailure(moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?) {
-        if (isCurrentRequest()) delegate?.onFailure(moduleTag, reason, description)
+        if (isCurrentRequest()) consumer.get()?.onFailure(moduleTag, reason, description)
+    }
+
+    override fun onTerminalFailure(moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?) {
+        if (isCurrentRequest()) terminalConsumer()?.onTerminalFailure(moduleTag, reason, description)
     }
 
     override fun onCanceled(moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?) {
-        if (isCurrentRequest()) delegate?.onCanceled(moduleTag, reason, description)
+        if (isCurrentRequest()) terminalConsumer()?.onCanceled(moduleTag, reason, description)
     }
 
     override fun onHelp(msg: CharSequence?) {
@@ -81,6 +94,6 @@ internal class ModuleFeedbackListener(
     }
 
     override fun onStatus(moduleTag: Int, status: SoftwarePromptStatus) {
-        if (isAuthenticationActive()) delegate?.onStatus(source, status)
+        if (isAuthenticationActive()) consumer.get()?.onStatus(source, status)
     }
 }

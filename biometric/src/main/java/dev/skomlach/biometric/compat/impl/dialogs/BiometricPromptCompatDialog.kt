@@ -138,7 +138,10 @@ class BiometricPromptCompatDialog : DialogFragment() {
     val isShowing: Boolean
         get() = dialog?.isShowing == true
     internal val isActive: Boolean
-        get() = isShowing && !dismissStarted
+        get() = isShowing && !dismissStarted && !dismissingForStageHandoff
+
+    internal var dismissingForStageHandoff = false
+        private set
     internal val isBiometricPageActive: Boolean
         get() = isActive && fallbackPage == null
     internal var useSystemFallbackStyle = false
@@ -185,6 +188,17 @@ class BiometricPromptCompatDialog : DialogFragment() {
             return
         }
         if (isShowing) dismiss() else dismissRequested = true
+    }
+
+    internal fun dismissForStageHandoff() {
+        dismissingForStageHandoff = true
+        if (!isAdded) {
+            dismissRequested = true
+        } else if (parentFragmentManager.isStateSaved) {
+            dismissAllowingStateLoss()
+        } else {
+            dismissNow()
+        }
     }
 
     internal fun dismissAfterFallbackSelection(onDismissed: () -> Unit) {
@@ -396,7 +410,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
         }
         // Never wait for resource I/O or change the profile during the initial enter animation.
         val host = requireActivity()
-        val availableWidth = MultiWindowSupport.get(host).resolveDialogWidth(Int.MAX_VALUE)
+        val availableWidth = MultiWindowSupport.get(host).dialogWindowSize().x
         val styleKey = SystemBiometricDialogResources.configurationKey(host)
         requestedStyleKey = styleKey.takeIf { it.isNotEmpty() && !SystemBiometricDialogResources.hasCachedResult(host) }
         SystemBiometricDialogResources.warmUp(host)
@@ -628,7 +642,8 @@ class BiometricPromptCompatDialog : DialogFragment() {
         super.onConfigurationChanged(newConfig)
         val host = activity ?: return
         requestedStyleKey = SystemBiometricDialogResources.configurationKey(host)
-        refreshNativeStyle()
+        // This callback can precede the decor's first layout for the new configuration.
+        refreshNativeStyle(MultiWindowSupport.get(host).dialogWindowSize(useAttachedGeometry = false))
         SystemBiometricDialogResources.warmUp(host)
     }
 
@@ -644,14 +659,14 @@ class BiometricPromptCompatDialog : DialogFragment() {
         refreshNativeStyle()
     }
 
-    private fun refreshNativeStyle() {
+    private fun refreshNativeStyle(size: Point? = null) {
         if (softwareContentActive) {
-            updateDialogWindowSize()
+            updateDialogWindowSize(size)
             return
         }
         val host = activity ?: return
-        val width = MultiWindowSupport.get(host).resolveDialogWidth(Int.MAX_VALUE)
-        val style = SystemBiometricDialogResources.cached(host)?.takeIf { it.fitsWindow(width) }
+        val availableSize = size ?: MultiWindowSupport.get(host).dialogWindowSize()
+        val style = SystemBiometricDialogResources.cached(host)?.takeIf { it.fitsWindow(availableSize.x) }
         if (style != nativeStyle) {
             nativeStyle = style
             nativeStyleSession?.apply(
@@ -660,7 +675,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
             applySystemFallbackStyle()
             updateMonetColorsInternal(host)
         }
-        updateDialogWindowSize()
+        updateDialogWindowSize(availableSize)
     }
 
     internal fun prepareSoftwareContent() {
@@ -707,20 +722,18 @@ class BiometricPromptCompatDialog : DialogFragment() {
         negativeButton?.setTextColor(context.biometricActionColor())
     }
 
-    private fun updateDialogWindowSize() {
+    private fun updateDialogWindowSize(size: Point? = null) {
         val host = activity ?: return
         val window = dialog?.window ?: return
-        val support = MultiWindowSupport.get(host)
-        val windowHeight = support.currentWindowSize().y
+        val availableSize = size ?: MultiWindowSupport.get(host).dialogWindowSize()
         val page = fallbackPage
         val rotation = nativePromptDisplayRotation(host)
         val placement = if (isInScreenLayout && page == null && rotation != null) udfpsPlacement(host, rotation) else null
         val insets = ViewCompat.getRootWindowInsets(host.window.decorView)
             ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-        val availableWidth = minOf(support.resolveDialogWidth(Int.MAX_VALUE), placement?.width ?: Int.MAX_VALUE)
-            .coerceAtLeast(1)
+        val availableWidth = minOf(availableSize.x, placement?.width ?: Int.MAX_VALUE).coerceAtLeast(1)
         val availableHeight = minOf(
-            windowHeight - (insets?.top ?: 0) - (insets?.bottom ?: 0),
+            availableSize.y - (insets?.top ?: 0) - (insets?.bottom ?: 0),
             placement?.height ?: Int.MAX_VALUE
         ).coerceAtLeast(1)
         udfpsScrollView?.maximumHeight = availableHeight
@@ -736,7 +749,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
         val side = fingerprint?.side?.takeIf { authOnLeft != null }
         val panelWidth = fingerprint?.panelWidth
         nativeStyleSession?.limitHeight(
-            if (modern?.twoPane == true || placement != null) availableHeight else windowHeight,
+            if (modern?.twoPane == true || placement != null) availableHeight else availableSize.y,
             NativeDialogPaneLayout.Position(
                 iconBottom = fingerprint?.bottom?.takeIf { modern?.twoPane != true || side != null }
                     ?.let { (it - (insets?.bottom ?: 0)).coerceAtLeast(0) },

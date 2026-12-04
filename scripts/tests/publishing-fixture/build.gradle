@@ -2,6 +2,35 @@
 // Register the coordinator first, as in production (common's transfer task comes later).
 apply from: '../../publish-release.gradle'
 
+tasks.register('verifyPublishingCredentialResolution') {
+    doLast {
+        def sdkOnly = new Properties()
+        sdkOnly.setProperty('sdk.dir', 'android-sdk')
+        def environment = [
+                'SIGNING_KEY_ID': 'env-key-id',
+                'SIGNING_PASSWORD': ' env-passphrase ',
+                'SIGNING_SECRET_KEY_RING_FILE': 'env-keyring.gpg',
+                'OSSRTOKEN_USERNAME': 'env-user',
+                'OSSRTOKEN_PASSWORD': 'env-token',
+        ]
+        def resolve = rootProject.ext.resolveReleasePublishingCredentials
+        def expected = [
+                'signing.keyId': 'env-key-id',
+                'signing.password': ' env-passphrase ',
+                'signing.secretKeyRingFile': 'env-keyring.gpg',
+                'ossrTokenUsername': 'env-user',
+                'ossrTokenPassword': 'env-token',
+        ]
+        assert resolve(sdkOnly, { environment[it] }) == expected
+
+        sdkOnly.setProperty('signing.keyId', 'local-key-id')
+        sdkOnly.setProperty('ossrTokenUsername', '   ')
+        sdkOnly.setProperty('unrelated', 'not-a-credential')
+        expected['signing.keyId'] = 'local-key-id'
+        assert resolve(sdkOnly, { environment[it] }) == expected
+    }
+}
+
 subprojects {
     tasks.register('publishReleasePublicationToSonatypeRepository') {
         doLast {

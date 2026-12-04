@@ -39,7 +39,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         }
     }
 
-    private var onFrame: ((Bitmap, List<Face>) -> Unit)? = null
+    private var onFrame: ((List<Face>, () -> Bitmap) -> Unit)? = null
     private var onError: ((Int, String) -> Unit)? = null
     private var onDiscontinuity: (() -> Unit)? = null
 
@@ -64,10 +64,19 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
     private var vData = ByteArray(0)
     private var argbPixels = IntArray(0)
 
-    @Synchronized
     override fun start(
         faceDetector: FaceDetector,
         frameListener: (bitmap: Bitmap, faces: List<Face>) -> Unit,
+        errorListener: (code: Int, message: String) -> Unit
+    ) = startWithDeferredBitmap(faceDetector, { faces, createBitmap ->
+        frameListener(createBitmap(), faces)
+    }, errorListener)
+
+    /** The bitmap supplier is valid only during this callback while the image is owned. */
+    @Synchronized
+    internal fun startWithDeferredBitmap(
+        faceDetector: FaceDetector,
+        frameListener: (List<Face>, () -> Bitmap) -> Unit,
         errorListener: (code: Int, message: String) -> Unit
     ) {
         if (backgroundThread != null) stop()
@@ -342,8 +351,17 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                     if (reader !== imageReader || !lifetime.isOpen()) return@synchronized
                     if (result.isSuccessful) {
                         val faces = result.result
-                        if (faces.isNotEmpty()) processImageToBitmap(image, faces)
-                        else onDiscontinuity?.invoke()
+                        if (faces.isEmpty()) {
+                            onDiscontinuity?.invoke()
+                            return@synchronized
+                        }
+                        var bitmap: Bitmap? = null
+                        try {
+                            onFrame?.invoke(faces) { createImageBitmap(image).also { bitmap = it } }
+                        } catch (error: Throwable) {
+                            bitmap?.takeUnless { it.isRecycled }?.recycle()
+                            throw error
+                        }
                     } else {
                         result.exception?.let { LogCat.logException(it) }
                         onDiscontinuity?.invoke()
@@ -360,58 +378,34 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         }
     }
 
-    private fun processImageToBitmap(image: android.media.Image, faces: List<Face>) {
+    private fun createImageBitmap(image: android.media.Image): Bitmap {
+        val width = image.width
+        val height = image.height
+        val planes = image.planes
+        val yBuffer = planes[0].buffer
+        val uBuffer = planes[1].buffer
+        val vBuffer = planes[2].buffer
+
+        if (yData.size != yBuffer.remaining()) yData = ByteArray(yBuffer.remaining())
+        if (uData.size != uBuffer.remaining()) uData = ByteArray(uBuffer.remaining())
+        if (vData.size != vBuffer.remaining()) vData = ByteArray(vBuffer.remaining())
+        yBuffer.get(yData)
+        uBuffer.get(uData)
+        vBuffer.get(vData)
+
+        if (argbPixels.size != width * height) argbPixels = IntArray(width * height)
+        ImageUtils.convertYUV420ToARGB8888(
+            yData, uData, vData, width, height,
+            planes[0].rowStride, planes[1].rowStride, planes[1].pixelStride, argbPixels
+        )
+
+        val original = Bitmap.createBitmap(argbPixels, width, height, Bitmap.Config.ARGB_8888)
+        var rotated: Bitmap? = null
         try {
-            val width = image.width
-            val height = image.height
-            val planes = image.planes
-            val yBuffer = planes[0].buffer
-            val uBuffer = planes[1].buffer
-            val vBuffer = planes[2].buffer
-
-
-            if (yData.size != yBuffer.remaining()) yData = ByteArray(yBuffer.remaining())
-            if (uData.size != uBuffer.remaining()) uData = ByteArray(uBuffer.remaining())
-            if (vData.size != vBuffer.remaining()) vData = ByteArray(vBuffer.remaining())
-            yBuffer.get(yData)
-            uBuffer.get(uData)
-            vBuffer.get(vData)
-
-            val yRowStride = planes[0].rowStride
-            val uvRowStride = planes[1].rowStride
-            val uvPixelStride = planes[1].pixelStride
-            if (argbPixels.size != width * height) argbPixels = IntArray(width * height)
-            ImageUtils.convertYUV420ToARGB8888(
-                yData, uData, vData,
-                width, height,
-                yRowStride, uvRowStride, uvPixelStride,
-                argbPixels
-            )
-
-            val unrotatedBitmap =
-                Bitmap.createBitmap(argbPixels, width, height, Bitmap.Config.ARGB_8888)
             val matrix = Matrix().apply { postRotate(sensorOrientation.toFloat()) }
-            val finalBitmap =
-                Bitmap.createBitmap(unrotatedBitmap, 0, 0, width, height, matrix, true)
-            if (finalBitmap !== unrotatedBitmap) {
-                unrotatedBitmap.recycle()
-            }
-
-            val frameListener = onFrame
-            if (frameListener == null) {
-                finalBitmap.recycle()
-            } else {
-                try {
-                    frameListener.invoke(finalBitmap, faces)
-                } catch (error: Throwable) {
-                    if (!finalBitmap.isRecycled) finalBitmap.recycle()
-                    throw error
-                }
-            }
-
-        } catch (e: Exception) {
-            LogCat.logException(e)
-            onDiscontinuity?.invoke()
+            return Bitmap.createBitmap(original, 0, 0, width, height, matrix, true).also { rotated = it }
+        } finally {
+            if (rotated !== original) original.recycle()
         }
     }
 

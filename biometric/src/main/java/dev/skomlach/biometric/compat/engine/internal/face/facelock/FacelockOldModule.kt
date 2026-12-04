@@ -33,6 +33,7 @@ import dev.skomlach.biometric.compat.engine.LegacyBiometricInitListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
+import dev.skomlach.biometric.compat.utils.BiometricLockoutFix
 import dev.skomlach.biometric.compat.utils.LockType.isBiometricWeakEnabled
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
@@ -43,6 +44,7 @@ import java.lang.ref.WeakReference
 class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
     AbstractBiometricModule(BiometricMethod.FACELOCK) {
     private var faceLockHelper: FaceLockHelper? = null
+    private val captureLock = Any()
     private var facelockProxyListener: ProxyListener? = null
     private var viewWeakReference = WeakReference<SurfaceView?>(null)
     override var isManagerAccessible = false
@@ -54,7 +56,7 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
                 d("$name:FaceIdInterface.onError $code $msg")
                 if (proxy != null) {
                     proxy.onAuthenticationError(code, msg)
-                }
+                } else finishInitialization(false)
             }
 
             override fun onAuthorized() {
@@ -67,34 +69,23 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
             override fun onConnected() {
                 synchronized(this@FacelockOldModule) {
                     d("$name.FaceIdInterface.onConnected")
-                    if (proxy != null) {
-                        proxy.onAuthenticationAcquired(0)
-                    }
-                    if (listener != null) {
-                        isManagerAccessible = true
-                        val initListener = listener
-                        listener = null
-                        faceLockHelper?.stopFaceLock()
-                        initListener?.initFinished(biometricMethod, this@FacelockOldModule)
+                    if (proxy == null) {
+                        finishInitialization(true)
                     } else {
-                        if (proxy?.isActive() != true) return
+                        if (!proxy.isActive()) return
+                        proxy.onAuthenticationAcquired(0)
                         try {
                             d(name + ".authorize: " + viewWeakReference.get())
                             viewWeakReference.get()?.let { view ->
                                 if (view.visibility == View.VISIBLE || view.holder.isCreating) {
-                                    authCallTimestamp.set(System.currentTimeMillis())
-                                    faceLockHelper?.startFaceLockWithUi(view)
+                                    startOwnedView(proxy, view)
                                     return
                                 } else {
                                     view.holder.addCallback(object : SurfaceHolder.Callback {
                                         override fun surfaceCreated(p0: SurfaceHolder) {
                                             synchronized(this@FacelockOldModule) {
-                                                if (!proxy.isActive()) {
-                                                    p0.removeCallback(this)
-                                                    return
-                                                }
-                                                authCallTimestamp.set(System.currentTimeMillis())
-                                                faceLockHelper?.startFaceLockWithUi(view)
+                                                p0.removeCallback(this)
+                                                startOwnedView(proxy, view)
                                             }
                                         }
 
@@ -115,8 +106,8 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
                                 }
 
                             } ?: kotlin.run {
-                                authCallTimestamp.set(System.currentTimeMillis())
-                                faceLockHelper?.startFaceLockWithUi(null)
+                                proxy.onAuthenticationError(FaceLockHelper.FACELOCK_CANNT_START,
+                                    FaceLockHelper.getMessage(FaceLockHelper.FACELOCK_CANNT_START))
                             }
 
                         } catch (e: Throwable) {
@@ -134,33 +125,44 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
                         FaceLockHelper.getMessage(FaceLockHelper.FACELOCK_CANCELED)
                     )
                 }
-                if (listener != null) {
-                    val initListener = listener
-                    listener = null
-                    faceLockHelper?.stopFaceLock()
-                    initListener?.initFinished(biometricMethod, this@FacelockOldModule)
-                }
+                if (proxy == null) finishInitialization(false)
             }
         }
+    }
+
+    private fun finishInitialization(available: Boolean) {
+        val pending = synchronized(this) {
+            val current = listener ?: return
+            listener = null
+            isManagerAccessible = available
+            current
+        }
+        synchronized(captureLock) {
+            if (facelockProxyListener == null) faceLockHelper?.stopFaceLock()
+        }
+        if (available) ExecutorHelper.startOnBackground { pending.initFinished(biometricMethod, this) }
+        else pending.initFinished(biometricMethod, null)
     }
 
     init {
         val faceLockInterface = createFaceLockInterface(null)
         faceLockHelper = FaceLockHelper(faceLockInterface)
         if (!isHardwarePresent) {
-            if (listener != null) {
-                listener?.initFinished(biometricMethod, this@FacelockOldModule)
-                listener = null
-            }
+            finishInitialization(false)
         } else {
             faceLockHelper?.initFacelock()
         }
     }
 
 
-    fun stopAuth() {
-        faceLockHelper?.stopFaceLock()
-        faceLockHelper?.destroy()
+    fun stopAuth() = stopAuth(null)
+
+    private fun stopAuth(expected: ProxyListener?) {
+        synchronized(captureLock) {
+            if (expected != null && facelockProxyListener !== expected) return
+            facelockProxyListener = null
+            faceLockHelper?.destroy()
+        }
     }
 
     override fun getManagers(): Set<Any> {
@@ -206,7 +208,7 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
             d("$name: Facelock call authorize")
             val proxy = ProxyListener(biometricCryptoObject, restartPredicate, cancellationSignal, requestListener)
             cancellationSignal?.setOnCancelListener {
-                if (facelockProxyListener === proxy) stopAuth()
+                stopAuth(proxy)
             }
             authorize(proxy)
             return
@@ -226,10 +228,17 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
     }
 
     private fun authorize(proxyListener: ProxyListener) {
-        if (!proxyListener.isActive()) return
-        facelockProxyListener = proxyListener
-        faceLockHelper?.stopFaceLock()
-        if (proxyListener.isActive()) faceLockHelper?.initFacelock(createFaceLockInterface(proxyListener))
+        synchronized(captureLock) {
+            if (!proxyListener.isActive()) return
+            facelockProxyListener = proxyListener
+            faceLockHelper?.initFacelock(createFaceLockInterface(proxyListener))
+        }
+    }
+
+    private fun startOwnedView(proxy: ProxyListener, view: SurfaceView) = synchronized(captureLock) {
+        if (facelockProxyListener !== proxy || !proxy.isActive()) return@synchronized
+        authCallTimestamp.set(System.currentTimeMillis())
+        faceLockHelper?.startFaceLockWithUi(view)
     }
 
 
@@ -243,9 +252,10 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)
         private var selfCanceled = false
+        private var lockoutPending = false
         internal fun isActive(): Boolean = isAuthenticationActive(listener) && cancellationSignal?.isCanceled != true
         fun onAuthenticationError(errMsgId: Int, errString: CharSequence?): Void? {
-            if (!isAuthenticationCurrent(listener)) return null
+            if (lockoutPending || !isAuthenticationCurrent(listener)) return null
             d("$name.onAuthenticationError: $errMsgId-$errString")
             val tmp = System.currentTimeMillis()
             if (tmp - errorTs <= skipTimeout)
@@ -289,7 +299,7 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
             }
             if (restartCauseTimeout(failureReason)) {
                 selfCanceled = true
-                stopAuth()
+                stopAuth(this)
                 ExecutorHelper.postDelayed({
                     authenticate(
                         biometricCryptoObject,
@@ -306,7 +316,7 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
                     listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
                     if (!isAuthenticationCurrent(listener)) return null
                     selfCanceled = true
-                    stopAuth()
+                    stopAuth(this)
                     ExecutorHelper.postDelayed({
                         authenticate(
                             biometricCryptoObject,
@@ -316,26 +326,41 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
                         )
                     }, 1000)
                 } else {
-                    if (mutableListOf(
-                            AuthenticationFailureReason.SENSOR_FAILED,
-                            AuthenticationFailureReason.AUTHENTICATION_FAILED
-                        ).contains(failureReason)
-                    ) {
-                        if (!isAuthenticationCurrent(listener)) return null
-                        lockout()
-                        failureReason = AuthenticationFailureReason.LOCKED_OUT
-                    }
-                    listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                    if (!isAuthenticationCurrent(listener)) return null
-                    postCancelTask(listener) {
-                        if (cancellationSignal?.isCanceled == false) {
-                            selfCanceled = true
-                            listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                            cancelAuthentication(listener)
+                    if (failureReason == AuthenticationFailureReason.SENSOR_FAILED ||
+                        failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED) {
+                        if (!isActive()) return null
+                        lockoutPending = true
+                        ExecutorHelper.startOnBackground {
+                            if (!isActive()) return@startOnBackground
+                            val reason = runCatching {
+                                if (!isLockOut) BiometricLockoutFix.lockout(biometricMethod.biometricType, ::isActive)
+                                AuthenticationFailureReason.LOCKED_OUT
+                            }.getOrElse {
+                                e(it, "$name: FaceLock lockout failed")
+                                AuthenticationFailureReason.INTERNAL_ERROR
+                            }
+                            ExecutorHelper.post {
+                                lockoutPending = false
+                                if (isActive()) reportFailureAndCancel(reason, errMsgId, errString)
+                            }
                         }
+                    } else {
+                        reportFailureAndCancel(failureReason, errMsgId, errString)
                     }
                 }
             return null
+        }
+
+        private fun reportFailureAndCancel(reason: AuthenticationFailureReason, code: Int, message: CharSequence?) {
+            listener?.onFailure(tag(), reason, message ?: authenticationErrorWithCodeDescription(code))
+            if (!isAuthenticationCurrent(listener)) return
+            postCancelTask(listener) {
+                if (cancellationSignal?.isCanceled == false) {
+                    selfCanceled = true
+                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
+                    cancelAuthentication(listener)
+                }
+            }
         }
 
         fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?): Void? {
@@ -345,6 +370,7 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
         }
 
         fun onAuthenticationSucceeded(result: Any?): Void? {
+            if (lockoutPending || !isActive()) return null
             d("$name.onAuthenticationSucceeded $result")
             val tmp = System.currentTimeMillis()
             if (tmp - errorTs <= skipTimeout || tmp - authCallTimestamp.get() <= skipTimeout)

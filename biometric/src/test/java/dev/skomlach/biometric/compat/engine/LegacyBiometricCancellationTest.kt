@@ -8,17 +8,310 @@ import dev.skomlach.biometric.compat.BiometricProviderType
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.engine.core.Core
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
+import dev.skomlach.biometric.compat.engine.core.interfaces.onTerminalFailure
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
+import dev.skomlach.biometric.compat.impl.AuthSessionState
 import dev.skomlach.biometric.compat.impl.PendingAuthStart
+import dev.skomlach.biometric.compat.impl.resumeCompatPermissionRetry
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class LegacyBiometricCancellationTest {
+
+    @Test
+    fun `a dialog prepared for an unplugged sensor cannot start the replacement fingerprint`() {
+        val builtIn = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        val unplugged = RecordingModule(901)
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val listener = RecordingLegacyListener()
+        withTestModules(mapOf(BiometricModuleKey.hardware(BiometricMethod.FINGERPRINT_API23) to builtIn)) {
+            fun start(expected: BiometricModule) = LegacyBiometric.authenticateOffMain(
+                null, null, null, listOf(fingerprint), listener, null,
+                BiometricProviderType.COMBINED, emptySet(), false, Runnable::run, Runnable::run,
+                expectedFingerprintModule = expected
+            ) { true }
+
+            start(unplugged)
+            assertEquals(fingerprint, listener.failures.single().type)
+            assertEquals(AuthenticationFailureReason.HARDWARE_UNAVAILABLE, listener.failures.single().reason)
+            assertEquals(0, builtIn.starts)
+
+            start(builtIn)
+            assertEquals(1, builtIn.starts)
+            assertEquals(1, listener.failures.size)
+        }
+    }
+
+    @Test
+    fun `USB permission denial rebuilds the dialog before starting the built in fingerprint`() {
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val builtIn = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        val usb = RecordingModule(901, BiometricModule.PRIORITY_SYSTEM_HARDWARE + 1)
+        var dialogModule: BiometricModule? = usb
+        val excluded = HashSet<Int>()
+        val dialogEvents = ArrayList<String>()
+        val listener = object : RecordingLegacyListener(), PermissionFailureListener {
+            fun start() = LegacyBiometric.authenticateOffMain(
+                null, null, null, listOf(fingerprint), this, null,
+                BiometricProviderType.COMBINED, excluded, false, Runnable::run, Runnable::run,
+                expectedFingerprintModule = dialogModule
+            ) { true }
+
+            override fun onPermissionFailure(result: AuthenticationResult, type: BiometricType, moduleTag: Int) {
+                assertEquals(AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR, result.reason)
+                assertEquals(fingerprint, type)
+                excluded.add(moduleTag)
+                LegacyBiometric.cancelAuthentication()
+                val replacement = LegacyBiometric.getSelectedBiometricModule(
+                    type, BiometricProviderType.COMBINED, enroll = false, excludedModuleTags = excluded
+                )
+                assertSame(builtIn, replacement)
+                resumeCompatPermissionRetry(dialogModule, replacement, { true }, dismiss = {
+                    assertEquals(0, builtIn.starts)
+                    dialogEvents += "dismiss USB dialog"
+                    dialogModule = null
+                }) { rebuildDialog ->
+                    assertTrue(rebuildDialog)
+                    dialogEvents += "show built-in dialog"
+                    dialogModule = replacement
+                    start()
+                }
+            }
+        }
+        withTestModules(mapOf(
+            BiometricModuleKey.hardware(BiometricMethod.FINGERPRINT_API23) to builtIn,
+            BiometricModuleKey.software(usb.tag(), fingerprint) to usb
+        )) {
+            listener.start()
+            assertEquals(1, usb.starts)
+            usb.listener!!.onTerminalFailure(
+                usb.tag(), AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR, null
+            )
+
+            assertEquals(listOf("dismiss USB dialog", "show built-in dialog"), dialogEvents)
+            assertEquals(1, usb.starts)
+            assertEquals(1, builtIn.starts)
+            assertTrue(listener.failures.isEmpty())
+            assertTrue(listener.cancellations.isEmpty())
+        }
+    }
+
+    @Test
+    fun `cancellation while closing the USB dialog prevents the fallback stage`() {
+        val session = AuthSessionState<AuthenticationResult>()
+        val token = session.begin()
+        val usb = RecordingModule(901)
+        val builtIn = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        resumeCompatPermissionRetry(usb, builtIn, { session.owns(token) }, dismiss = session::invalidate) {
+            error("Reopened a dialog for a canceled authentication")
+        }
+    }
+
+    @Test
+    fun `legacy initialization reports one failure at the original deadline`() {
+        var now = 4_940L
+        val polls = ArrayDeque<Pair<Long, () -> Unit>>()
+        var timeouts = 0
+        waitForLegacyInitialization(
+            5_000L, { now }, { true }, { delay, poll -> polls.addLast(delay to poll) },
+            isActive = { true }, onReady = { error("Started before initialization completed") },
+            onTimeout = { timeouts++ }
+        )
+
+        val (firstDelay, firstPoll) = polls.removeFirst()
+        assertEquals(50L, firstDelay)
+        now += firstDelay
+        firstPoll()
+        val (lastDelay, lastPoll) = polls.removeFirst()
+        assertEquals(10L, lastDelay)
+        now += lastDelay
+        lastPoll()
+
+        assertEquals(1, timeouts)
+        assertTrue(polls.isEmpty())
+    }
+
+    @Test
+    fun `canceling an initialization wait drops an already queued poll`() {
+        var active = true
+        val polls = ArrayDeque<() -> Unit>()
+        waitForLegacyInitialization(
+            5_000L, { 1L }, { true }, { _, poll -> polls.addLast(poll) },
+            isActive = { active }, onReady = { error("Started a canceled request") },
+            onTimeout = { error("Reported failure from a canceled request") }
+        )
+        active = false
+        polls.removeFirst().invoke()
+        assertTrue(polls.isEmpty())
+    }
+
+    @Test
+    fun `cancel stops the running request while provider maintenance owns its monitor`() {
+        val finger = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        withTestModules(mapOf(BiometricModuleKey.hardware(BiometricMethod.FINGERPRINT_API23) to finger)) {
+            LegacyBiometric.authenticate(null, null, listOf(BiometricType.BIOMETRIC_FINGERPRINT),
+                RecordingLegacyListener(), null)
+            val field = LegacyBiometric::class.java.getDeclaredField("softwareMaintenanceLock")
+            field.isAccessible = true
+            val lock = field.get(LegacyBiometric)!!
+            val maintaining = CountDownLatch(1)
+            val finishMaintenance = CountDownLatch(1)
+            val workers = Executors.newFixedThreadPool(2)
+            try {
+                val maintenance = workers.submit {
+                    synchronized(lock) {
+                        maintaining.countDown()
+                        check(finishMaintenance.await(10, TimeUnit.SECONDS))
+                    }
+                }
+                assertTrue(maintaining.await(5, TimeUnit.SECONDS))
+                workers.submit { LegacyBiometric.cancelAuthentication() }.get(5, TimeUnit.SECONDS)
+                assertTrue(finger.signal!!.isCanceled)
+                finishMaintenance.countDown()
+                maintenance.get(5, TimeUnit.SECONDS)
+            } finally {
+                finishMaintenance.countDown()
+                workers.shutdownNow()
+            }
+        }
+    }
+
+    @Test
+    fun `unavailable factors report once while a joined provider keeps running`() {
+        val finger = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        val owner = Any()
+        val outcomes = RecordingLegacyListener()
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val face = BiometricType.BIOMETRIC_FACE
+        val iris = BiometricType.BIOMETRIC_IRIS
+        withTestModules(mapOf(BiometricModuleKey.hardware(BiometricMethod.FINGERPRINT_API23) to finger)) { modules ->
+            fun join(vararg types: BiometricType) = LegacyBiometric.authenticateOffMain(
+                owner, null, null, types.toList(), outcomes, null,
+                BiometricProviderType.COMBINED, emptySet(), false, Runnable::run, Runnable::run
+            ) { true }
+
+            join(fingerprint, face, iris)
+            assertEquals(listOf(face, iris), outcomes.failures.map { it.type })
+            assertTrue(outcomes.failures.all { it.reason == AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED })
+            assertEquals(1, finger.starts)
+
+            synchronized(modules) { modules.clear() }
+            join(fingerprint, face)
+            assertEquals(listOf(face, iris), outcomes.failures.map { it.type })
+            assertFalse(finger.signal!!.isCanceled)
+            finger.listener!!.onSuccess(finger.tag(), null)
+            assertEquals(listOf(fingerprint), outcomes.successes.map { it.type })
+        }
+    }
+
+    @Test
+    fun `terminal unavailable factor can close startup before another module starts`() {
+        val finger = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        val listener = object : RecordingLegacyListener() {
+            override fun onFailure(result: AuthenticationResult) {
+                super.onFailure(result)
+                LegacyBiometric.cancelAuthentication()
+            }
+        }
+        withTestModules(mapOf(BiometricModuleKey.hardware(BiometricMethod.FINGERPRINT_API23) to finger)) {
+            LegacyBiometric.authenticateOffMain(
+                Any(), null, null, listOf(BiometricType.BIOMETRIC_FACE, BiometricType.BIOMETRIC_FINGERPRINT),
+                listener, null, BiometricProviderType.COMBINED, emptySet(), false, Runnable::run, Runnable::run
+            ) { true }
+
+            assertEquals(listOf(BiometricType.BIOMETRIC_FACE), listener.failures.map { it.type })
+            assertEquals(0, finger.starts)
+        }
+    }
+
+    @Test
+    fun `partial start reserves the direct legacy gate before reporting a missing factor`() {
+        val finger = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        val iris = RecordingModule(BiometricMethod.IRIS_SAMSUNG.id)
+        val listener = object : RecordingLegacyListener() {
+            override fun onFailure(result: AuthenticationResult) {
+                super.onFailure(result)
+                LegacyBiometric.authenticate(null, null, listOf(BiometricType.BIOMETRIC_IRIS), this, null)
+            }
+        }
+        withTestModules(mapOf(
+            BiometricModuleKey.hardware(BiometricMethod.FINGERPRINT_API23) to finger,
+            BiometricModuleKey.hardware(BiometricMethod.IRIS_SAMSUNG) to iris
+        )) {
+            LegacyBiometric.authenticate(null, null, listOf(BiometricType.BIOMETRIC_FACE, BiometricType.BIOMETRIC_FINGERPRINT),
+                listener, null)
+
+            assertEquals(listOf(BiometricType.BIOMETRIC_FACE), listener.failures.map { it.type })
+            assertEquals(1, finger.starts)
+            assertEquals(0, iris.starts)
+        }
+    }
+
+    @Test
+    fun `terminal permission failure keeps the cause while genuine cancellation remains visible`() {
+        val face = RecordingModule(BiometricMethod.FACE_MIUI.id)
+        val finger = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        val listener = object : RecordingLegacyListener(), PermissionFailureListener {
+            override fun onPermissionFailure(result: AuthenticationResult, type: BiometricType, moduleTag: Int) =
+                onFailure(result)
+        }
+        withTestModules(mapOf(
+            BiometricModuleKey.hardware(BiometricMethod.FACE_MIUI) to face,
+            BiometricModuleKey.hardware(BiometricMethod.FINGERPRINT_API23) to finger
+        )) {
+            LegacyBiometric.authenticateOffMain(
+                Any(), null, null, listOf(BiometricType.BIOMETRIC_FACE, BiometricType.BIOMETRIC_FINGERPRINT),
+                listener, null, BiometricProviderType.COMBINED, emptySet(), false, Runnable::run, Runnable::run
+            ) { true }
+
+            face.listener!!.onFailure(face.tag(), AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR, null)
+            face.listener!!.onCanceled(face.tag(), AuthenticationFailureReason.CANCELED, null)
+            finger.listener!!.onCanceled(finger.tag(), AuthenticationFailureReason.CANCELED, null)
+            face.listener!!.onCanceled(face.tag(), AuthenticationFailureReason.CANCELED_BY_USER, null)
+
+            assertEquals(listOf(AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR), listener.failures.map { it.reason })
+            assertEquals(
+                listOf(BiometricType.BIOMETRIC_FINGERPRINT, BiometricType.BIOMETRIC_FACE),
+                listener.cancellations.map { it.type }
+            )
+        }
+    }
+
+    @Test
+    fun `terminal provider failure keeps its cause and a sibling may still succeed`() {
+        val face = RecordingModule(BiometricMethod.FACE_MIUI.id)
+        val finger = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        val terminal = mutableListOf<AuthenticationResult>()
+        val listener = object : RecordingLegacyListener(), TerminalLegacyBiometricAuthenticationListener {
+            override fun onTerminalFailure(result: AuthenticationResult) { terminal += result }
+        }
+        withTestModules(mapOf(
+            BiometricModuleKey.hardware(BiometricMethod.FACE_MIUI) to face,
+            BiometricModuleKey.hardware(BiometricMethod.FINGERPRINT_API23) to finger
+        )) {
+            LegacyBiometric.authenticateOffMain(
+                Any(), null, null, listOf(BiometricType.BIOMETRIC_FACE, BiometricType.BIOMETRIC_FINGERPRINT),
+                listener, null, BiometricProviderType.COMBINED, emptySet(), false, Runnable::run, Runnable::run
+            ) { true }
+
+            face.listener!!.onTerminalFailure(face.tag(), AuthenticationFailureReason.SENSOR_FAILED, "finished")
+            face.listener!!.onCanceled(face.tag(), AuthenticationFailureReason.CANCELED, null)
+            assertEquals(listOf(AuthenticationFailureReason.SENSOR_FAILED), terminal.map { it.reason })
+            assertTrue(listener.cancellations.isEmpty())
+            assertFalse(finger.signal!!.isCanceled)
+            finger.listener!!.onSuccess(finger.tag(), null)
+            assertEquals(listOf(BiometricType.BIOMETRIC_FINGERPRINT), listener.successes.map { it.type })
+        }
+    }
 
     @Test
     fun `late routes join live core modules without restart and all signals cancel`() {
@@ -179,7 +472,10 @@ class LegacyBiometricCancellationTest {
         }
     }
 
-    private class RecordingModule(private val id: Int) : BiometricModule {
+    private class RecordingModule(
+        private val id: Int,
+        override val priority: Int = BiometricModule.PRIORITY_SYSTEM_HARDWARE
+    ) : BiometricModule {
         var signal: CancellationSignal? = null
         var starts = 0
         var listener: AuthenticationListener? = null
@@ -195,6 +491,44 @@ class LegacyBiometricCancellationTest {
             starts++
             this.listener = listener
             signal = cancellationSignal
+        }
+    }
+
+    private open class RecordingLegacyListener : LegacyBiometricAuthenticationListener {
+        val failures = mutableListOf<AuthenticationResult>()
+        val successes = mutableListOf<AuthenticationResult>()
+        val cancellations = mutableListOf<AuthenticationResult>()
+
+        override fun onSuccess(result: AuthenticationResult) { successes += result }
+        override fun onHelp(msg: CharSequence?) = Unit
+        override fun onFailure(result: AuthenticationResult) { failures += result }
+        override fun onCanceled(result: AuthenticationResult) { cancellations += result }
+    }
+
+    private fun withTestModules(
+        selected: Map<BiometricModuleKey, BiometricModule>,
+        run: (MutableMap<BiometricModuleKey, BiometricModule>) -> Unit
+    ) {
+        val modules = moduleMap()
+        val original = synchronized(modules) { modules.toMap() }
+        val logging = BiometricLoggerImpl.DEBUG
+        try {
+            BiometricLoggerImpl.DEBUG = false
+            LegacyBiometric.cancelAuthentication()
+            Core.cleanModules()
+            synchronized(modules) {
+                modules.clear()
+                modules.putAll(selected)
+            }
+            run(modules)
+        } finally {
+            LegacyBiometric.cancelAuthentication()
+            Core.cleanModules()
+            synchronized(modules) {
+                modules.clear()
+                modules.putAll(original)
+            }
+            BiometricLoggerImpl.DEBUG = logging
         }
     }
 

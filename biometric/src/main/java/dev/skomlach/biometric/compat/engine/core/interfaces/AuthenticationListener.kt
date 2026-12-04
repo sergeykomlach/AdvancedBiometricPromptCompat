@@ -61,6 +61,18 @@ internal interface StatusAuthenticationListener : AuthenticationListener {
     fun onStatus(moduleTag: Int, status: SoftwarePromptStatus)
 }
 
+/** The provider has finished this request. Other factors may still be active. */
+internal interface TerminalAuthenticationListener : AuthenticationListener {
+    fun onTerminalFailure(moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?)
+}
+
+internal fun AuthenticationListener.onTerminalFailure(
+    moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?
+) {
+    if (this is TerminalAuthenticationListener) onTerminalFailure(moduleTag, reason, description)
+    else onFailure(moduleTag, reason, description)
+}
+
 internal fun AuthenticationListener.onStatus(moduleTag: Int, status: SoftwarePromptStatus) {
     if (this is StatusAuthenticationListener) onStatus(moduleTag, status)
     else onHelp(status.asLegacyHelpMessage())
