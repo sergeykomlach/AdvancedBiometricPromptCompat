@@ -54,6 +54,7 @@ class DeferredSoftwarePreparationTest {
         ready!!()
         assertEquals(listOf(false), results)
         assertFalse(gate.isPending)
+        assertTrue(gate.preparationCancellation.isCanceled)
     }
 
     @Test fun nativeSuccessOrCancelPreventsLatePreparationAndCapture() {
@@ -61,6 +62,7 @@ class DeferredSoftwarePreparationTest {
         gate.start({ gate.cancel() }, {}, { fail("must not prepare after native terminal result") },
             { fail("must not admit retired software") })
         assertFalse(gate.isPending)
+        assertTrue(gate.preparationCancellation.isCanceled)
     }
 
     @Test fun retiredFlowCannotJoinEvenIfPreparationCompletes() {

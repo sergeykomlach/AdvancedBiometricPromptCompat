@@ -5,6 +5,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ParallelSoftwareCaptureTest {
+    @Test fun anInteractivelyPreparedRouteCanJoinAnExistingCapture() {
+        val voice = BiometricType.BIOMETRIC_VOICE
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val capture = ParallelSoftwareCapture(setOf(voice))
+
+        assertEquals(listOf(fingerprint), capture.add(listOf(voice, fingerprint)))
+        assertTrue(capture.complete(fingerprint))
+        assertTrue(capture.complete(voice))
+        assertEquals(emptyList<BiometricType>(), capture.add(listOf(fingerprint)))
+        assertEquals(setOf(voice, fingerprint), capture.types)
+    }
+
     @Test fun failedOrSilentProviderDoesNotHoldOtherProviders() {
         val voice = BiometricType.BIOMETRIC_VOICE
         val face = BiometricType.BIOMETRIC_FACE

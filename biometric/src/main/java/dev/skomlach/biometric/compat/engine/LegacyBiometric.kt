@@ -24,6 +24,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.SurfaceView
+import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
 import dev.skomlach.biometric.compat.normalizeBiometricErrorDescription
@@ -76,6 +77,7 @@ import dev.skomlach.biometric.compat.impl.PendingAuthStart
 object LegacyBiometric {
     private const val INIT_AUTH_RETRY_DELAY_MS = 50L
     private const val INIT_AUTH_TIMEOUT_MS = 5000L
+    private const val SOFTWARE_PREPARATION_TIMEOUT_MS = 5_000L
     private val moduleHashMap =
         Collections.synchronizedMap(HashMap<BiometricModuleKey, BiometricModule>())
     private val customModuleHashMap =
@@ -763,15 +765,29 @@ object LegacyBiometric {
         excludedModuleTags: Set<Int>,
         onModuleSkipped: (SoftwareBiometricModule) -> Unit,
         callback: AbstractSoftwareBiometricManager.PreparationCallback,
-        isActive: () -> Boolean
+        isActive: () -> Boolean,
+        cancellationSignal: CancellationSignal? = null,
+        onUserActionDeferred: ((SoftwareBiometricModule) -> Unit)? = null
     ) {
-        readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post, isActive, {
+        if (!isActive()) return
+        val preparation = cancellationSignal?.let { signal ->
+            OwnedSoftwarePreparation(
+                callback, isActive, SOFTWARE_PREPARATION_TIMEOUT_MS, onUserActionDeferred == null,
+                ExecutorHelper::postDelayed, ExecutorHelper::removeCallbacks
+            ).also {
+                signal.setOnCancelListener(it::cancel)
+                it.start()
+            }
+        }
+        val isPreparing = preparation?.let { it::isActive } ?: isActive
+        val completion = preparation ?: callback
+        readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post, isPreparing, {
             selectAuthenticationModules(types.toList(), request.provider, enroll, excludedModuleTags)
                 .map { it.second }.filterIsInstance<SoftwareBiometricModule>().distinct()
         }) { prepared ->
             val modules = prepared.getOrElse {
                 e(it)
-                callback.onPreparationError(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, null)
+                completion.onPreparationError(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, null)
                 return@readOwnedAuthStatus
             }
             val skippedTags = excludedModuleTags.toMutableSet()
@@ -780,7 +796,7 @@ object LegacyBiometric {
                 when {
                     manager == null -> completion.onPrepared()
                     !enroll && manager.biometricType == BiometricType.BIOMETRIC_VOICE -> {
-                        readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post, isActive, {
+                        readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post, isPreparing, {
                             manager.getEnrollmentSnapshot().isConfirmedEmpty()
                         }) { snapshot ->
                             if (snapshot.getOrDefault(false)) completion.onPrepared()
@@ -789,8 +805,13 @@ object LegacyBiometric {
                     }
                     else -> manager.prepareForAuthentication(completion)
                 }
-            }, onModuleSkipped, callback, isActive,
-                ExecutorHelper::startOnBackground, ExecutorHelper::post) { failed ->
+            }, onModuleSkipped, completion, isPreparing,
+                dispatchFallback = ExecutorHelper::startOnBackground,
+                dispatchContinuation = ExecutorHelper::post,
+                onProviderException = { e(it) },
+                onProviderFinished = { preparation?.onProviderFinished() },
+                onUserActionDeferred = onUserActionDeferred
+            ) { failed ->
                 skippedTags += failed.tag()
                 getPreferredBiometricModule(failed.biometricMethod.biometricType, request.provider,
                     enroll, skippedTags) as? SoftwareBiometricModule

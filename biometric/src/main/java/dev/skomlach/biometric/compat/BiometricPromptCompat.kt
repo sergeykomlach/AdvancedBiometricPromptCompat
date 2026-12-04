@@ -2293,6 +2293,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         private val disabledModuleTags = Collections.synchronizedSet(HashSet<Int>())
         private val disabledBiometricTypes = Collections.synchronizedSet(HashSet<BiometricType>())
         internal var deferSoftwarePreparation = false
+        internal var waitingForSoftwareAfterNativePrompt = false
         internal var nativeErrorReceivedAt: Long? = null
         @Volatile internal var authFlowActive: () -> Boolean = { true }
         private val selectedRouteCache =
@@ -3069,6 +3070,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             observeWindowColors()
             authenticationStageTypes = null
             deferSoftwarePreparation = false
+            waitingForSoftwareAfterNativePrompt = false
             disabledModuleTags.clear()
             disabledBiometricTypes.clear()
             selectedRouteCache.beginFlow(authFlowId)

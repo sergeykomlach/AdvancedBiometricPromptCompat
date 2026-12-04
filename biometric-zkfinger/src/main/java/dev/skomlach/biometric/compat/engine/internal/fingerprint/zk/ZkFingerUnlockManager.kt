@@ -14,6 +14,7 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import androidx.core.content.ContextCompat
 import dev.skomlach.common.storage.editProtected
@@ -119,7 +120,15 @@ class ZkFingerUnlockManager(
     private var sessionConfig: ZkFingerConfig? = null
     @Volatile
     private var captureSession = newCaptureSession()
-    private var pendingUsbPermission: AtomicBoolean? = null
+    private data class UsbPermissionRequest(
+        val intent: PendingIntent,
+        val receiver: BroadcastReceiver,
+        val poll: Runnable,
+        val onCanceled: (() -> Unit)?
+    )
+
+    // Accessed only on the process-wide native worker.
+    private var pendingUsbPermission: UsbPermissionRequest? = null
 
     private fun newCaptureSession() = ZkFingerCaptureSession { action ->
         nativeHandler.post { action() }
@@ -128,7 +137,6 @@ class ZkFingerUnlockManager(
     private var authCallback: AuthenticationCallback? = null
     @Volatile
     private var fingerprintSensor: ZkFingerSdkBridge.Sensor? = null
-    private var usbReceiver: BroadcastReceiver? = null
     private var isEnrolling = false
     private var enrollmentTag = ""
     private var enrollmentSamples = mutableListOf<ByteArray>()
@@ -163,6 +171,9 @@ class ZkFingerUnlockManager(
     ) {
         val mainHandler = Handler(Looper.getMainLooper())
         val delivery = object : PreparationCallback() {
+            override fun onAwaitingUserAction(timeoutMillis: Long, cancel: Runnable): Boolean =
+                callback.onAwaitingUserAction(timeoutMillis, cancel)
+
             override fun onPrepared() {
                 mainHandler.post { callback.onPrepared() }
             }
@@ -170,12 +181,15 @@ class ZkFingerUnlockManager(
             override fun onPreparationError(errMsgId: Int, errString: CharSequence?) {
                 mainHandler.post { callback.onPreparationError(errMsgId, errString) }
             }
+
+            override fun onPreparationCanceled() {
+                mainHandler.post { callback.onPreparationCanceled() }
+            }
         }
         nativeHandler.post { prepareOnWorker(delivery) }
     }
 
     private fun prepareOnWorker(callback: PreparationCallback) {
-        clearPendingUsbPermission()
         try {
             if (sdkOrNull() == null) {
                 callback.onPreparationError(
@@ -214,7 +228,9 @@ class ZkFingerUnlockManager(
                         CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
                         localized(R.string.biometriccompat_zkfinger_help_sensor_unavailable)
                     )
-                }
+                },
+                onCanceled = callback::onPreparationCanceled,
+                preparation = callback
             )
         } catch (e: Throwable) {
             LogCat.logException(e)
@@ -416,153 +432,115 @@ class ZkFingerUnlockManager(
         targetDevice: UsbDevice,
         onGranted: (UsbDevice) -> Unit,
         onDenied: () -> Unit,
-        onDetached: () -> Unit
+        onDetached: () -> Unit,
+        onCanceled: (() -> Unit)? = null,
+        preparation: PreparationCallback? = null
     ) {
         val manager = usbManager() ?: run {
             onDetached()
             return
         }
-        pendingUsbPermission?.set(true)
-        val completed = AtomicBoolean(false).also { pendingUsbPermission = it }
-        val completeGranted = { device: UsbDevice ->
-            if (completed.compareAndSet(false, true)) {
-                unregisterUsbReceiver()
-                onGranted(device)
-            }
-        }
-        val completeDenied = {
-            if (completed.compareAndSet(false, true)) {
-                unregisterUsbReceiver()
-                onDenied()
-            }
-        }
-        val completeDetached = {
-            if (completed.compareAndSet(false, true)) {
-                unregisterUsbReceiver()
-                onDetached()
-            }
-        }
-
-        registerUsbReceiver(targetDevice, completeGranted, completeDenied, completeDetached)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    // UsbManager adds EXTRA_DEVICE and EXTRA_PERMISSION_GRANTED to the
-                    // permission result. This PendingIntent must stay mutable for that
-                    // platform flow; the receiver still validates action and VID/PID.
-                    PendingIntent.FLAG_MUTABLE
-                } else {
-                    0
-                }
+        val preparationCanceled = AtomicBoolean(false)
+        val action = resolveZkPermissionAction(context.packageName, UUID.randomUUID())
+        // UsbManager fills EXTRA_DEVICE and EXTRA_PERMISSION_GRANTED at delivery.
+        val flags = PendingIntent.FLAG_ONE_SHOT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
         val permissionIntent = PendingIntent.getBroadcast(
-            context,
-            resolveZkPermissionRequestCode(
-                vendorId = targetDevice.vendorId,
-                productId = targetDevice.productId,
-                deviceIndex = effectiveConfig.deviceIndex
-            ),
-            Intent(resolveZkPermissionAction(context.packageName)).setPackage(context.packageName),
-            flags
+            context, 0, Intent(action).setPackage(context.packageName), flags
         )
-        manager.requestPermission(targetDevice, permissionIntent)
-        pollUsbPermissionResult(
-            targetDevice,
-            System.currentTimeMillis() + USB_PERMISSION_TIMEOUT_MS,
-            completed,
-            completeGranted,
-            completeDenied,
-            completeDetached
-        )
-    }
-
-    private fun registerUsbReceiver(
-        targetDevice: UsbDevice,
-        onGranted: (UsbDevice) -> Unit,
-        onDenied: () -> Unit,
-        onDetached: () -> Unit
-    ) {
-        unregisterUsbReceiver()
-        val filter = IntentFilter().apply {
-            addAction(resolveZkPermissionAction(context.packageName))
-            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        val deadline = SystemClock.elapsedRealtime() + USB_PERMISSION_TIMEOUT_MS
+        fun complete(result: () -> Unit) {
+            clearPendingUsbPermission(notifyCancellation = false)
+            if (!preparationCanceled.get()) result()
         }
-        usbReceiver = object : BroadcastReceiver() {
+        fun completeIfReady(denyIfMissingPermission: Boolean): Boolean {
+            val state = try {
+                manager.currentAttachment(targetDevice)?.let { it to manager.hasPermission(it) }
+            } catch (error: RuntimeException) {
+                LogCat.logException(error)
+                null
+            }
+            val result: () -> Unit = when {
+                state == null -> onDetached
+                state.second -> ({ onGranted(state.first) })
+                denyIfMissingPermission -> onDenied
+                else -> return false
+            }
+            complete(result)
+            return true
+        }
+        val receiver = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context, intent: Intent) {
-                val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
-                }
-                if (device?.vendorId != targetDevice.vendorId ||
-                    device.productId != targetDevice.productId
-                ) {
+                if (pendingUsbPermission?.receiver !== this || preparationCanceled.get()) return
+                if (intent.action != action && intent.action != UsbManager.ACTION_USB_DEVICE_DETACHED) return
+                val device = try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                    }
+                } catch (_: RuntimeException) {
                     return
                 }
-                val action = intent.action
-                val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-                nativeHandler.post {
-                    if (usbReceiver !== this) return@post
-                    when (action) {
-                        resolveZkPermissionAction(context.packageName) -> {
-                            if (granted) {
-                                onGranted(device)
-                            } else {
-                                onDenied()
-                            }
-                        }
-
-                        UsbManager.ACTION_USB_DEVICE_DETACHED -> onDetached()
-                    }
+                if (device?.matchesAttachment(targetDevice) != true) return
+                if (intent.action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
+                    complete(onDetached)
+                    return
+                }
+                completeIfReady(!intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false))
+            }
+        }
+        val poll = object : Runnable {
+            override fun run() {
+                if (pendingUsbPermission?.poll !== this || preparationCanceled.get()) return
+                if (!completeIfReady(SystemClock.elapsedRealtime() >= deadline)) {
+                    nativeHandler.postDelayed(this, USB_PERMISSION_POLL_INTERVAL_MS)
                 }
             }
         }
-        ContextCompat.registerReceiver(
-            context,
-            usbReceiver,
-            filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        val request = UsbPermissionRequest(permissionIntent, receiver, poll, onCanceled)
+        if (preparation != null) {
+            val cancel = Runnable {
+                preparationCanceled.set(true)
+                nativeHandler.post {
+                    if (pendingUsbPermission === request) clearPendingUsbPermission(notifyCancellation = false)
+                }
+            }
+            if (!preparation.onAwaitingUserAction(USB_PERMISSION_TIMEOUT_MS, cancel)) {
+                permissionIntent.cancel()
+                preparation.onPreparationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, null)
+                return
+            }
+            if (preparationCanceled.get()) {
+                permissionIntent.cancel()
+                return
+            }
+        }
+        clearPendingUsbPermission()
+        pendingUsbPermission = request
+        try {
+            val filter = IntentFilter(action).apply { addAction(UsbManager.ACTION_USB_DEVICE_DETACHED) }
+            ContextCompat.registerReceiver(
+                context, receiver, filter, null, nativeHandler, ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            if (preparationCanceled.get()) {
+                clearPendingUsbPermission(notifyCancellation = false)
+                return
+            }
+            manager.requestPermission(targetDevice, permissionIntent)
+            nativeHandler.postDelayed(poll, USB_PERMISSION_POLL_INTERVAL_MS)
+        } catch (error: Exception) {
+            clearPendingUsbPermission(notifyCancellation = false)
+            throw error
+        }
     }
 
-    private fun pollUsbPermissionResult(
-        targetDevice: UsbDevice,
-        deadline: Long,
-        completed: AtomicBoolean,
-        onGranted: (UsbDevice) -> Unit,
-        onDenied: () -> Unit,
-        onDetached: () -> Unit
-    ) {
-        nativeHandler.postDelayed(
-            {
-                if (completed.get()) return@postDelayed
-                val device = findSupportedDevice()
-                if (device == null ||
-                    device.vendorId != targetDevice.vendorId ||
-                    device.productId != targetDevice.productId
-                ) {
-                    onDetached()
-                    return@postDelayed
-                }
-                if (hasUsbPermission(device)) {
-                    onGranted(device)
-                    return@postDelayed
-                }
-                if (System.currentTimeMillis() >= deadline) {
-                    onDenied()
-                    return@postDelayed
-                }
-                pollUsbPermissionResult(
-                    targetDevice,
-                    deadline,
-                    completed,
-                    onGranted,
-                    onDenied,
-                    onDetached
-                )
-            },
-            USB_PERMISSION_POLL_INTERVAL_MS
-        )
-    }
+    private fun UsbManager.currentAttachment(target: UsbDevice): UsbDevice? =
+        deviceList[target.deviceName]?.takeIf { it.matchesAttachment(target) }
+
+    private fun UsbDevice.matchesAttachment(target: UsbDevice): Boolean =
+        deviceName == target.deviceName && vendorId == target.vendorId && productId == target.productId
 
     private fun openDevice(device: UsbDevice) {
         if (!isSessionActive.get()) return
@@ -844,16 +822,13 @@ class ZkFingerUnlockManager(
         return usbManager()?.hasPermission(device) == true
     }
 
-    private fun unregisterUsbReceiver() {
-        val receiver = usbReceiver ?: return
-        runCatching { context.unregisterReceiver(receiver) }
-        usbReceiver = null
-    }
-
-    private fun clearPendingUsbPermission() {
-        pendingUsbPermission?.set(true)
+    private fun clearPendingUsbPermission(notifyCancellation: Boolean = true) {
+        val request = pendingUsbPermission ?: return
         pendingUsbPermission = null
-        unregisterUsbReceiver()
+        nativeHandler.removeCallbacks(request.poll)
+        runCatching { context.unregisterReceiver(request.receiver) }
+        runCatching { request.intent.cancel() }
+        if (notifyCancellation) request.onCanceled?.invoke()
     }
 
     private fun nextEnrollmentTag(): String {

@@ -201,7 +201,7 @@ object Connection {
     }
 
     internal fun refreshAndGetState(): NetworkState {
-        connectionStateListener.refreshState()
+        connectionStateListener.refreshForCaller()
         requestPolicyRead()
         return internetMonitor.read()
     }

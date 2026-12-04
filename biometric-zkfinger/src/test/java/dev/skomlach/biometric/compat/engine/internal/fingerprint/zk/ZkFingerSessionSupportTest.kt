@@ -1,8 +1,10 @@
 package dev.skomlach.biometric.compat.engine.internal.fingerprint.zk
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.UUID
 
 class ZkFingerSessionSupportTest {
     @org.junit.Test
@@ -27,34 +29,16 @@ class ZkFingerSessionSupportTest {
     }
 
     @Test
-    fun `resolveZkPermissionAction is stable for package name`() {
+    fun `each USB request uses a separate package-scoped broadcast action`() {
+        val first = UUID(0, 1)
+        val second = UUID(0, 2)
         assertEquals(
-            "dev.skomlach.sample.dev.skomlach.biometric.zkfinger.USB_PERMISSION",
-            resolveZkPermissionAction("dev.skomlach.sample")
+            "dev.skomlach.sample.dev.skomlach.biometric.zkfinger.USB_PERMISSION.$first",
+            resolveZkPermissionAction("dev.skomlach.sample", first)
         )
-    }
-
-    @Test
-    fun `resolveZkPermissionRequestCode is deterministic`() {
-        assertEquals(
-            7_231_838,
-            resolveZkPermissionRequestCode(
-                vendorId = 6997,
-                productId = 41,
-                deviceIndex = 3
-            )
-        )
-        assertEquals(
-            resolveZkPermissionRequestCode(
-                vendorId = 6997,
-                productId = 41,
-                deviceIndex = 3
-            ),
-            resolveZkPermissionRequestCode(
-                vendorId = 6997,
-                productId = 41,
-                deviceIndex = 3
-            )
+        assertNotEquals(
+            resolveZkPermissionAction("dev.skomlach.sample", first),
+            resolveZkPermissionAction("dev.skomlach.sample", second)
         )
     }
 }

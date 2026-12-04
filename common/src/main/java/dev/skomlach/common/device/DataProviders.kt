@@ -24,6 +24,7 @@ import android.util.JsonToken
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.logging.LogCat
 import dev.skomlach.common.misc.ExecutorHelper
+import dev.skomlach.common.misc.HexUtils
 import dev.skomlach.common.network.LibraryNetworkPolicy
 import dev.skomlach.common.network.NetworkApi
 import dev.skomlach.common.translate.BoundedWebResponse
@@ -39,11 +40,13 @@ import java.io.StringReader
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
 object DataProviders {
+    internal const val CACHE_FORMAT_VERSION = 2
 
     internal fun extractFileNameFromUrl(urlStr: String?): String {
         require(!urlStr.isNullOrBlank()) { "URL is empty" }
@@ -93,6 +96,13 @@ object DataProviders {
         return sanitizeCacheFileName(fileName, urlStr)
     }
 
+    private fun catalogueNameOrNull(url: String): String? = try {
+        extractFileNameFromUrl(url)
+    } catch (_: IllegalArgumentException) {
+        LogCat.logError("Invalid device dataset URL")
+        null
+    }
+
     internal fun sanitizeCacheFileName(rawName: String?, fallbackSeed: String = "cache"): String {
         val lastSegment = rawName
             ?.substringAfterLast("/")
@@ -112,10 +122,11 @@ object DataProviders {
     }
 
     internal suspend fun checkCacheAwaited(url: String): Boolean {
+        val fileName = catalogueNameOrNull(url) ?: return false
         if (!LibraryNetworkPolicy.deviceDatasetRefreshEnabled) return false
         val pending = synchronized(cacheLoads) {
             cacheLoads[url] ?: ExecutorHelper.scope.async(refreshDispatcher, start = CoroutineStart.LAZY) {
-                refreshCache(url)
+                refreshCache(url, fileName)
             }.also { request ->
                 cacheLoads[url] = request
                 request.invokeOnCompletion {
@@ -129,18 +140,15 @@ object DataProviders {
         return pending.await()
     }
 
-    private suspend fun refreshCache(url: String): Boolean {
-        val fileName = extractFileNameFromUrl(url)
+    private suspend fun refreshCache(url: String, fileName: String): Boolean {
         try {
-            val file = cacheFile(fileName)
-            val fresh = file.isFile && kotlin.math.abs(System.currentTimeMillis() - file.lastModified()) <
-                TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_DAYS_FILES)
-            if (fresh && readCache(fileName) != null) return true
+            val file = cacheFile(url)
+            if (readCache(file, fileName, requireFresh = true) != null) return true
             // CHECKING is unknown, not a confirmed offline result. Suspend without blocking
             // a worker until the first verdict; no success timestamp is written on a skip.
             if (!DeviceCacheRefresh.awaitInternet(NetworkApi.networkState)) return false
             val data = LocalizationHelper.fetchFromWeb(url) ?: return false
-            return saveToCache(data, fileName)
+            return saveToCache(data, file, fileName)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -156,13 +164,13 @@ object DataProviders {
         acceptCached: (T) -> Boolean = { true },
         find: (String) -> T?
     ): T? {
-        val fileName = extractFileNameFromUrl(url)
-        readCache(fileName)?.let { cached ->
-            try {
+        val fileName = catalogueNameOrNull(url) ?: return null
+        try {
+            readCache(cacheFile(url), fileName)?.let { cached ->
                 find(cached)?.takeIf(acceptCached)?.let { return it }
-            } catch (error: Exception) {
-                LogCat.logError("Device dataset cache lookup failed: ${error.javaClass.simpleName}")
             }
+        } catch (error: Exception) {
+            LogCat.logError("Device dataset cache lookup failed: ${error.javaClass.simpleName}")
         }
         try {
             return AndroidContext.appContext.assets.open("devices/$fileName").use { stream ->
@@ -174,10 +182,11 @@ object DataProviders {
         return null
     }
 
-    private fun readCache(name: String): String? {
+    private fun readCache(file: File, name: String, requireFresh: Boolean = false): String? {
         try {
-            val file = cacheFile(name)
             if (!file.isFile) return null
+            if (requireFresh && kotlin.math.abs(System.currentTimeMillis() - file.lastModified()) >=
+                TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_DAYS_FILES)) return null
             val data = file.inputStream().use(BoundedWebResponse::readUtf8) ?: return null
             return data.takeIf { isUsableCatalogue(name, it) }
         } catch (error: Exception) {
@@ -186,18 +195,22 @@ object DataProviders {
         return null
     }
 
-    private fun cacheFile(name: String): File {
-        val directory = AndroidContext.appContext.cacheDir.canonicalFile
-        val file = File(directory, name)
+    private fun cacheFile(url: String): File {
+        // Basename-only files from older builds cannot be attributed to a source URL.
+        val directory = File(AndroidContext.appContext.cacheDir.canonicalFile, "device-datasets-v$CACHE_FORMAT_VERSION")
+        val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(StandardCharsets.UTF_8))
+        val file = File(directory, "${HexUtils.bytesToHex(digest)}.json")
         check(file.canonicalFile == file) { "Unsafe device dataset cache path" }
         return file
     }
 
-    private fun saveToCache(data: String, name: String): Boolean {
+    private fun saveToCache(data: String, file: File, name: String): Boolean {
         if (!isUsableCatalogue(name, data)) return false
         return try {
-            val file = cacheFile(name)
-            val temporary = File.createTempFile("device-dataset-", ".tmp", file.parentFile)
+            check(file.canonicalFile == file) { "Unsafe device dataset cache path" }
+            val directory = checkNotNull(file.parentFile)
+            if (!directory.isDirectory && !directory.mkdir() && !directory.isDirectory) return false
+            val temporary = File.createTempFile("device-dataset-", ".tmp", directory)
             try {
                 temporary.bufferedWriter(StandardCharsets.UTF_8).use { it.write(data) }
                 temporary.renameTo(file)

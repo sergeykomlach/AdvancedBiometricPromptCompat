@@ -18,6 +18,8 @@
  */
 package dev.skomlach.common.device
 
+import android.content.SharedPreferences
+import androidx.core.content.edit
 import dev.skomlach.common.network.InternetAccess
 import dev.skomlach.common.network.NetworkState
 import kotlinx.coroutines.CoroutineScope
@@ -29,11 +31,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Commits a check timestamp only after every dataset was successfully checked or refreshed. */
 internal class DeviceCacheRefresh {
     private val running = AtomicBoolean(false)
+
+    fun startIfDue(
+        preferences: SharedPreferences,
+        scope: CoroutineScope,
+        refreshes: List<suspend () -> Boolean>,
+        now: () -> Long = System::currentTimeMillis
+    ): Job? {
+        // A successful check for the basename cache cannot certify the URL-scoped files.
+        val timestampKey = "timestampCacheV${DataProviders.CACHE_FORMAT_VERSION}"
+        val checked = preferences.getLong(timestampKey, 0L)
+        if (checked != 0L && now() - checked <= TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_CACHE_DAYS)) return null
+        return start(scope, refreshes) { preferences.edit { putLong(timestampKey, now()) } }
+    }
 
     fun start(scope: CoroutineScope, refreshes: List<suspend () -> Boolean>, onSuccess: () -> Unit): Job? {
         if (!running.compareAndSet(false, true)) return null

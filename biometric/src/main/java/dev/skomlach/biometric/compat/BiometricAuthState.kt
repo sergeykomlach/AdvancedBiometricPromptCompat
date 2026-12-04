@@ -21,7 +21,9 @@ package dev.skomlach.biometric.compat
 
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModuleState
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 internal fun BiometricAuthRequest.stateCacheKey(name: String): String {
     return "$name-$api-$type-$provider"
@@ -345,6 +347,30 @@ internal fun <T> readOwnedAuthStatus(
             if (ownsFlow()) deliver(result)
         })
     })
+}
+
+internal fun <T> readOwnedAuthStatusWithDeadline(
+    dispatchBackground: (Runnable) -> Unit,
+    dispatchMain: (Runnable) -> Unit,
+    scheduleDeadline: (Runnable) -> Unit,
+    removeDeadline: (Runnable) -> Unit,
+    ownsFlow: () -> Boolean,
+    read: () -> T,
+    deliver: (Result<T>) -> Unit
+) {
+    val pending = AtomicReference<((Result<T>) -> Unit)?>(deliver)
+    val deadline = Runnable {
+        val callback = pending.getAndSet(null)
+        if (callback != null && ownsFlow()) {
+            callback(Result.failure(TimeoutException("Biometric preflight status timed out")))
+        }
+    }
+    scheduleDeadline(deadline)
+    readOwnedAuthStatus(dispatchBackground, dispatchMain, { pending.get() != null && ownsFlow() }, read) { result ->
+        val callback = pending.getAndSet(null) ?: return@readOwnedAuthStatus
+        removeDeadline(deadline)
+        callback(result)
+    }
 }
 
 /**

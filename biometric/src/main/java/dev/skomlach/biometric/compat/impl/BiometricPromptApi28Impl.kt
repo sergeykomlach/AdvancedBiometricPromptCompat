@@ -32,6 +32,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.biometric.BiometricPrompt.PromptInfo
 import androidx.core.content.ContextCompat
+import androidx.core.os.CancellationSignal
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -76,6 +77,7 @@ import dev.skomlach.biometric.compat.utils.DevicesWithKnownBugs
 import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
 import dev.skomlach.biometric.compat.SelectedBiometricRoute
 import dev.skomlach.biometric.compat.readOwnedAuthStatus
+import dev.skomlach.biometric.compat.readOwnedAuthStatusWithDeadline
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.compat.utils.Vibro
 import dev.skomlach.biometric.compat.utils.activityView.IconStateHelper
@@ -112,6 +114,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     companion object {
         private const val PROMPT_CRYPTO_KEY = "BiometricPromptCompat"
         private const val PROMPT_VERIFICATION_KEY = "BiometricPromptCompatCallbackVerification"
+        private const val DEFERRED_PREPARATION_TIMEOUT_MS = 5_000L
     }
 
     @Volatile private var legacySessionOwner = Any()
@@ -130,6 +133,8 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     private var admittedSoftwareRoutes: Map<BiometricType, SelectedBiometricRoute> = emptyMap()
     private var deferredCandidatesAtStart: Set<BiometricType> = emptySet()
     private var deferredSkippedTags: Set<Int> = emptySet()
+    private var deferredUserActionTypes: Set<BiometricType> = emptySet()
+    @Volatile private var userActionPreparation: CancellationSignal? = null
     private var softwareEnrollTargetsAtStart: Set<BiometricType> = emptySet()
     private val pendingPromptCryptoObject = AtomicReference<BiometricCryptoObject?>(null)
     private val isDeviceCredentialAllowed: Boolean
@@ -253,6 +258,9 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                         }
                         cancelAuth()
                         return@Runnable
+                    }
+                    if (deferredPreparation?.isPending == true || deferredUserActionTypes.isNotEmpty()) {
+                        builder.waitingForSoftwareAfterNativePrompt = true
                     }
                     // Native errors are terminal. Retrying only UI leaves a dead prompt pending;
                     // vendor errors must still allow the independent legacy ANY branch to finish.
@@ -435,7 +443,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         nativePrimaryTypes = builder.getPrimaryAvailableTypes().intersect(builder.getAuthenticationExecutionTypes())
         admittedSoftwareRoutes = emptyMap()
         deferredSkippedTags = emptySet()
-        deferredPreparation?.cancel()
+        cancelDeferredPreparation()
         val sessionToken = authSessionToken
         deferredPreparation = if (builder.deferSoftwarePreparation) DeferredSoftwarePreparation(
             { ownsActiveSession(sessionToken) },
@@ -506,7 +514,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     }
 
     override fun cancelAuthentication() {
-        deferredPreparation?.cancel()
+        cancelDeferredPreparation()
         legacySessionOwner = Any()
         authSessionState.invalidate()
         authSessionToken = -1L
@@ -579,21 +587,23 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 scheduleTimeout = { expire ->
                     Runnable { expire() }.also {
                         preparationTimeout = it
-                        ExecutorHelper.postDelayed(it, 5_000L)
+                        ExecutorHelper.postDelayed(it, DEFERRED_PREPARATION_TIMEOUT_MS)
                     }
                 },
                 prepare = { ready -> prepareDeferredSoftware(deferred, ready) },
                 onFinished = { ready ->
-                    if (!ready) admittedSoftwareRoutes = emptyMap()
-                    val excluded = LinkedHashSet<BiometricType>()
-                    applyDeferredSoftwareAdmission(
-                        deferredCandidatesAtStart, nativePrimaryTypes, admittedSoftwareRoutes.keys,
-                        { true }, { excluded.add(it) }
-                    )
-                    builder.publishDeferredRoutes(admittedSoftwareRoutes, excluded)
-                    availableTypesAtStart = availableTypesAtStart + admittedSoftwareRoutes.keys
+                    if (!ready) {
+                        admittedSoftwareRoutes = emptyMap()
+                        deferredUserActionTypes = emptySet()
+                    }
+                    publishPreparedSoftware()
                     // No new native authenticate: join the secondary branch only.
                     if (systemPromptStarted.get()) startPreparedSoftware()
+                    else if (hardwareConfirmation == AuthResult.AuthResultState.FATAL_ERROR &&
+                        deferredUserActionTypes.isNotEmpty()
+                    ) {
+                        startParallelCapture(remainingSecondaryTypes().filter(::canPrepareInBackground))
+                    }
                     checkAuthResult(AuthResult.AuthResultState.FATAL_ERROR, null, fromSystemPrompt = false)
                 }
             )
@@ -607,53 +617,19 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     }
 
     private fun prepareDeferredSoftware(gate: DeferredSoftwarePreparation, ready: () -> Unit) {
-        val nativeTypes = nativePrimaryTypes
-        val skipped = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Int, Boolean>())
         ExecutorHelper.startOnBackground {
             if (!gate.canContinue) return@startOnBackground
             try {
                 SoftwareBiometricPromptRegistry.prepareInitial(
                     builder.getBiometricAuthRequest().type, builder.getContext(), { gate.canContinue }
                 ) {
-                    ExecutorHelper.startOnBackground prepare@{
-                        if (!gate.canContinue) return@prepare
-                        try {
-                            val types = eligibleDeferredSoftwareRoutes(nativeTypes, skipped).keys
-                            LegacyBiometric.prepareSoftwareModulesForAuthentication(
-                                builder.getBiometricAuthRequest(), types, false,
-                                builder.getDisabledModuleTags(),
-                                onModuleSkipped = { if (gate.canContinue) skipped.add(it.tag()) },
-                                callback = object : AbstractSoftwareBiometricManager.PreparationCallback() {
-                                    override fun onPrepared() {
-                                        ExecutorHelper.startOnBackground refresh@{
-                                            if (!gate.canContinue) return@refresh
-                                            val admitted = runCatching {
-                                                eligibleDeferredSoftwareRoutes(nativeTypes, skipped).filterKeys { it in types }
-                                            }.onFailure { e(it) }.getOrDefault(emptyMap())
-                                            ExecutorHelper.post {
-                                                if (gate.canContinue) {
-                                                    admittedSoftwareRoutes = admitted
-                                                    deferredSkippedTags = skipped.toSet()
-                                                    ready()
-                                                }
-                                            }
-                                        }
-                                    }
-                                    override fun onPreparationError(errMsgId: Int, errString: CharSequence?) {
-                                        ExecutorHelper.post { if (gate.canContinue) ready() }
-                                    }
-                                    override fun onPreparationCanceled() {
-                                        ExecutorHelper.post { if (gate.canContinue) ready() }
-                                    }
-                                },
-                                isActive = { gate.canContinue }
-                            )
-                        } catch (error: Exception) {
-                            e(error)
-                            ExecutorHelper.post { if (gate.canContinue) ready() }
-                        } catch (error: LinkageError) {
-                            e(error)
-                            ExecutorHelper.post { if (gate.canContinue) ready() }
+                    ExecutorHelper.post {
+                        if (!gate.canContinue) return@post
+                        prepareDeferredRoutes({ gate.canContinue }, gate.preparationCancellation) { prepared ->
+                            admittedSoftwareRoutes = prepared.routes
+                            deferredSkippedTags = prepared.skippedTags
+                            deferredUserActionTypes = prepared.userActionTypes
+                            ready()
                         }
                     }
                 }
@@ -665,6 +641,114 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 ExecutorHelper.post { if (gate.canContinue) ready() }
             }
         }
+    }
+
+    private data class PreparedDeferredRoutes(
+        val routes: Map<BiometricType, SelectedBiometricRoute>,
+        val skippedTags: Set<Int>,
+        val userActionTypes: Set<BiometricType>
+    )
+
+    private fun prepareDeferredRoutes(
+        isActive: () -> Boolean,
+        cancellation: CancellationSignal,
+        userActionTypes: Set<BiometricType>? = null,
+        onFinished: (PreparedDeferredRoutes) -> Unit
+    ) {
+        val nativeTypes = nativePrimaryTypes
+        val skipped = deferredSkippedTags.toMutableSet()
+        val waiting = LinkedHashSet<BiometricType>()
+        fun finish(routes: Map<BiometricType, SelectedBiometricRoute> = emptyMap()) {
+            if (isActive()) onFinished(PreparedDeferredRoutes(routes, skipped.toSet(), waiting.toSet()))
+        }
+        fun <T> readStatus(read: () -> T, deliver: (Result<T>) -> Unit) = readOwnedAuthStatusWithDeadline(
+            ExecutorHelper::startOnBackground, ExecutorHelper::post,
+            { ExecutorHelper.postDelayed(it, DEFERRED_PREPARATION_TIMEOUT_MS) }, ExecutorHelper::removeCallbacks,
+            isActive, read, deliver
+        )
+        val excluded = skipped.toSet()
+        readStatus({
+            eligibleDeferredSoftwareRoutes(nativeTypes, excluded).keys
+                .filter { userActionTypes == null || it in userActionTypes }
+        }) { selected ->
+            val types = selected.getOrElse { error ->
+                e(error)
+                finish()
+                return@readStatus
+            }
+            if (types.isEmpty() || userActionTypes != null && builder.getActivity() == null) {
+                finish()
+                return@readStatus
+            }
+            LegacyBiometric.prepareSoftwareModulesForAuthentication(
+                builder.getBiometricAuthRequest(), types, false,
+                builder.getDisabledModuleTags() + excluded,
+                onModuleSkipped = { skipped.add(it.tag()) },
+                callback = object : AbstractSoftwareBiometricManager.PreparationCallback() {
+                    override fun onPrepared() {
+                        val rejected = skipped.toSet()
+                        val needsInteraction = waiting.toSet()
+                        readStatus({
+                            eligibleDeferredSoftwareRoutes(nativeTypes, rejected)
+                                .filterKeys { it in types && it !in needsInteraction }
+                        }) { routes ->
+                            finish(routes.onFailure { e(it) }.getOrDefault(emptyMap()))
+                        }
+                    }
+
+                    override fun onPreparationError(errMsgId: Int, errString: CharSequence?) = finish()
+                    override fun onPreparationCanceled() = finish()
+                },
+                isActive = isActive,
+                cancellationSignal = cancellation,
+                onUserActionDeferred = if (userActionTypes == null) {
+                    { module -> waiting.add(module.biometricMethod.biometricType) }
+                } else null
+            )
+        }
+    }
+
+    private fun publishPreparedSoftware() {
+        val excluded = LinkedHashSet<BiometricType>()
+        applyDeferredSoftwareAdmission(
+            deferredCandidatesAtStart, nativePrimaryTypes, admittedSoftwareRoutes.keys,
+            { true }, { excluded.add(it) }
+        )
+        builder.publishDeferredRoutes(admittedSoftwareRoutes, excluded)
+        availableTypesAtStart = availableTypesAtStart + admittedSoftwareRoutes.keys
+    }
+
+    private fun startDeferredUserAction() {
+        detachSystemAuthCallback()
+        val types = deferredUserActionTypes
+        deferredUserActionTypes = emptySet()
+        val token = authSessionToken
+        val cancellation = CancellationSignal()
+        userActionPreparation = cancellation
+        builder.waitingForSoftwareAfterNativePrompt = true
+        prepareDeferredRoutes(
+            { ownsActiveSession(token) && userActionPreparation === cancellation },
+            cancellation, types
+        ) { prepared ->
+            userActionPreparation = null
+            admittedSoftwareRoutes = admittedSoftwareRoutes + prepared.routes
+            deferredSkippedTags = prepared.skippedTags
+            publishPreparedSoftware()
+            // Ready background routes can join a batch already capturing, without restarting it.
+            if (parallelCapture?.types.orEmpty().any { it in remainingSecondaryTypes() }) {
+                startParallelCapture(prepared.routes.keys.filter(::canPrepareInBackground))
+            }
+            checkAuthResult(AuthResult.AuthResultState.FATAL_ERROR, null, fromSystemPrompt = false)
+        }
+    }
+
+    private fun cancelDeferredPreparation() {
+        deferredPreparation?.cancel()
+        val cancellation = userActionPreparation
+        userActionPreparation = null
+        deferredUserActionTypes = emptySet()
+        builder.waitingForSoftwareAfterNativePrompt = false
+        cancellation?.cancel()
     }
 
     private fun eligibleDeferredSoftwareRoutes(
@@ -685,11 +769,14 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         val plan = planApi28StartAuthStage(
             remainingPrimaryTypes(), types, builder::selectedRoute,
             ::requiresReadyExtrasBeforeAuthentication,
-            { SoftwareBiometricPromptRegistry.resolve(it, builder.getContext())?.supportsBackgroundPreparation(false) == true }
+            ::canPrepareInBackground
         )
         if (plan.backgroundPreparationTypes.isNotEmpty()) startParallelCapture(plan.backgroundPreparationTypes)
         startLegacyAuth(plan.legacyAuthTypes)
     }
+
+    private fun canPrepareInBackground(type: BiometricType): Boolean =
+        preparedSoftwareRuntime(type)?.supportsBackgroundPreparation(false) == true
 
     private fun startLegacyAuth(types: List<BiometricType>, extras: android.os.Bundle? = null) {
         if (types.isNotEmpty()) {
@@ -717,18 +804,16 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     }
 
     private fun startParallelCapture(types: List<BiometricType>) {
-        if (parallelCapture != null || !authSessionState.owns(authSessionToken)) return
-        d("BiometricPromptApi28Impl.startParallelCapture(): $types")
+        if (types.isEmpty() || !ownsActiveSession(authSessionToken)) return
         val sessionToken = authSessionToken
-        val capture = ParallelSoftwareCapture(types.toSet())
-        parallelCapture = capture
+        val capture = parallelCapture ?: ParallelSoftwareCapture(emptySet()).also { parallelCapture = it }
+        val added = capture.add(types)
+        if (added.isEmpty()) return
+        d("BiometricPromptApi28Impl.startParallelCapture(): $added")
         fun active() = authSessionState.owns(sessionToken) && parallelCapture === capture
-        for (type in types) {
+        for (type in added) {
             if (!active()) break
-            val delegate = SoftwareBiometricPromptRegistry.resolve(
-                type,
-                builder.getContext()
-            )
+            val delegate = preparedSoftwareRuntime(type)
                 ?.createPrompt(
                 SoftwareBiometricPromptHost(
                     context = builder.getContext().applicationContext,
@@ -812,6 +897,11 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         )
             ?.requiresReadyExtrasBeforeAuthentication == true
     }
+
+    // This route was checked by the background preflight or admitted deferred preparation.
+    private fun preparedSoftwareRuntime(type: BiometricType) =
+        (builder.selectedRoute(type)?.module as? SoftwareBiometricModule)?.runtime
+            ?.takeIf { !it.isRetired && it.promptFactory?.biometricType == type }
 
     @SuppressLint("RestrictedApi")
     private fun showSystemUi(biometricPrompt: BiometricPrompt) {
@@ -971,7 +1061,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
 
     override fun stopAuth() {
         promptCryptoPreparation = null
-        deferredPreparation?.cancel()
+        cancelDeferredPreparation()
         updateSystemPromptStarted(false)
         parallelCapture = null
         parallelDelegates.forEach { it.dispose() }
@@ -1136,13 +1226,17 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         if (builder.enroll && !fromSystemPrompt && normalizedAuthResult == AuthResult.AuthResultState.SUCCESS) {
             normalizedModule?.let { builder.markEnrollConfirmedResults(setOf(it)) }
         }
+        val initialPreparationPending = deferredPreparation?.isPending == true
+        val canStartUserAction = !initialPreparationPending &&
+            hardwareConfirmation == AuthResult.AuthResultState.FATAL_ERROR && deferredUserActionTypes.isNotEmpty()
+        val preparationPending = initialPreparationPending || userActionPreparation != null || canStartUserAction
         val completion = resolveApi28Completion(
             builder.getBiometricAuthRequest().confirmation,
             availableTypesAtStart,
             softwareEnrollTargetsAtStart,
             hardwareConfirmation,
             authFinished,
-            softwarePreparationPending = deferredPreparation?.isPending == true
+            softwarePreparationPending = preparationPending
         )
         if (completion != AuthenticationCompletion.PENDING) {
             if (completion == AuthenticationCompletion.SUCCEEDED) {
@@ -1176,13 +1270,16 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             }
 
 
-        } else if (promptCryptoPreparation == null && deferredPreparation?.isPending != true && shouldShowPostSystemCompatDialog(
+        } else if (canStartUserAction) {
+            if (builder.getActivity() == null) cancelAuth() else startDeferredUserAction()
+        } else if (promptCryptoPreparation == null && !preparationPending && shouldShowPostSystemCompatDialog(
                 systemPromptStarted = systemPromptStarted.get(),
                 hasPendingLegacyRoute = pendingLegacyTypes().let { pending ->
                     pending.isNotEmpty() && parallelCapture?.types.orEmpty().none { it in pending }
                 }
             )
         ) {
+            builder.waitingForSoftwareAfterNativePrompt = false
             if (dialog == null) {
                 dialog =
                     BiometricPromptCompatDialogImpl(

@@ -7,6 +7,7 @@ import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 class AuthFlowGateTest {
@@ -43,6 +44,44 @@ class AuthFlowGateTest {
 
         main.single().run()
         assertTrue(delivered === failure)
+    }
+
+    @Test
+    fun timedOutPreflightReleasesTheGateAndIgnoresQueuedResult() {
+        val main = mutableListOf<Runnable>()
+        val deadlines = mutableListOf<Runnable>()
+        val gate = AtomicBoolean(true)
+        var generation = 1L
+        val outcomes = mutableListOf<Result<Int>>()
+        readOwnedAuthStatusWithDeadline(Runnable::run, main::add, deadlines::add, deadlines::remove,
+            { gate.get() && generation == 1L }, { 7 }) { outcome ->
+            outcomes += outcome
+            assertTrue(gate.finishAuthFlowIfCurrent(1L, generation))
+        }
+
+        deadlines.removeAt(0).run()
+        assertTrue(outcomes.single().exceptionOrNull() is TimeoutException)
+        assertTrue(gate.tryStartAuthFlow())
+        generation++
+        main.single().run()
+        assertEquals(1, outcomes.size)
+    }
+
+    @Test
+    fun statusFailureRemovesThePreflightDeadline() {
+        val main = mutableListOf<Runnable>()
+        val deadlines = mutableListOf<Runnable>()
+        val failure = IllegalStateException("probe failed")
+        val outcomes = mutableListOf<Result<Unit>>()
+        readOwnedAuthStatusWithDeadline(Runnable::run, main::add, deadlines::add, deadlines::remove,
+            { true }, { throw failure }) { outcomes += it }
+
+        val deadline = deadlines.single()
+        main.single().run()
+        assertTrue(outcomes.single().exceptionOrNull() === failure)
+        assertTrue(deadlines.isEmpty())
+        deadline.run()
+        assertEquals(1, outcomes.size)
     }
 
     @Test

@@ -159,6 +159,8 @@ class ConnectionStateListener {
         return registry.stateFor(network)
     }
 
+    internal fun refreshForCaller(): NetworkState = refreshState()
+
     private fun refreshAsync(forceMetadata: Boolean = false) {
         val epoch = session.get()
         if (!listenersStarted.get()) return
@@ -244,5 +246,5 @@ class ConnectionStateListener {
         refreshAsync(forceMetadata = true)
     }
 
-    internal fun hasNetworkTransport(): Boolean = refreshState().hasNetworkTransport
+    internal fun hasNetworkTransport(): Boolean = refreshForCaller().hasNetworkTransport
 }

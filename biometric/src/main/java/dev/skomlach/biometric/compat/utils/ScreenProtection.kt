@@ -44,6 +44,19 @@ import dev.skomlach.common.protection.A11yDetection
 import java.util.WeakHashMap
 
 object ScreenProtection {
+    /** Current optional policies the host delegates to the library until it releases the window. */
+    data class WindowPolicies(
+        val overlayWindowsHidden: Boolean? = null,
+        val recentsScreenshotEnabled: Boolean? = null
+    ) {
+        internal companion object {
+            fun legacy(includeHostActivity: Boolean) = WindowPolicies(
+                overlayWindowsHidden = false,
+                recentsScreenshotEnabled = if (includeHostActivity) true else null
+            )
+        }
+    }
+
     private data class ProtectedViewState(
         val importantForAccessibility: Int,
         val importantForAutofill: Int?,
@@ -52,6 +65,7 @@ object ScreenProtection {
     )
 
     // Main-thread state. The process observer never owns a View or Activity.
+    private val protectedWindows = WeakHashMap<Window, WindowProtectionState>()
     private val protectedViews = WeakHashMap<View, Unit>()
     private var readerCheck = 0L
     private val observeSettings by lazy {
@@ -145,80 +159,85 @@ object ScreenProtection {
 
     private fun applyProtectionInWindowInternal(
         window: Window,
-        disableWindow: Boolean = true,
-        includeHostActivity: Boolean = false
+        disableWindow: Boolean,
+        previousPolicies: WindowPolicies?
     ) {
+        val protection = if (disableWindow) {
+            protectedWindows.getOrPut(window, ::WindowProtectionState)
+        } else protectedWindows[window] ?: return
+
         // FLAG_SECURE is the mandatory protection. Keep it outside the optional
         // Android-version-specific controls so their failures cannot hide or
         // accidentally bypass the primary security decision.
-        if (disableWindow) {
+        val flag = WindowManager.LayoutParams.FLAG_SECURE
+        protection.update(
+            protect = disableWindow,
+            isSecure = window.attributes.flags and flag != 0
+        ) { secure ->
             try {
-                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                if (secure) window.addFlags(flag) else window.clearFlags(flag)
             } catch (error: Throwable) {
-                BiometricLoggerImpl.e("ScreenProtection", "addFlags(FLAG_SECURE) failed", error)
+                BiometricLoggerImpl.e("ScreenProtection", "Unable to change FLAG_SECURE", error)
                 try {
-                    window.setFlags(
-                        WindowManager.LayoutParams.FLAG_SECURE,
-                        WindowManager.LayoutParams.FLAG_SECURE
-                    )
+                    window.setFlags(if (secure) flag else 0, flag)
                 } catch (fallbackError: Throwable) {
                     BiometricLoggerImpl.e(
                         "ScreenProtection",
-                        "SECURITY FAILURE: setFlags(FLAG_SECURE) fallback failed",
-                        fallbackError
-                    )
-                    throw fallbackError
-                }
-            }
-        } else {
-            try {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            } catch (error: Throwable) {
-                BiometricLoggerImpl.e("ScreenProtection", "clearFlags(FLAG_SECURE) failed", error)
-                try {
-                    window.setFlags(
-                        0,
-                        WindowManager.LayoutParams.FLAG_SECURE
-                    )
-                } catch (fallbackError: Throwable) {
-                    BiometricLoggerImpl.e(
-                        "ScreenProtection",
-                        "setFlags(clear FLAG_SECURE) fallback failed",
+                        "Unable to change FLAG_SECURE with setFlags",
                         fallbackError
                     )
                     throw fallbackError
                 }
             }
         }
-
-        if (includeHostActivity && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching {
-                (window.context as? Activity)?.setRecentsScreenshotEnabled(!disableWindow)
-            }.onFailure { error ->
-                BiometricLoggerImpl.e("ScreenProtection", error)
-            }
+        protection.updateOptionalPolicy(
+            WindowProtectionState.OptionalPolicy.HIDE_OVERLAYS,
+            disableWindow, previousPolicies?.overlayWindowsHidden
+        ) { hidden ->
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && runCatching {
+                if (!PermissionUtils.INSTANCE.hasSelfPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)) {
+                    return@updateOptionalPolicy false
+                }
+                window.setHideOverlayWindows(hidden)
+            }.onFailure { BiometricLoggerImpl.e("ScreenProtection", it) }.isSuccess
         }
-
-        val canHideOverlays = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && runCatching {
-            PermissionUtils.INSTANCE.hasSelfPermissions(Manifest.permission.HIDE_OVERLAY_WINDOWS)
-        }.getOrDefault(false)
-        if (canHideOverlays) {
-            runCatching {
-                window.setHideOverlayWindows(disableWindow)
-            }.onFailure { error ->
-                BiometricLoggerImpl.e("ScreenProtection", error)
-            }
+        protection.updateOptionalPolicy(
+            WindowProtectionState.OptionalPolicy.RECENTS_SCREENSHOTS,
+            disableWindow, previousPolicies?.recentsScreenshotEnabled
+        ) { enabled ->
+            val activity = window.context as? Activity
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && activity != null && runCatching {
+                activity.setRecentsScreenshotEnabled(enabled)
+            }.onFailure { BiometricLoggerImpl.e("ScreenProtection", it) }.isSuccess
         }
+        if (!disableWindow && !protection.hasChanges) protectedWindows.remove(window)
     }
 
+    /**
+     * Protects the window and hides overlays where supported. [includeHostActivity] also
+     * disables Recents screenshots where supported. Release restores the legacy defaults
+     * for optional policies acquired here. Supply [WindowPolicies] when the host uses
+     * other values for these setter-only APIs.
+     */
     fun applyProtectionInWindow(
         window: Window?,
         disableWindow: Boolean = true,
         includeHostActivity: Boolean = false
+    ) = applyProtectionInWindow(window, WindowPolicies.legacy(includeHostActivity), disableWindow)
+
+    /**
+     * Temporarily tightens the supplied optional policies where supported. Null values leave
+     * the corresponding policy with the host. Release with the same window and [disableWindow]
+     * set to false. Releases restore only values changed by this acquisition.
+     */
+    fun applyProtectionInWindow(
+        window: Window?,
+        previousPolicies: WindowPolicies?,
+        disableWindow: Boolean = true
     ) {
         if (window == null) return
 
-        applyProtectionInWindowInternal(window, disableWindow, includeHostActivity)
+        applyProtectionInWindowInternal(window, disableWindow, previousPolicies)
         applyProtectionInView(
             window.findViewById(Window.ID_ANDROID_CONTENT) ?: return,
             disableWindow
@@ -354,6 +373,50 @@ object ScreenProtection {
         view.setTag(R.id.bio_tag_screen_protection_state, null)
     }
 
+}
+
+internal class WindowProtectionState {
+    enum class OptionalPolicy(val protectedValue: Boolean) {
+        HIDE_OVERLAYS(true),
+        RECENTS_SCREENSHOTS(false)
+    }
+
+    private var acquired = false
+    private val acquiredPolicies = mutableSetOf<OptionalPolicy>()
+    val hasChanges: Boolean get() = acquired || acquiredPolicies.isNotEmpty()
+
+    fun update(
+        protect: Boolean,
+        isSecure: Boolean,
+        setSecure: (Boolean) -> Unit
+    ) {
+        if (protect) {
+            if (!isSecure) {
+                setSecure(true)
+                acquired = true
+            }
+        } else if (acquired) {
+            if (isSecure) setSecure(false)
+            acquired = false
+        }
+    }
+
+    fun updateOptionalPolicy(
+        policy: OptionalPolicy,
+        protect: Boolean,
+        currentValue: Boolean?,
+        write: (Boolean) -> Boolean
+    ) {
+        if (protect) {
+            if (currentValue == !policy.protectedValue && policy !in acquiredPolicies &&
+                write(policy.protectedValue)
+            ) {
+                acquiredPolicies.add(policy)
+            }
+        } else if (policy in acquiredPolicies && write(!policy.protectedValue)) {
+            acquiredPolicies.remove(policy)
+        }
+    }
 }
 
 private fun supportsAccessibilityDataSensitiveApi(): Boolean =

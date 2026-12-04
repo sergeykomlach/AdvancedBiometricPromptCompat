@@ -4,9 +4,36 @@ import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.PreparationCallback
 import dev.skomlach.biometric.compat.isAuthFlowActive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SoftwarePreparationSequenceTest {
+    @Test
+    fun deferredUsbPermissionLetsVoicePrepareWithoutDiscardingTheFingerprintRoute() {
+        val run = Harness()
+        val deferred = mutableListOf<String>()
+        run.start(listOf("fingerprint", "voice"), onUserActionDeferred = { deferred += it })
+        val fingerprint = run.callbacks.getValue("fingerprint")
+
+        assertFalse(fingerprint.onAwaitingUserAction(30_000L) { error("USB dialog must not start during native UI") })
+        fingerprint.onPreparationError(skippable, null)
+        fingerprint.onPreparationCanceled()
+        run.callbacks.getValue("voice").onPrepared()
+
+        assertEquals(listOf("fingerprint"), deferred)
+        assertEquals(listOf("fingerprint", "voice"), run.started)
+        assertEquals(listOf("ready"), run.events)
+
+        val retry = Harness()
+        retry.start(deferred)
+        val resumed = retry.callbacks.getValue("fingerprint")
+        assertTrue(resumed.onAwaitingUserAction(30_000L) {})
+        resumed.onPrepared()
+        assertEquals(listOf("fingerprint"), retry.started)
+        assertEquals(listOf("ready"), retry.events)
+    }
+
     @Test
     fun `inactive flow starts no provider and delivers no completion`() {
         val run = Harness()
@@ -126,6 +153,129 @@ class SoftwarePreparationSequenceTest {
         assertEquals(listOf("ready"), run.events)
     }
 
+    @Test
+    fun `deadline settles sequence once and ignores late provider result`() {
+        val main = ArrayDeque<Runnable>()
+        val events = mutableListOf<String>()
+        val started = mutableListOf<String>()
+        val callbacks = mutableMapOf<String, PreparationCallback>()
+        val deadline = Deadline()
+        val completion = owner(deadline, events)
+        completion.start()
+        prepareSoftwareSequence(
+            modules = listOf("voice", "face"),
+            prepare = { module, callback -> started += module; callbacks[module] = callback },
+            onModuleSkipped = {}, callback = completion, isActive = completion::isActive,
+            dispatchContinuation = main::addLast, fallbackFor = { null }
+        )
+
+        callbacks.getValue("voice").onPrepared()
+        val queued = checkNotNull(deadline.task)
+        queued.run()
+        main.removeFirst().run()
+        queued.run()
+        assertEquals(listOf("voice"), started)
+        assertEquals(listOf("error:${AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_TIMEOUT}"), events)
+    }
+
+    @Test
+    fun `USB permission can finish after the original prep deadline`() {
+        val events = mutableListOf<String>()
+        val callbacks = mutableListOf<PreparationCallback>()
+        val deadline = Deadline()
+        val completion = owner(deadline, events)
+        completion.start()
+        val originalDeadline = checkNotNull(deadline.task)
+        prepareSoftwareSequence(
+            modules = listOf("fingerprint", "voice"),
+            prepare = { _, callback -> callbacks.add(callback) },
+            onModuleSkipped = {}, callback = completion, isActive = completion::isActive,
+            onProviderFinished = completion::onProviderFinished, fallbackFor = { null }
+        )
+
+        val fingerprint = callbacks.single()
+        val cancel = Runnable { events += "release-usb" }
+        assertTrue(fingerprint.onAwaitingUserAction(30_000L, cancel))
+        assertFalse(fingerprint.onAwaitingUserAction(30_000L, cancel))
+        assertEquals(35_000L, deadline.delay)
+        originalDeadline.run()
+        assertTrue(completion.isActive())
+        assertTrue(events.isEmpty())
+
+        fingerprint.onPrepared()
+        assertFalse(fingerprint.onAwaitingUserAction(30_000L, cancel))
+        assertEquals(5_000L, deadline.delay)
+        callbacks.last().onPrepared()
+        assertEquals(listOf("release-usb", "ready"), events)
+    }
+
+    @Test
+    fun `cancel releases only the outstanding permission request and suppresses late results`() {
+        val events = mutableListOf<String>()
+        val deadline = Deadline()
+        val completion = owner(deadline, events)
+        completion.start()
+        assertTrue(completion.onAwaitingUserAction(30_000L) { events += "release-usb" })
+        val queued = checkNotNull(deadline.task)
+
+        completion.cancel()
+        completion.onPrepared()
+        completion.cancel()
+        queued.run()
+
+        assertFalse(completion.isActive())
+        assertEquals(listOf("release-usb"), events)
+    }
+
+    @Test
+    fun `a stalled permission wait expires and releases the request once`() {
+        val events = mutableListOf<String>()
+        val deadline = Deadline()
+        val completion = owner(deadline, events)
+        completion.start()
+        assertTrue(completion.onAwaitingUserAction(30_000L) { events += "release-usb" })
+        checkNotNull(deadline.task).run()
+        completion.onPrepared()
+
+        assertEquals(listOf("release-usb", "error:${AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_TIMEOUT}"), events)
+    }
+
+    @Test
+    fun `deferred preparation cannot request user interaction`() {
+        val events = mutableListOf<String>()
+        val deadline = Deadline()
+        val completion = owner(deadline, events, allowUserInteraction = false)
+        completion.start()
+        assertFalse(completion.onAwaitingUserAction(30_000L) { events += "must not start USB" })
+        assertEquals(5_000L, deadline.delay)
+        completion.onPrepared()
+        assertEquals(listOf("ready"), events)
+    }
+
+    private fun owner(
+        deadline: Deadline,
+        events: MutableList<String>,
+        allowUserInteraction: Boolean = true
+    ) = OwnedSoftwarePreparation(object : PreparationCallback() {
+        override fun onPrepared() { events += "ready" }
+        override fun onPreparationError(errMsgId: Int, errString: CharSequence?) { events += "error:$errMsgId" }
+    }, { true }, 5_000L, allowUserInteraction, deadline::post, deadline::remove)
+
+    private class Deadline {
+        var task: Runnable? = null
+        var delay = 0L
+
+        fun post(task: Runnable, delay: Long) {
+            assertTrue(this.task == null)
+            this.task = task
+            this.delay = delay
+        }
+
+        fun remove(task: Runnable) {
+            if (this.task === task) this.task = null
+        }
+    }
+
     private class Harness(private val ownsFlow: () -> Boolean = { true }) {
         var active = true
         var onSkip: () -> Unit = {}
@@ -133,7 +283,10 @@ class SoftwarePreparationSequenceTest {
         val events = mutableListOf<String>()
         val callbacks = mutableMapOf<String, PreparationCallback>()
 
-        fun start(modules: List<String> = listOf("voice", "fingerprint")) {
+        fun start(
+            modules: List<String> = listOf("voice", "fingerprint"),
+            onUserActionDeferred: ((String) -> Unit)? = null
+        ) {
             prepareSoftwareSequence(
                 modules = modules,
                 prepare = { module, callback ->
@@ -149,6 +302,7 @@ class SoftwarePreparationSequenceTest {
                     override fun onPreparationCanceled() { events += "canceled" }
                 },
                 isActive = { active && ownsFlow() },
+                onUserActionDeferred = onUserActionDeferred,
                 fallbackFor = { module -> events += "fallback:$module"; "fallback" }
             )
         }

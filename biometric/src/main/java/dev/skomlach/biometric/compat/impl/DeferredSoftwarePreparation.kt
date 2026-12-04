@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.impl
 
+import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.BiometricConfirmation
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
@@ -33,6 +34,7 @@ internal class DeferredSoftwarePreparation(
 ) {
     private val session = SoftwareBiometricWorkSession()
     private val started = AtomicBoolean(false)
+    val preparationCancellation = CancellationSignal()
     val isPending: Boolean get() = session.isActive
     val canContinue: Boolean get() = isPending && ownsFlow()
 
@@ -45,6 +47,7 @@ internal class DeferredSoftwarePreparation(
         if (!canContinue || !started.compareAndSet(false, true)) return
         fun finish(ready: Boolean) {
             if (!session.complete()) return
+            preparationCancellation.cancel()
             unscheduleTimeout()
             if (ownsFlow()) onFinished(ready)
         }
@@ -58,6 +61,7 @@ internal class DeferredSoftwarePreparation(
 
     fun cancel() {
         session.cancel()
+        preparationCancellation.cancel()
         unscheduleTimeout()
     }
 }

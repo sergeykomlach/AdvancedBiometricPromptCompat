@@ -23,6 +23,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.content.SharedPreferences
+import androidx.annotation.RestrictTo
 import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 import dev.skomlach.common.storage.editProtected
 import dev.skomlach.common.storage.runProtectedStorageMaintenance
@@ -255,6 +256,14 @@ abstract class AbstractSoftwareBiometricManager {
     }
 
     abstract class PreparationCallback {
+        /**
+         * Requests a bounded wait for system UI and registers cleanup owned by this attempt.
+         * A false result means the provider must finish without requesting user interaction.
+         * [cancel] must return promptly and affect only this request.
+         */
+        @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+        open fun onAwaitingUserAction(timeoutMillis: Long, cancel: Runnable): Boolean = true
+
         open fun onPrepared() {}
         open fun onPreparationError(errMsgId: Int, errString: CharSequence?) {}
         open fun onPreparationCanceled() {}

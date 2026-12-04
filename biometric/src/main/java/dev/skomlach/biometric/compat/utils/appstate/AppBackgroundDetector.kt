@@ -71,7 +71,7 @@ class AppBackgroundDetector(val impl: IBiometricPromptImpl, callback: () -> Unit
             atomicBoolean.set(0)
         }
         private val dismissTask = Runnable {
-            if (atomicBoolean.get() <= 0) {
+            if (atomicBoolean.get() <= 0 && !impl.builder.waitingForSoftwareAfterNativePrompt) {
                 BiometricLoggerImpl.e("fragmentLifecycleCallbacks.AppBackgroundDetector.dismissTask")
                 if (stopWatcher != null)
                     callback.invoke()

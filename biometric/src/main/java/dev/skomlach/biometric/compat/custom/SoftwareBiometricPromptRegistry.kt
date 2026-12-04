@@ -215,6 +215,7 @@ internal class SoftwareBiometricRuntimeSelection(candidates: Iterable<SoftwareBi
             }
             try {
                 runtime.manager.prepareForAuthentication(object : AbstractSoftwareBiometricManager.PreparationCallback() {
+                    override fun onAwaitingUserAction(timeoutMillis: Long, cancel: Runnable) = false
                     override fun onPrepared() = finish()
                     override fun onPreparationError(errMsgId: Int, errString: CharSequence?) = finish()
                     override fun onPreparationCanceled() = finish()

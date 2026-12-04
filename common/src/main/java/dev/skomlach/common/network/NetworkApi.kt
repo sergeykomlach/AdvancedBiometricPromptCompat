@@ -55,7 +55,7 @@ object NetworkApi {
     val networkState: StateFlow<NetworkState>
         get() = Connection.networkState
 
-    /** Fast read/OS refresh; Internet checks run automatically in the background. */
+    /** Reads current OS route metadata synchronously. Internet reachability is measured separately. */
     fun refreshNetworkState(): NetworkState = Connection.refreshAndGetState()
 
     /** Raw Android route metadata, independent of the active Internet verdict. */
@@ -67,7 +67,7 @@ object NetworkApi {
         Connection.internetCheckConfigurationChanged()
     }
 
-    /** Raw OS state for a selected Network, e.g. a bound socket or local-only LAN. */
+    /** Raw OS state for a selected Network. Missing route metadata is read before returning. */
     fun networkStateFor(network: Network): StateFlow<NetworkState> = Connection.stateForNetwork(network)
 
     private data class RoutedCheck(val states: StateFlow<NetworkState>, val checker: NetworkReachability)
@@ -147,11 +147,12 @@ object NetworkApi {
         return Connection.isConnection
     }
 
+    /** Refreshes OS route metadata and returns the latest confirmed Internet verdict. */
     fun refreshConnectionState(): Boolean {
         return Connection.refreshAndGetConnection()
     }
 
-    /** A route exists, including local-only/captive/blocked networks. Not an Internet signal. */
+    /** Reads current route availability, including local-only, captive and blocked networks. */
     fun hasNetworkTransport(): Boolean {
         return Connection.hasNetworkTransport()
     }

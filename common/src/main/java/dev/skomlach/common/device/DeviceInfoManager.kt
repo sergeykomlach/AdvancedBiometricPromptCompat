@@ -93,20 +93,14 @@ object DeviceInfoManager {
     private fun checkCache() {
         if (!LibraryNetworkPolicy.deviceDatasetRefreshEnabled) return
         val sharedPreferences = getPreferences(PREF_NAME)
-        val checked = sharedPreferences.getLong("timestampCache", 0)
-        if (Date().time - checked <= TimeUnit.DAYS.toMillis(OUTDATE_TIME_CACHE_DAYS)) {
-            return
-        }
         val urls = listOf(
             "https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true",
             "https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/common/src/main/assets/devices/specifications.json?raw=true",
             "https://github.com/nowrom/devices/blob/main/devices.json?raw=true"
         )
-        cacheRefresh.start(ExecutorHelper.scope, urls.map { url ->
+        cacheRefresh.startIfDue(sharedPreferences, ExecutorHelper.scope, urls.map { url ->
             suspend { DataProviders.checkCacheAwaited(url) }
-        }) {
-            sharedPreferences.edit { putLong("timestampCache", Date().time) }
-        }
+        })
     }
 
     @Volatile
