@@ -2,11 +2,15 @@ package dev.skomlach.biometric.compat.engine
 
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.BiometricCryptoObject
+import dev.skomlach.biometric.compat.BiometricProviderType
+import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModuleState
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LegacyModuleSelectionTest {
@@ -53,6 +57,47 @@ class LegacyModuleSelectionTest {
             enroll = continuation == dev.skomlach.biometric.compat.BiometricSetupContinuation.ENROLL_SOFTWARE
         )
         assertSame(miuiModule, selected)
+    }
+
+    @Test
+    fun `combined face fallback is suppressed when system face is enrolled`() {
+        assertTrue(shouldSuppressSoftwareFaceFallback(
+            BiometricType.BIOMETRIC_FACE,
+            BiometricProviderType.COMBINED,
+            BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE
+        ) { true })
+    }
+
+    @Test
+    fun `combined face can use software fallback without a system face enrollment`() {
+        assertFalse(shouldSuppressSoftwareFaceFallback(
+            BiometricType.BIOMETRIC_FACE,
+            BiometricProviderType.COMBINED,
+            BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE
+        ) { false })
+    }
+
+    @Test
+    fun `explicit software face does not depend on system enrollment`() {
+        assertFalse(shouldSuppressSoftwareFaceFallback(
+            BiometricType.BIOMETRIC_FACE,
+            BiometricProviderType.SOFTWARE,
+            BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE
+        ) { error("Explicit software must never query system face") })
+    }
+
+    @Test
+    fun `above-system priority and other modalities retain their own selection rules`() {
+        assertFalse(shouldSuppressSoftwareFaceFallback(
+            BiometricType.BIOMETRIC_FACE,
+            BiometricProviderType.COMBINED,
+            BiometricModule.PRIORITY_ABOVE_SYSTEM_HARDWARE
+        ) { error("Above-system providers do not need a fallback check") })
+        assertFalse(shouldSuppressSoftwareFaceFallback(
+            BiometricType.BIOMETRIC_FINGERPRINT,
+            BiometricProviderType.COMBINED,
+            BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE
+        ) { error("Fingerprint selection must never query system face") })
     }
 
     private fun moduleState(enrolled: Boolean): BiometricModuleState {

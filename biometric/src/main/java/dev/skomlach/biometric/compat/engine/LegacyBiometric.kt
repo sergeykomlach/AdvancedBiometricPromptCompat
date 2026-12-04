@@ -27,6 +27,7 @@ import android.view.SurfaceView
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
 import dev.skomlach.biometric.compat.normalizeBiometricErrorDescription
+import dev.skomlach.biometric.compat.BiometricApi
 import dev.skomlach.biometric.compat.BiometricAuthRequest
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.BiometricCryptographyPurpose
@@ -58,6 +59,7 @@ import dev.skomlach.biometric.compat.engine.internal.fingerprint.API23Fingerprin
 import dev.skomlach.biometric.compat.engine.internal.fingerprint.SoterFingerprintUnlockModule
 import dev.skomlach.biometric.compat.engine.internal.iris.android.AndroidIrisUnlockModule
 import dev.skomlach.biometric.compat.engine.internal.iris.samsung.SamsungIrisUnlockModule
+import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -806,7 +808,26 @@ object LegacyBiometric {
             .filterNot { excludedModuleTags.contains(it.tag()) }
             .map { it to it.getModuleState() }
             .filter { (_, state) -> state.managerAccessible && state.hardwarePresent && !state.permanentlyLocked }
-        return selectPreferredBiometricModule(modules, enroll)
+        return selectPreferredBiometricModule(modules, enroll)?.takeUnless { selected ->
+            selected is SoftwareBiometricModule &&
+                    shouldSuppressSoftwareFaceFallback(biometricType, provider, selected.priority) {
+                        hasEnrolledLegacyFace() || hasEnrolledPlatformFace()
+                    }
+        }
+    }
+
+    // An excluded or temporarily unavailable OEM module can still have an enrolled face.
+    internal fun hasEnrolledLegacyFace(): Boolean =
+        getAvailableBiometricModules(BiometricType.BIOMETRIC_FACE, BiometricProviderType.HARDWARE)
+            .any { module -> module.getModuleState().let { it.hardwarePresent && it.enrolled } }
+
+    internal fun hasEnrolledPlatformFace(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        val request = BiometricAuthRequest.default()
+            .withApi(BiometricApi.BIOMETRIC_API)
+            .withType(BiometricType.BIOMETRIC_FACE)
+            .withProvider(BiometricProviderType.HARDWARE)
+        return HardwareAccessImpl.getInstance(request).authState.available
     }
 
     private fun providerMatches(
@@ -842,3 +863,13 @@ internal fun selectPreferredBiometricModule(
         modules.firstOrNull { (_, state) -> state.enrolled } ?: modules.firstOrNull()
     }?.first
 }
+
+internal fun shouldSuppressSoftwareFaceFallback(
+    type: BiometricType?,
+    provider: BiometricProviderType,
+    priority: Int,
+    hasEnrolledSystemFace: () -> Boolean
+): Boolean = type == BiometricType.BIOMETRIC_FACE &&
+    provider == BiometricProviderType.COMBINED &&
+    priority <= BiometricModule.PRIORITY_SYSTEM_HARDWARE &&
+    hasEnrolledSystemFace()

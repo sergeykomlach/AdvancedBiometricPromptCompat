@@ -813,20 +813,36 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
     ) {
         readFlowStatus(authFlowId, callback, read = {
             val types = builder.prepareRoutes()
-            val blocker = if (types.isEmpty()) checkHardware().takeUnless {
-                it == AuthenticationFailureReason.UNKNOWN ||
-                    (it == AuthenticationFailureReason.HARDWARE_UNAVAILABLE && builder.forceDeviceCredential())
-            } else null
+            val request = builder.getBiometricAuthRequest()
+            val blocker = when {
+                request.api == BiometricApi.LEGACY_API &&
+                    request.type == BiometricType.BIOMETRIC_FACE &&
+                    request.provider == BiometricProviderType.COMBINED &&
+                    builder.selectedRoute(request.type) == null &&
+                    LegacyBiometric.hasEnrolledPlatformFace() &&
+                    !LegacyBiometric.hasEnrolledLegacyFace() ->
+                    AuthenticationFailureReason.UNSUPPORTED_AUTHENTICATION_TYPE
+                types.isEmpty() -> checkHardware().takeUnless {
+                    it == AuthenticationFailureReason.UNKNOWN ||
+                        (it == AuthenticationFailureReason.HARDWARE_UNAVAILABLE && builder.forceDeviceCredential())
+                }
+                else -> null
+            }
             InitialAvailability(types, blocker, !timeout && blocker == null && builder.areSelectedTypesLockedOut())
         }) { availability ->
             val blocker = availability.blocker
             val failureResults = when {
                 blocker != null -> setOf(AuthenticationResult(
-                    BiometricType.BIOMETRIC_ANY,
+                    if (blocker == AuthenticationFailureReason.UNSUPPORTED_AUTHENTICATION_TYPE) {
+                        builder.getBiometricAuthRequest().type
+                    } else BiometricType.BIOMETRIC_ANY,
                     reason = blocker,
-                    description = if (blocker == AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR) {
-                        getMissingPermissionsDescription()
-                    } else null
+                    description = when (blocker) {
+                        AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR -> getMissingPermissionsDescription()
+                        AuthenticationFailureReason.UNSUPPORTED_AUTHENTICATION_TYPE ->
+                            builder.getContext().getString(R.string.biometriccompat_modality_unverifiable)
+                        else -> null
+                    }
                 ))
                 failIfNoEffectiveBiometrics(callback, authFlowId) -> return@readFlowStatus
                 timeout -> availability.types.mapTo(LinkedHashSet()) {
