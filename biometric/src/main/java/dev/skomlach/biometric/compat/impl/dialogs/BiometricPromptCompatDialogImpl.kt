@@ -35,9 +35,11 @@ import androidx.fragment.app.FragmentContainerView
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricFragmentHost
 import androidx.core.content.ContextCompat
 import dev.skomlach.biometric.compat.BehaviorAuthMode
+import dev.skomlach.biometric.compat.BiometricFallbackAction
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.R
+import dev.skomlach.biometric.compat.supportsSystemFallbackOptions
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptDelegate
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptHost
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptRegistry
@@ -73,6 +75,8 @@ class BiometricPromptCompatDialogImpl(
     private val foregroundFeedback = compatBuilder.foregroundFeedback
     private var feedbackDialogView: View? = null
     private var afterStageDismissed: (() -> Unit)? = null
+    private val fallbackActions = compatBuilder.getCompatFallbackActions()
+    private val onFallbackSelected = compatBuilder.onCompatFallbackSelected
 
 
     init {
@@ -100,6 +104,7 @@ class BiometricPromptCompatDialogImpl(
         }
         animateHandler = AnimateHandler(Looper.getMainLooper())
         dialog = BiometricPromptCompatDialog.getFragment(isInScreen)
+        dialog.useSystemFallbackStyle = fallbackActions.isNotEmpty() && supportsSystemFallbackOptions()
         dialog.onViewDestroyed = {
             clearFeedback()
             detachWindowListeners()
@@ -120,7 +125,7 @@ class BiometricPromptCompatDialogImpl(
             authCallback?.onUiClosed()
             compatBuilder.getActivity()?.supportFragmentManager?.findFragmentByTag(
                 BiometricPromptCompatDialog.TAG
-            )?.let {
+            )?.takeIf { it === dialog }?.let {
                 compatBuilder.getActivity()?.supportFragmentManager?.beginTransaction()?.remove(it)
                     ?.commitNow()
             }
@@ -160,13 +165,29 @@ class BiometricPromptCompatDialogImpl(
                 dialog.description?.text = compatBuilder.getDescription()
             }
 
-            dialog.negativeButton?.text =
-                (compatBuilder.getNegativeButtonText() ?: (compatBuilder.getActivity()
-                    ?: compatBuilder.getContext())
-                    .getString(android.R.string.cancel))
-            dialog.negativeButton?.setOnClickListener {
-                dismissDialog()
-                authCallback?.cancelAuth()
+            dialog.negativeButton?.apply {
+                val singleAction = fallbackActions.singleOrNull()
+                text = when {
+                    singleAction != null -> singleAction.label(context)
+                    fallbackActions.isNotEmpty() -> dialog.systemFallbackCopy?.button
+                        ?: context.getText(R.string.biometriccompat_verify_another_way)
+                    else -> compatBuilder.getNegativeButtonText() ?: context.getText(android.R.string.cancel)
+                }
+                setOnClickListener {
+                    if (!dialog.isBiometricPageActive) return@setOnClickListener
+                    when {
+                        singleAction != null -> selectFallback(singleAction)
+                        fallbackActions.isNotEmpty() -> {
+                            if (dialog.showFallbackOptions(fallbackActions, ::returnToBiometrics, ::selectFallback)) {
+                                pauseBiometricPage()
+                            }
+                        }
+                        else -> {
+                            dismissDialog()
+                            authCallback?.cancelAuth()
+                        }
+                    }
+                }
             }
 
             dialog.status?.text = promptText
@@ -180,96 +201,135 @@ class BiometricPromptCompatDialogImpl(
         dialog.setOnShowListener {
             // A first-frame button/outside tap can cancel before the queued OnShow arrives.
             if (!dialog.isActive) return@setOnShowListener
-            // A recreated view has its own feedback lifetime after onDestroyView cleanup.
-            feedbackClosed = false
-            val generation = ++feedbackGeneration
-            val source = primaryBiometricType
-            fun active() = !feedbackClosed && feedbackGeneration == generation && dialog.isActive
-            dialog.rootView?.findViewById<View>(R.id.dialogLayout)?.let { card ->
-                feedbackDialogView = card
-                foregroundFeedback?.attachDialog(card) { status ->
-                    if (active()) {
-                        val text = status?.asLegacyHelpMessage() ?: promptText
-                        if (dialog.status?.text?.toString() != text.toString()) dialog.status?.text = text
-                        dialog.status?.setTextColor(ContextCompat.getColor(card.context,
-                            if (status?.terminal == true) R.color.material_red_500 else R.color.textColor))
-                    }
+            attachWindowListeners()
+            startBiometricPage()
+        }
+    }
+
+    private fun startBiometricPage() {
+        if (!dialog.isBiometricPageActive || feedbackDialogView != null) return
+        // Each visit owns its software capture and feedback independently.
+        feedbackClosed = false
+        val generation = ++feedbackGeneration
+        val source = primaryBiometricType
+        fun active() = !feedbackClosed && feedbackGeneration == generation && dialog.isBiometricPageActive
+        dialog.rootView?.findViewById<View>(R.id.dialogLayout)?.let { card ->
+            feedbackDialogView = card
+            foregroundFeedback?.attachDialog(card) { status ->
+                if (active()) {
+                    val text = status?.asLegacyHelpMessage() ?: promptText
+                    if (dialog.status?.text?.toString() != text.toString()) dialog.status?.text = text
+                    dialog.status?.setTextColor(ContextCompat.getColor(card.context,
+                        if (status?.terminal == true) R.color.material_red_500 else R.color.textColor))
                 }
             }
-            e("BiometricPromptGenericImpl.AbstractBiometricPromptCompat. started.")
-
-            softwarePromptDelegate = SoftwareBiometricPromptRegistry.resolve(
-                source,
-                compatBuilder.getContext()
-            )?.createPrompt(
-                    SoftwareBiometricPromptHost(
-                        context = dialog.rootView?.context ?: compatBuilder.getContext(),
-                        builder = compatBuilder,
-                        enroll = compatBuilder.enroll,
-                        rootView = dialog.rootView,
-                        callbacks = object : SoftwareBiometricPromptHost.Callbacks, SoftwareBiometricFragmentHost {
-                            override fun mountContent(ownerTag: String, fragment: Fragment): Boolean {
-                                if (!active() || dialog.childFragmentManager.isStateSaved) return false
-                                dialog.prepareSoftwareContent()
-                                val root = dialog.rootView ?: return false
-                                val auth = root.findViewById<View>(R.id.auth_content_container) ?: return false
-                                val parent = auth.parent as? LinearLayout ?: return false
-                                val content = root.findViewById<FragmentContainerView>(R.id.software_capture_content)
-                                    ?: FragmentContainerView(root.context).also {
-                                        it.id = R.id.software_capture_content
-                                        parent.addView(it, parent.indexOfChild(auth), LinearLayout.LayoutParams(-1, -2))
-                                    }
-                                dialog.fingerprintIcon?.visibility = View.GONE
-                                content.visibility = View.VISIBLE
-                                return runCatching {
-                                    dialog.childFragmentManager.beginTransaction()
-                                        .replace(content.id, fragment, ownerTag).commitNow()
-                                    true
-                                }.getOrElse { e(it); false }
-                            }
-
-                            override fun unmountContent(ownerTag: String) {
-                                if (!active() || dialog.childFragmentManager.isStateSaved || dialog.view == null) return
-                                dialog.childFragmentManager.findFragmentByTag(ownerTag)?.let { fragment ->
-                                    // Disposal can occur from the parent's view-destruction transaction.
-                                    dialog.childFragmentManager.beginTransaction().remove(fragment).commit()
-                                }
-                            }
-                            override fun onHelp(message: CharSequence) {
-                                onStatus(SoftwarePromptStatus(primaryText = message))
-                            }
-
-                            override fun onStatus(status: SoftwarePromptStatus) {
-                                dispatchFeedback(generation) {
-                                    if (active()) this@BiometricPromptCompatDialogImpl.onSoftwareStatus(status, source)
-                                }
-                            }
-
-                            override fun onReady(extras: android.os.Bundle?) {
-                                dispatchFeedback(generation) {
-                                    extras?.let { compatBuilder.setExtras(it) }
-                                    startAuth()
-                                }
-                            }
-
-                            override fun onFailure(result: dev.skomlach.biometric.compat.AuthenticationResult) {
-                                dispatchFeedback(generation) { authCallback?.onPreAuthFailure(result) }
-                            }
-
-                            override fun isPromptActive(): Boolean = active()
-                        }
-                    )
-                )?.also { delegate ->
-                    if (delegate.shouldInstall()) {
-                        delegate.install()
-                    }
-                    delegate.start()
-                }
-
-            checkInScreenVisibility()
-            attachWindowListeners()
-            startAuth()
         }
+        e("BiometricPromptGenericImpl.AbstractBiometricPromptCompat. started.")
+
+        softwarePromptDelegate = SoftwareBiometricPromptRegistry.resolve(
+            source,
+            compatBuilder.getContext()
+        )?.createPrompt(
+                SoftwareBiometricPromptHost(
+                    context = dialog.rootView?.context ?: compatBuilder.getContext(),
+                    builder = compatBuilder,
+                    enroll = compatBuilder.enroll,
+                    rootView = dialog.rootView,
+                    callbacks = object : SoftwareBiometricPromptHost.Callbacks, SoftwareBiometricFragmentHost {
+                        override fun mountContent(ownerTag: String, fragment: Fragment): Boolean {
+                            if (!active() || dialog.childFragmentManager.isStateSaved) return false
+                            dialog.prepareSoftwareContent()
+                            val root = dialog.rootView ?: return false
+                            val auth = root.findViewById<View>(R.id.auth_content_container) ?: return false
+                            val parent = auth.parent as? LinearLayout ?: return false
+                            val content = root.findViewById<FragmentContainerView>(R.id.software_capture_content)
+                                ?: FragmentContainerView(root.context).also {
+                                    it.id = R.id.software_capture_content
+                                    parent.addView(it, parent.indexOfChild(auth), LinearLayout.LayoutParams(-1, -2))
+                                }
+                            dialog.fingerprintIcon?.visibility = View.GONE
+                            content.visibility = View.VISIBLE
+                            return runCatching {
+                                dialog.childFragmentManager.beginTransaction()
+                                    .replace(content.id, fragment, ownerTag).commitNow()
+                                true
+                            }.getOrElse { e(it); false }
+                        }
+
+                        override fun unmountContent(ownerTag: String) {
+                            if (!active() || dialog.childFragmentManager.isStateSaved || dialog.view == null) return
+                            dialog.childFragmentManager.findFragmentByTag(ownerTag)?.let { fragment ->
+                                // Disposal can occur from the parent's view-destruction transaction.
+                                dialog.childFragmentManager.beginTransaction().remove(fragment).commit()
+                            }
+                        }
+                        override fun onHelp(message: CharSequence) {
+                            onStatus(SoftwarePromptStatus(primaryText = message))
+                        }
+
+                        override fun onStatus(status: SoftwarePromptStatus) {
+                            dispatchFeedback(generation) {
+                                if (active()) this@BiometricPromptCompatDialogImpl.onSoftwareStatus(status, source)
+                            }
+                        }
+
+                        override fun onReady(extras: android.os.Bundle?) {
+                            dispatchFeedback(generation) {
+                                extras?.let { compatBuilder.setExtras(it) }
+                                startAuth()
+                            }
+                        }
+
+                        override fun onFailure(result: dev.skomlach.biometric.compat.AuthenticationResult) {
+                            dispatchFeedback(generation) { authCallback?.onPreAuthFailure(result) }
+                        }
+
+                        override fun isPromptActive(): Boolean = active()
+                    }
+                )
+            )?.also { delegate ->
+                if (delegate.shouldInstall()) {
+                    delegate.install()
+                }
+                delegate.start()
+            }
+
+        checkInScreenVisibility()
+        startAuth()
+    }
+
+    private fun pauseBiometricPage() {
+        clearFeedback()
+        inProgress.set(false)
+        authCallback?.pauseAuth()
+        val delegate = softwarePromptDelegate
+        softwarePromptDelegate = null
+        runCatching { delegate?.dispose() }.onFailure { e(it) }
+        val manager = dialog.childFragmentManager
+        if (!manager.isStateSaved) {
+            manager.findFragmentById(R.id.software_capture_content)?.let { child ->
+                manager.beginTransaction().remove(child).commitNow()
+            }
+        }
+    }
+
+    private fun returnToBiometrics() {
+        if (dialog.returnToBiometrics()) startBiometricPage()
+    }
+
+    private fun selectFallback(action: BiometricFallbackAction) {
+        if (!dialog.isActive) return
+        if (dialog.useSystemFallbackStyle && action is BiometricFallbackAction.Custom) {
+            if (dialog.isBiometricPageActive) pauseBiometricPage()
+            dialog.dismissAfterFallbackSelection {
+                if (onFallbackSelected?.invoke(action) != true) authCallback?.cancelAuth()
+            }
+            return
+        }
+        if (onFallbackSelected?.invoke(action) != true) return
+        if (dialog.isBiometricPageActive) pauseBiometricPage()
+        // Release this window/tag before a terminal callback can open a replacement prompt.
+        dialog.dismissNow()
     }
 
     private val primaryBiometricType: BiometricType
@@ -351,7 +411,7 @@ class BiometricPromptCompatDialogImpl(
                 inProgress.get() && dialog.isShowing
 
     private fun checkInScreenVisibility() {
-        if (isInScreen) {
+        if (isInScreen && dialog.isBiometricPageActive) {
             if (isInScreenUIHackNeeded || compatBuilder.getMultiWindowSupport().screenOrientation == Configuration.ORIENTATION_LANDSCAPE) {
                 dialog.makeInvisible()
             } else {
@@ -361,7 +421,7 @@ class BiometricPromptCompatDialogImpl(
     }
 
     private fun startAuth() {
-        if (!inProgress.get() && dialog.isActive) {
+        if (!inProgress.get() && dialog.isBiometricPageActive) {
             if (softwarePromptDelegate?.isReadyToStartAuth() == false) {
                 return
             }

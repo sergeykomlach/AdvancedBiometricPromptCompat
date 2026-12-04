@@ -20,6 +20,8 @@
 package dev.skomlach.biometric.compat.utils.appstate
 
 import android.annotation.SuppressLint
+import androidx.biometric.internal.BiometricFragment
+import androidx.biometric.internal.FingerprintDialogFragment
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
@@ -78,8 +80,8 @@ class AppBackgroundDetector(val impl: IBiometricPromptImpl, callback: () -> Unit
 
         @SuppressLint("RestrictedApi")
         override fun onFragmentStarted(fm: FragmentManager, f: Fragment) {
-            if (f is androidx.biometric.BiometricFragment ||
-                f is androidx.biometric.FingerprintDialogFragment ||
+            if (f is BiometricFragment ||
+                f is FingerprintDialogFragment ||
                 f is dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialog
             ) {
                 BiometricLoggerImpl.d(
@@ -93,8 +95,8 @@ class AppBackgroundDetector(val impl: IBiometricPromptImpl, callback: () -> Unit
 
         @SuppressLint("RestrictedApi")
         override fun onFragmentStopped(fm: FragmentManager, f: Fragment) {
-            if (f is androidx.biometric.BiometricFragment ||
-                f is androidx.biometric.FingerprintDialogFragment ||
+            if (f is BiometricFragment ||
+                f is FingerprintDialogFragment ||
                 f is dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialog
             ) {
                 BiometricLoggerImpl.d(

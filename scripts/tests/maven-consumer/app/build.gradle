@@ -11,10 +11,12 @@ def zkDirectory = rootProject.file(providers.gradleProperty('zkFingerSdkDir')
 
 android {
     namespace 'dev.skomlach.biometric.mavenconsumer'
-    compileSdk 36
+    compileSdk {
+        version = release(36) { it.minorApiLevel = 1 }
+    }
     defaultConfig {
         applicationId 'dev.skomlach.biometric.mavenconsumer'
-        minSdk 23
+        minSdk 24
         targetSdk 35
         versionCode 1
         versionName libraryVersion

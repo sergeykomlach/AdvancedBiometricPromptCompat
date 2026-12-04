@@ -20,6 +20,7 @@
 package androidx.biometric
 
 import android.annotation.SuppressLint
+import androidx.biometric.internal.BiometricFragment
 
 object CancellationHelper {
     @SuppressLint("RestrictedApi")

@@ -20,7 +20,7 @@ Android biometric support can differ substantially between platform versions and
 
 It is useful when you need to:
 
-- support Android 6.0 (API 23) and newer from one integration point;
+- support Android 7.0 (API 24) and newer from one integration point;
 - work with fingerprint, face, iris, and other available biometric modalities;
 - choose automatic, system-prompt, or legacy/OEM request routing through public configuration;
 - use hardware-only, software-only, or combined providers where optional modules are installed;
@@ -33,6 +33,7 @@ The library helps with biometric interaction. Your application must still make i
 ### 1. Add the dependency
 
 Use the latest version shown on Maven Central. Keep every optional module on the same version.
+The current dependencies require `compileSdk` 36.1 or higher and Android Gradle Plugin 8.13.0 or higher.
 
 <details open>
 <summary>Kotlin DSL</summary>
@@ -116,6 +117,21 @@ The main configuration choices are:
 
 Before showing a prompt, applications can use `BiometricManagerCompat` to inspect availability and enrollment state for the same request. Treat this as a user-experience check; authorization must remain part of your application’s own security model.
 
+### Fallback options in the custom dialog
+
+Call `setFallbackOptions` on `BiometricPromptCompat.Builder` to supply up to four app actions for the library's custom authentication dialog.
+
+```kotlin
+builder.setFallbackOptions(
+    BiometricFallbackOption("Use your account password", BiometricFallbackOption.Icon.PASSWORD),
+    BiometricFallbackOption("Scan a sign-in code", BiometricFallbackOption.Icon.QR_CODE)
+)
+```
+
+On Android 36.1 and later, a single choice appears as a text button. Multiple choices open the **Verify another way** page, with screen lock first when the request permits it. Selecting screen lock opens Android's credential-only biometric prompt. On older versions the first custom option appears as a text button. An explicit `setNegativeButtonText` takes precedence. The library uses its existing routing to decide when to show the custom dialog.
+
+Override `AuthenticationCallback.onCustomFallbackSelected(optionIndex)` to start the selected flow. The index follows the order passed to `setFallbackOptions`, starting at zero. The callback ends the biometric request and the selected flow must perform its own verification.
+
 ## Optional modules
 
 The primary artifact is enough for standard integration. Add optional artifacts only when your product requires their capability:
@@ -145,7 +161,7 @@ removing declarations for unused features.
 
 ## Platform coverage and expectations
 
-The current project build baseline is **Android 6.0 (API 23)**. Behavior ultimately depends on the Android version, hardware, enrolled biometrics, and vendor implementation present on a user’s device.
+The current project build baseline is **Android 7.0 (API 24)**. Behavior ultimately depends on the Android version, hardware, enrolled biometrics, and vendor implementation present on a user’s device.
 
 The library provides public support for requests involving common biometric families, including fingerprint, face, iris, voice, and selected additional providers. Availability is device-specific; not every device exposes every sensor or permits third-party applications to use it.
 

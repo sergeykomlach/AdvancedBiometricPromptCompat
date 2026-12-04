@@ -232,6 +232,13 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
         LegacyBiometric.cancelAuthentication()
     }
 
+    override fun pauseAuth() {
+        val generation = ++stageGeneration
+        fmAuthCallback = LegacyBiometricAuthenticationCallbackImpl(authSessionToken, generation)
+        pendingAuthFailure.cancel()
+        stopAuth()
+    }
+
     override fun cancelAuth() {
         try {
             if (builder.enroll) {

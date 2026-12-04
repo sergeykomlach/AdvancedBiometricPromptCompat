@@ -6,8 +6,6 @@ android {
     lint {
         baseline = file("lint-baseline.xml")
     }
-//    compileSdkPreview compileSDK
-    compileSdk compileSDK
     defaultConfig {
         //vector drawables + scaleType="centerCrop" is broken on Android 5.0 - 5.1
         vectorDrawables.useSupportLibrary = true
@@ -40,7 +38,7 @@ dependencies {
     implementation libs.kotlin.parcelize.runtime
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation libs.androidx.lifecycle.process
-    implementation libs.androidx.biometric.ktx
+    implementation libs.androidx.biometric
     implementation libs.androidx.appcompat
     implementation libs.androidx.vectordrawable.animated
     implementation libs.androidx.core.ktx

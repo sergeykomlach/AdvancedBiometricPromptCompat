@@ -3,9 +3,9 @@ package dev.skomlach.biometric.compat.impl
 import android.annotation.SuppressLint
 import android.content.Context
 import androidx.annotation.MainThread
-import androidx.biometric.BiometricFragment
 import androidx.biometric.BiometricPrompt
 import androidx.biometric.CancellationHelper
+import androidx.biometric.internal.BiometricFragment
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl

@@ -1,6 +1,7 @@
 package dev.skomlach.biometric.compat.impl.dialogs
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.R.attr as Attr
 import android.content.res.Configuration
 import android.content.res.TypedArray
@@ -14,6 +15,7 @@ import androidx.annotation.RequiresApi
 import androidx.collection.LruCache
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import dev.skomlach.biometric.compat.supportsSystemFallbackOptions
 import dev.skomlach.biometric.compat.utils.CheckBiometricUI
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.misc.ExecutorHelper
@@ -22,7 +24,8 @@ import java.util.zip.ZipFile
 
 /** Reads known resource structures, without loading/executing code from SystemUI. */
 internal object SystemBiometricDialogResources {
-    private data class Result(val style: NativeDialogStyle?)
+    private data class Result(val style: NativeDialogStyle?, val fallbackCopy: FallbackCopy? = null)
+    internal data class FallbackCopy(val button: String?, val title: String?, val back: String?)
     private val cache = LruCache<String, Result>(4)
     private val pending = HashSet<String>()
     private val lock = Any()
@@ -50,6 +53,11 @@ internal object SystemBiometricDialogResources {
         return synchronized(lock) { cache[key] != null }
     }
 
+    fun cachedFallbackCopy(context: Context): FallbackCopy? {
+        val key = configurationKey(context)
+        return synchronized(lock) { cache[key]?.fallbackCopy }
+    }
+
     fun configurationKey(context: Context): String =
         if (Build.VERSION.SDK_INT >= 28) key(context.resources.configuration, displayMinDp(context)) else ""
 
@@ -73,27 +81,28 @@ internal object SystemBiometricDialogResources {
         }
         ExecutorHelper.startOnBackground {
             val startedAt = SystemClock.uptimeMillis()
-            val style = try {
+            val result = try {
                 val provider = CheckBiometricUI.getBiometricUiPackage(app)
                 val foreign = app.createPackageContext(provider, Context.CONTEXT_RESTRICTED)
                     .createConfigurationContext(configuration)
-                Reader(foreign, provider, NativeDialogLayoutPolicy.twoPane(
+                val reader = Reader(foreign, provider, NativeDialogLayoutPolicy.twoPane(
                     configuration.orientation == Configuration.ORIENTATION_LANDSCAPE, displayMinDp
-                )).read()
+                ))
+                Result(reader.read(), if (supportsSystemFallbackOptions()) reader.fallbackCopy() else null)
             } catch (error: Exception) {
                 BiometricLoggerImpl.d { "NativeDialogStyle: unavailable (${error.javaClass.simpleName})" }
-                null
+                Result(null)
             } catch (error: LinkageError) {
                 BiometricLoggerImpl.d { "NativeDialogStyle: unavailable (${error.javaClass.simpleName})" }
-                null
+                Result(null)
             }
             synchronized(lock) {
-                cache.put(key, Result(style)) // Cache misses too; don't reopen APKs on every prompt.
+                cache.put(key, result) // Cache misses too; don't reopen APKs on every prompt.
                 pending.remove(key)
             }
             completed.postValue(key)
             BiometricLoggerImpl.d {
-                "NativeDialogStyle: source=${style?.source ?: "fallback"} durationMs=${SystemClock.uptimeMillis() - startedAt}"
+                "NativeDialogStyle: source=${result.style?.source ?: "fallback"} durationMs=${SystemClock.uptimeMillis() - startedAt}"
             }
         }
     }
@@ -120,6 +129,19 @@ internal object SystemBiometricDialogResources {
         }
         private fun id(name: String, type: String) = res.getIdentifier(name, type, pkg)
         private fun dimension(name: String): Int? = id(name, "dimen").takeIf { it != 0 }?.let(res::getDimensionPixelSize)
+
+        fun fallbackCopy(): FallbackCopy? {
+            val systemFlags = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+            if (context.applicationInfo.flags and systemFlags == 0) return null
+            fun string(name: String): String? = runCatching {
+                id(name, "string").takeIf { it != 0 }?.let(res::getString)?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+            return FallbackCopy(
+                string("biometric_dialog_fallback_button"),
+                string("biometric_dialog_fallback_title"),
+                string("accessibility_back")
+            )
+        }
 
         fun read(): NativeDialogStyle? {
             val modernName = if (twoPane) "biometric_prompt_two_pane_layout" else "biometric_prompt_one_pane_layout"

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapted from AndroidX Material Icons, copyright 2025 The Android Open Source Project. -->
+<!-- Licensed under the Apache License, Version 2.0. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M15,21 h-2 v-2 h2 V21 Z M13,14 h-2 v5 h2 V14 Z M21,12 h-2 v4 h2 V12 Z M19,10 h-2 v2 h2 V10 Z M7,12 H5 v2 h2 V12 Z M5,10 H3 v2 h2 V10 Z M12,5 h2 V3 h-2 V5 Z M4.5,4.5 v3 h3 v-3 H4.5 Z M9,9 H3 V3 h6 V9 Z M4.5,16.5 v3 h3 v-3 H4.5 Z M9,21 H3 v-6 h6 V21 Z M16.5,4.5 v3 h3 v-3 H16.5 Z M21,9 h-6 V3 h6 V9 Z M19,19 v-3 l-4,0 v2 h2 v3 h4 v-2 H19 Z M17,12 l-4,0 v2 h4 V12 Z M13,10 H7 v2 h2 v2 h2 v-2 h2 V10 Z M14,9 V7 h-2 V5 h-2 v4 L14,9 Z M6.75,5.25 h-1.5 v1.5 h1.5 V5.25 Z M6.75,17.25 h-1.5 v1.5 h1.5 V17.25 Z M18.75,5.25 h-1.5 v1.5 h1.5 V5.25 Z" />
+</vector>

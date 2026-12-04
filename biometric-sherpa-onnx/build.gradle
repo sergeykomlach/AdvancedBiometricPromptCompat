@@ -5,7 +5,6 @@ def localSherpaOnnxAar = rootProject.ext.sherpaOnnxSdkAar
 rootProject.ext.registerVendorSdkVerification(project, [localSherpaOnnxAar])
 
 android {
-    compileSdk compileSDK
     defaultConfig {
         minSdkVersion minSDK
         targetSdkVersion targetSDK

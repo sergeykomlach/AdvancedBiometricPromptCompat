@@ -28,9 +28,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.transition.AutoTransition
+import android.transition.TransitionManager
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -38,6 +41,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
+import android.view.ViewPropertyAnimator
 import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.animation.Animation
@@ -54,11 +58,13 @@ import androidx.core.content.ContextCompat
 import androidx.core.os.BuildCompat
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.ViewCompat
+import androidx.core.view.children
 import androidx.core.view.doOnPreDraw
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentContainerView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import dev.skomlach.biometric.compat.BiometricFallbackAction
 import dev.skomlach.biometric.compat.R
 import dev.skomlach.biometric.compat.utils.ScreenProtection
 import dev.skomlach.biometric.compat.utils.WindowFocusChangedListener
@@ -78,6 +84,10 @@ class BiometricPromptCompatDialog : DialogFragment() {
         const val TAG =
             "dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialogImpl"
 
+        private const val SYSTEM_SHEET_ENTER_MS = 250L
+        private const val SYSTEM_SHEET_EXIT_MS = 350L
+        private const val SYSTEM_SHEET_TRANSLATION_DP = 350
+
         fun getFragment(isInscreenLayout: Boolean): BiometricPromptCompatDialog {
             val fragment = BiometricPromptCompatDialog()
             fragment.arguments = Bundle().apply {
@@ -92,6 +102,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     private var nativeStyleSession: NativeDialogStyleApplier.Session? = null
     private var softwareContentActive = false
     private var requestedStyleKey: String? = null
+    private var fallbackPage: BiometricFallbackView? = null
     var title: TextView? = null
         private set
     var subtitle: TextView? = null
@@ -108,11 +119,19 @@ class BiometricPromptCompatDialog : DialogFragment() {
         private set
     var rootView: View? = null
         private set
+    // Keep window motion separate from the alpha used to hide the biometric content.
+    private val motionView: View?
+        get() = (dialog?.window?.peekDecorView() as? ViewGroup)?.getChildAt(0)
     private var focusListener: WindowFocusChangedListener? = null
     val isShowing: Boolean
         get() = dialog?.isShowing == true
     internal val isActive: Boolean
         get() = isShowing && !dismissStarted
+    internal val isBiometricPageActive: Boolean
+        get() = isActive && fallbackPage == null
+    internal var useSystemFallbackStyle = false
+    internal val systemFallbackCopy: SystemBiometricDialogResources.FallbackCopy?
+        get() = activity?.let(SystemBiometricDialogResources::cachedFallbackCopy)
     internal var bindInitialContent: (() -> Unit)? = null
     internal var onViewDestroyed: (() -> Unit)? = null
     private var wallpaperReceiverContext: Context? = null
@@ -120,6 +139,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     private var cancelDialogInterface: DialogInterface.OnCancelListener? = null
     private var onShowDialogInterface: DialogInterface.OnShowListener? = null
     private var dismissStarted = false
+    private var systemSheetExit: ViewPropertyAnimator? = null
     private var pendingEnterAnimation: OneShotPreDrawListener? = null
     private var dismissRequested = false
     private var firstDrawView: View? = null
@@ -143,7 +163,59 @@ class BiometricPromptCompatDialog : DialogFragment() {
     }
 
     internal fun requestDismiss() {
+        if (cancelSystemSheetExit()) {
+            if (isAdded && !parentFragmentManager.isStateSaved) dismissNow() else dismissAllowingStateLoss()
+            return
+        }
         if (isShowing) dismiss() else dismissRequested = true
+    }
+
+    internal fun dismissAfterFallbackSelection(onDismissed: () -> Unit) {
+        val closingDialog = dialog ?: return
+        if (!isActive || !isAdded) return
+        dismissStarted = true
+        pendingEnterAnimation?.removeListener()
+        pendingEnterAnimation = null
+        val finishSelection = {
+            if (isAdded && dialog === closingDialog) {
+                onDismissed()
+                if (isAdded && dialog === closingDialog) dismissNow()
+            }
+        }
+        if (!animateSystemSheetAway(finishSelection)) finishSelection()
+    }
+
+    private fun animateSystemSheetAway(onEnd: () -> Unit): Boolean {
+        val content = motionView?.takeIf { it.isAttachedToWindow && isShowing } ?: return false
+        val window = dialog?.window ?: return false
+        val dim = window.attributes.dimAmount
+        val animator = content.animate()
+        animator.cancel()
+        systemSheetExit = animator
+        animator.alpha(0f)
+            .translationY(content.context.biometricSheetDp(SYSTEM_SHEET_TRANSLATION_DP).toFloat())
+            .setDuration(SYSTEM_SHEET_EXIT_MS)
+            .setInterpolator(AnimationUtils.loadInterpolator(content.context, android.R.interpolator.linear_out_slow_in))
+            .setUpdateListener { animation ->
+                window.setDimAmount(dim * (1f - animation.animatedFraction))
+            }
+            .withLayer()
+            .withEndAction {
+                if (systemSheetExit === animator) {
+                    systemSheetExit = null
+                    animator.setUpdateListener(null)
+                    onEnd()
+                }
+            }
+            .start()
+        return true
+    }
+
+    private fun cancelSystemSheetExit(): Boolean {
+        val animation = systemSheetExit ?: return false
+        systemSheetExit = null
+        animation.setUpdateListener(null).cancel()
+        return true
     }
 
     private fun dismissWithAnimation(onCancel: (() -> Unit)? = null) {
@@ -167,7 +239,8 @@ class BiometricPromptCompatDialog : DialogFragment() {
                     dismissAllowingStateLoss()
                 }
             }
-            val animationView = (closingDialog?.window?.decorView as? ViewGroup)?.getChildAt(0)
+            if (useSystemFallbackStyle && animateSystemSheetAway(closeAction)) return
+            val animationView = motionView
             if (animationView != null && ViewCompat.isAttachedToWindow(animationView) && isShowing) {
                 animationView.startAnimation(
                     AnimationUtils.loadAnimation(
@@ -209,6 +282,41 @@ class BiometricPromptCompatDialog : DialogFragment() {
 
     fun makeInvisible() {
         containerView?.alpha = 0.01f
+    }
+
+    internal fun showFallbackOptions(
+        actions: List<BiometricFallbackAction>,
+        onBack: () -> Unit,
+        onSelected: (BiometricFallbackAction) -> Unit
+    ): Boolean {
+        if (!isBiometricPageActive) return false
+        val root = rootView as? LinearLayout ?: return false
+        val card = root.findViewById<View>(R.id.dialogLayout)
+        val page = BiometricFallbackView(root.context, actions, systemFallbackCopy, onBack, onSelected)
+        page.background = root.context.biometricSheetBackground()
+        beginFallbackPageTransition(root)
+        fallbackPage = page
+        card.visibility = View.GONE
+        root.addView(page, LinearLayout.LayoutParams(-1, -2))
+        makeVisible()
+        updateDialogWindowSize()
+        return true
+    }
+
+    internal fun returnToBiometrics(): Boolean {
+        val page = fallbackPage ?: return false
+        if (!isActive) return false
+        rootView?.let(::beginFallbackPageTransition)
+        fallbackPage = null
+        (page.parent as? ViewGroup)?.removeView(page)
+        rootView?.findViewById<View>(R.id.dialogLayout)?.visibility = View.VISIBLE
+        updateDialogWindowSize()
+        return true
+    }
+
+    private fun beginFallbackPageTransition(root: View) {
+        if (root !is ViewGroup || !root.isLaidOut) return
+        TransitionManager.beginDelayedTransition(root, AutoTransition().setDuration(150L))
     }
 
     fun setOnDismissListener(dialogInterface: DialogInterface.OnDismissListener) {
@@ -270,6 +378,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
         }
         // wrap_content must see the initial text and visibility before its first measurement.
         bindInitialContent?.invoke()
+        applySystemFallbackStyle()
         authPreview?.layoutParams?.takeIf { nativeStyle?.modern == null }?.let {
             val params = it as FrameLayout.LayoutParams
             val view = rootView?.findViewById<FrameLayout>(R.id.auth_content_container)
@@ -290,6 +399,8 @@ class BiometricPromptCompatDialog : DialogFragment() {
     }
 
     override fun onDestroyView() {
+        cancelSystemSheetExit()
+        if (useSystemFallbackStyle) motionView?.animate()?.cancel()
         onViewDestroyed?.invoke()
         unregisterWallpaperReceiver()
         pendingEnterAnimation?.removeListener()
@@ -307,6 +418,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
         description = null
         status = null
         negativeButton = null
+        fallbackPage = null
         fingerprintIcon = null
         authPreview = null
         rootView = null
@@ -402,15 +514,26 @@ class BiometricPromptCompatDialog : DialogFragment() {
         pendingEnterAnimation = view.doOnPreDraw {
             pendingEnterAnimation = null
             if (!isActive || this.view !== view) return@doOnPreDraw
-            val animationView = (dialog?.window?.decorView as? ViewGroup)?.getChildAt(0)
-                ?: return@doOnPreDraw
+            val logEnter = {
+                if (isActive && this.view === view) logDialogTiming("enter_animation_end")
+            }
+            val animationView = motionView ?: return@doOnPreDraw
+            if (useSystemFallbackStyle) {
+                animationView.translationY = animationView.context.biometricSheetDp(SYSTEM_SHEET_TRANSLATION_DP).toFloat()
+                animationView.alpha = 0f
+                animationView.animate().alpha(1f).translationY(0f)
+                    .setDuration(SYSTEM_SHEET_ENTER_MS)
+                    .setInterpolator(AnimationUtils.loadInterpolator(animationView.context, android.R.interpolator.linear_out_slow_in))
+                    .withLayer()
+                    .withEndAction(logEnter)
+                    .start()
+                return@doOnPreDraw
+            }
             animationView.startAnimation(
                 AnimationUtils.loadAnimation(animationView.context, R.anim.move_in).apply {
                     setAnimationListener(object : Animation.AnimationListener {
                         override fun onAnimationEnd(animation: Animation?) {
-                            if (isActive && this@BiometricPromptCompatDialog.view === view) {
-                                logDialogTiming("enter_animation_end")
-                            }
+                            logEnter()
                         }
 
                         override fun onAnimationRepeat(animation: Animation?) {}
@@ -482,6 +605,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
         if (style != nativeStyle) {
             nativeStyle = style
             nativeStyleSession?.apply(style, arguments?.getBoolean("isInscreenLayout") == true)
+            applySystemFallbackStyle()
             updateMonetColorsInternal(host)
         }
         updateDialogWindowSize()
@@ -492,7 +616,43 @@ class BiometricPromptCompatDialog : DialogFragment() {
         requestedStyleKey = null
         nativeStyleSession?.apply(null, arguments?.getBoolean("isInscreenLayout") == true)
         nativeStyle = null
+        applySystemFallbackStyle()
         updateDialogWindowSize()
+    }
+
+    private fun applySystemFallbackStyle() {
+        if (!useSystemFallbackStyle) return
+        val button = negativeButton ?: return
+        val holder = button.parent as LinearLayout
+        val bar = holder.parent as LinearLayout
+        val card = rootView?.findViewById<View>(R.id.dialogLayout) ?: return
+        val context = card.context
+        button.applySystemFallbackButtonStyle()
+        button.layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+            marginStart = (context.biometricSheetDp(24) - card.paddingStart).coerceAtLeast(0)
+            bottomMargin = context.biometricSheetDp(8)
+        }
+        holder.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        bar.layoutParams = bar.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+        bar.children.filter { it !== holder }.forEach {
+            it.visibility = View.INVISIBLE
+            it.layoutParams = LinearLayout.LayoutParams(0, 0, 1f)
+        }
+        updateSystemFallbackColors()
+    }
+
+    private fun updateSystemFallbackColors() {
+        if (!useSystemFallbackStyle) return
+        val card = rootView?.findViewById<View>(R.id.dialogLayout) ?: return
+        val context = card.context
+        card.backgroundTintList = null
+        val background = card.background as? GradientDrawable
+        if (background == null) card.background = context.biometricSheetBackground() else {
+            background.mutate()
+            background.setColor(context.biometricSheetColor())
+            background.cornerRadius = context.biometricSheetDp(28).toFloat()
+        }
+        negativeButton?.setTextColor(context.biometricActionColor())
     }
 
     private fun updateDialogWindowSize() {
@@ -501,10 +661,17 @@ class BiometricPromptCompatDialog : DialogFragment() {
         val support = MultiWindowSupport.get(host)
         nativeStyleSession?.limitHeight(support.currentWindowSize().y)
         val defaultWidth = resources.getDimensionPixelSize(R.dimen.dialog_width)
-        val width = nativeStyle?.windowWidth(support.resolveDialogWidth(Int.MAX_VALUE), defaultWidth)
-            ?: support.resolveDialogWidth(defaultWidth)
-        val gravity = if (arguments?.getBoolean("isInscreenLayout") == true) Gravity.BOTTOM
-            else nativeStyle?.gravity ?: Gravity.BOTTOM
+        val page = fallbackPage
+        val availableWidth = support.resolveDialogWidth(Int.MAX_VALUE)
+        val width = if (page != null) {
+            val horizontalInsets = (rootView?.paddingStart ?: 0) + (rootView?.paddingEnd ?: 0)
+            (page.context.biometricSheetDp(640) + horizontalInsets).coerceAtMost(availableWidth.coerceAtLeast(1))
+        } else nativeStyle?.windowWidth(availableWidth, defaultWidth) ?: support.resolveDialogWidth(defaultWidth)
+        val gravity = when {
+            page != null -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            arguments?.getBoolean("isInscreenLayout") == true -> Gravity.BOTTOM
+            else -> nativeStyle?.gravity ?: Gravity.BOTTOM
+        }
         val attributes = window.attributes
         if (attributes.width == width && attributes.height == WindowManager.LayoutParams.WRAP_CONTENT &&
             attributes.gravity == gravity) return
@@ -641,6 +808,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
                 e(e, "Monet colors")
             }
         }
+        updateSystemFallbackColors()
     }
 
     @RequiresApi(Build.VERSION_CODES.S)

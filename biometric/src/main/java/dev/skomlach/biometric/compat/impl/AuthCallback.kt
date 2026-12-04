@@ -24,6 +24,7 @@ import dev.skomlach.biometric.compat.AuthenticationResult
 interface AuthCallback {
     fun startAuth()
     fun stopAuth()
+    fun pauseAuth() = stopAuth()
     fun cancelAuth()
     fun onUiOpened()
     fun onUiClosed()

@@ -11,7 +11,7 @@ android {
     useLibrary 'android.test.mock'
     defaultConfig {
         applicationId 'dev.skomlach.common.releasecheck'
-        minSdk 23
+        minSdk 24
         targetSdk 35
         versionCode 1
         versionName libraryVersion

@@ -114,6 +114,9 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">Обнаружено покрытие лица. Ваше лицо должно быть полностью видно.</string>
     <string name="biometriccompat_use_screen_lock_label">Использовать блокировку экрана</string>
+    <string name="biometriccompat_verify_another_way">Подтвердить другим способом</string>
+    <string name="biometriccompat_verify_another_way_title">Подтверждение другим способом</string>
+    <string name="biometriccompat_fallback_back">Назад</string>
     <string name="biometriccompat_screen_lock_prompt_message">Введите блокировку экрана, чтобы продолжить</string>
     <string name="biometriccompat_fingerprint_error_lockout">Слишком много попыток. Повторите позже.</string>
     <string name="biometriccompat_fingerprint_not_recognized">Не распознано</string>

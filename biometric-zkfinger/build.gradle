@@ -8,7 +8,6 @@ android {
     lint {
         baseline = file("lint-baseline.xml")
     }
-    compileSdk compileSDK
     defaultConfig {
         minSdkVersion minSDK
         targetSdkVersion targetSDK
