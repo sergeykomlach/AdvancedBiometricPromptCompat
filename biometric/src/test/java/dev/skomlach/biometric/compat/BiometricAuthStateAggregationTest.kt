@@ -6,6 +6,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BiometricAuthStateAggregationTest {
+    @Test fun availabilityOfSystemFaceDoesNotMakeATypedRequestReady() {
+        val state = BiometricAuthState(hardwareDetected = true, enrolled = true, lockedOut = false, permanentlyLocked = false)
+        val nativeFace = BiometricAuthRequest.default().withApi(BiometricApi.BIOMETRIC_API).withType(BiometricType.BIOMETRIC_FACE)
+        val native = BiometricAuthRouteState(nativeFace, BiometricAuthRouteSource.BIOMETRIC_PROMPT, state)
+        val direct = BiometricAuthSnapshot(nativeFace, listOf(native), state)
+        val auto = direct.copy(request = nativeFace.withApi(BiometricApi.AUTO))
+        val legacy = BiometricAuthRouteState(nativeFace.withApi(BiometricApi.LEGACY_API), BiometricAuthRouteSource.LEGACY, state)
+
+        assertTrue(direct.available)
+        assertTrue(direct.readyForEnroll)
+        assertFalse(direct.readyForUsage)
+        assertFalse(auto.readyForUsage)
+        assertTrue(auto.copy(routes = auto.routes + legacy).readyForUsage)
+        assertTrue(direct.copy(request = nativeFace.withType(BiometricType.BIOMETRIC_ANY)).readyForUsage)
+    }
+
 
     @Test
     fun typedAutoPrefersLegacyEnrollmentWhenLegacyRouteOwnsTypedModality() {

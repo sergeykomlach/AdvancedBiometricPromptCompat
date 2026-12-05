@@ -23,11 +23,13 @@ import android.os.Build
 import androidx.annotation.Keep
 import androidx.annotation.WorkerThread
 import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import com.google.gson.stream.JsonReader
 import com.jaredrummler.android.device.DeviceName
 import dev.skomlach.common.contextprovider.AndroidContext.appContext
 import dev.skomlach.common.logging.LogCat
 import dev.skomlach.common.misc.SystemPropertiesProxy
-import org.json.JSONArray
+import java.io.StringReader
 
 @Keep
 data class DeviceModel(
@@ -38,6 +40,7 @@ data class DeviceModel(
 )
 
 object DeviceModelManager {
+    private val certifiedDeviceAdapter by lazy { Gson().getAdapter(object : TypeToken<List<Device>>() {}) }
 
     private val rawBrand: String by lazy {
         if (isAmazonKindleDevice()) "Amazon Kindle" else Build.BRAND ?: Build.MANUFACTURER ?: ""
@@ -165,29 +168,23 @@ object DeviceModelManager {
     private fun getNameFromAssets(): String? {
         return DataProviders.findInCacheOrAsset(
             "https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true"
-        ) { fullJson ->
-            val searchKey = "$rawModel\":"
-            val startIndex = fullJson.indexOf(searchKey)
-            if (startIndex == -1) return@findInCacheOrAsset null
-
-            val arrayStart = fullJson.indexOf("[", startIndex + searchKey.length)
-            if (arrayStart == -1) return@findInCacheOrAsset null
-            val arrayContent = extractJsonFragment(fullJson, arrayStart, '[', ']')
-                ?: return@findInCacheOrAsset null
-            val jsonArray = JSONArray(arrayContent)
-            var firstName: String? = null
-            for (i in 0 until jsonArray.length()) {
-                val obj = jsonArray.getJSONObject(i)
-                val model = obj.optString("name")
-                if (model.isBlank()) continue
-                val brand = obj.optString("brand")
-                val name = getName(brand, model)
-                if (rawBrand.equals(brand, ignoreCase = true)) return@findInCacheOrAsset name
-                if (firstName == null) firstName = name
-            }
-            firstName
-        }
+        ) { fullJson -> findCertifiedDeviceName(fullJson, rawBrand, rawModel) }
     }
+
+    internal fun findCertifiedDeviceName(fullJson: String, brand: String, model: String): String? =
+        JsonReader(StringReader(fullJson)).use { reader ->
+            reader.beginObject()
+            while (reader.hasNext()) {
+                if (reader.nextName() != model) {
+                    reader.skipValue()
+                    continue
+                }
+                val records = certifiedDeviceAdapter.read(reader).orEmpty().filter { !it.name.isNullOrBlank() }
+                val record = records.firstOrNull { brand.equals(it.brand.orEmpty(), ignoreCase = true) } ?: records.firstOrNull()
+                return@use record?.let { getName(it.brand.orEmpty(), it.name.orEmpty()) }
+            }
+            null
+        }
 
     @WorkerThread
     private fun getNameFromDatabase(): String? {

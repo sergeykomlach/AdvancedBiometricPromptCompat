@@ -35,3 +35,14 @@ data class BiometricCryptoObject(
     val mac: Mac? = null,
     val cryptoSecurityLevel: CryptoSecurityLevel = CryptoSecurityLevel.HARDWARE_BACKED
 )
+
+internal fun BiometricCryptoObject.hasSinglePrimitive(): Boolean =
+    when {
+        signature != null -> cipher == null && mac == null
+        cipher != null -> mac == null
+        else -> mac != null
+    }
+
+internal fun BiometricCryptoObject.matchesPrimitive(returned: BiometricCryptoObject?): Boolean =
+    hasSinglePrimitive() && returned != null &&
+        cipher === returned.cipher && signature === returned.signature && mac === returned.mac

@@ -144,7 +144,9 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
                 BundleBuilder.create(builder),
                 builder.getBiometricAuthRequest().provider,
                 builder.getDisabledModuleTags(),
-                builder.isCryptoFallbackAllowed()
+                builder.isCryptoFallbackAllowed(),
+                appFlowDecryption = builder.getAppFlowDecryption(),
+                preparedModules = builder.preparedLegacyModules(types)
             ) { authSessionState.owns(sessionToken) && builder.authFlowActive() }
         }
     }
@@ -318,7 +320,7 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
     ): AuthenticationResult? {
         if (authResult != AuthResult.AuthResultState.SUCCESS ||
             builder.getCryptographyPurpose() == null ||
-            isAcceptedCryptoResult(module)
+            module.hasAcceptedCrypto(builder.isCryptoFallbackAllowed())
         ) {
             return module
         }
@@ -327,14 +329,6 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
             reason = AuthenticationFailureReason.CRYPTO_ERROR,
             description = biometricRequiredCryptoMissingDescription()
         )
-    }
-
-    private fun isAcceptedCryptoResult(module: AuthenticationResult?): Boolean {
-        return module?.cryptoSecurityLevel == CryptoSecurityLevel.HARDWARE_BACKED ||
-                (
-                        builder.isCryptoFallbackAllowed() &&
-                                module?.cryptoSecurityLevel == CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND
-                        )
     }
 
     private fun executionTypes(): Set<BiometricType> {

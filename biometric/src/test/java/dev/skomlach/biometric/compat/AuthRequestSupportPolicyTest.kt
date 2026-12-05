@@ -7,8 +7,10 @@ import org.junit.Test
 class AuthRequestSupportPolicyTest {
     private fun request(api: BiometricApi, type: BiometricType) = BiometricAuthRequest.default().withApi(api).withType(type)
     @Test fun nativeSpecificFaceAndFingerAreNotAdvertised() {
-        for (type in listOf(BiometricType.BIOMETRIC_FACE, BiometricType.BIOMETRIC_FINGERPRINT))
+        for (type in listOf(BiometricType.BIOMETRIC_FACE, BiometricType.BIOMETRIC_FINGERPRINT)) {
             assertFalse(isAuthRequestRouteSupported(request(BiometricApi.BIOMETRIC_API, type), true, true, true, false, false))
+            assertFalse(isAuthRequestRouteSupported(request(BiometricApi.BIOMETRIC_API, type), false, true, true, false, false))
+        }
     }
     @Test fun pixelAutoFaceIsExcludedButAutoFingerprintIsKept() {
         assertFalse(isAuthRequestRouteSupported(request(BiometricApi.AUTO, BiometricType.BIOMETRIC_FACE), true, false, false, true, false))

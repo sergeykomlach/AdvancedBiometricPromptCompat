@@ -28,6 +28,32 @@ import org.junit.Test
 class LegacyBiometricCancellationTest {
 
     @Test
+    fun `prepared built in fingerprint owns the launch if USB becomes ready afterwards`() {
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val builtIn = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        val usb = RecordingModule(901, BiometricModule.PRIORITY_ABOVE_SYSTEM_HARDWARE).apply { hasEnrolled = false }
+        val listener = RecordingLegacyListener()
+        withTestModules(mapOf(
+            BiometricModuleKey.hardware(BiometricMethod.FINGERPRINT_API23) to builtIn,
+            BiometricModuleKey.software(usb.tag(), fingerprint) to usb
+        )) {
+            val prepared = LegacyBiometric.getSelectedBiometricModule(fingerprint, BiometricProviderType.COMBINED, enroll = false)
+            assertSame(builtIn, prepared)
+            usb.hasEnrolled = true
+
+            LegacyBiometric.authenticateOffMain(
+                null, null, null, listOf(fingerprint), listener, null,
+                BiometricProviderType.COMBINED, emptySet(), false, Runnable::run, Runnable::run,
+                expectedFingerprintModule = prepared, preparedModules = mapOf(fingerprint to requireNotNull(prepared))
+            ) { true }
+
+            assertEquals(1, builtIn.starts)
+            assertEquals(0, usb.starts)
+            assertTrue(listener.failures.isEmpty())
+        }
+    }
+
+    @Test
     fun `a dialog prepared for an unplugged sensor cannot start the replacement fingerprint`() {
         val builtIn = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
         val unplugged = RecordingModule(901)
@@ -483,7 +509,7 @@ class LegacyBiometricCancellationTest {
         override val isHardwarePresent = true
         override val isLockOut = false
         override val isUserAuthCanByUsedWithCrypto = false
-        override val hasEnrolled = true
+        override var hasEnrolled = true
         @Deprecated("Unused in tests")
         override val isBiometricEnrollChanged = false
         override fun tag() = id

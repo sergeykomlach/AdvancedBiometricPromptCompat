@@ -36,6 +36,7 @@ import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.BiometricCryptographyPurpose
 import dev.skomlach.biometric.compat.BiometricProviderType
 import dev.skomlach.biometric.compat.BiometricType
+import dev.skomlach.biometric.compat.crypto.AppFlowDecryption
 import dev.skomlach.biometric.compat.BundleBuilder
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptRegistry
@@ -64,6 +65,7 @@ import dev.skomlach.biometric.compat.engine.internal.fingerprint.SoterFingerprin
 import dev.skomlach.biometric.compat.engine.internal.iris.android.AndroidIrisUnlockModule
 import dev.skomlach.biometric.compat.engine.internal.iris.samsung.SamsungIrisUnlockModule
 import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
+import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -439,13 +441,26 @@ object LegacyBiometric {
         dispatchMain: (Runnable) -> Unit = ::dispatchAuthenticationResultOnMain,
         expectedFingerprintModule: BiometricModule? = null,
         onFingerprintRouteChanged: (AuthenticationResult) -> Unit = listener::onFailure,
+        appFlowDecryption: AppFlowDecryption? = null,
+        preparedModules: Map<BiometricType, BiometricModule>? = null,
         isActive: () -> Boolean
     ) {
         val generation = selectionGeneration.get()
         val enroll = bundle?.getBoolean(BundleBuilder.ENROLL, false) == true
         readOwnedAuthStatus(dispatchBackground, dispatchMain,
             { generation == selectionGeneration.get() && isActive() }, {
-                selectAuthenticationModules(requestedMethods, provider, enroll, excludedModuleTags)
+                if (preparedModules == null) {
+                    selectAuthenticationModules(requestedMethods, provider, enroll, excludedModuleTags)
+                } else {
+                    requestedMethods.filterNotNull().distinct().mapNotNull { type ->
+                        val module = preparedModules[type] ?: return@mapNotNull null
+                        val stillRegistered = module.tag() !in excludedModuleTags &&
+                            getAvailableBiometricModules(type, provider).any { it === module }
+                        if (stillRegistered && module.getModuleState().let {
+                                it.managerAccessible && it.hardwarePresent && !it.permanentlyLocked && (enroll || it.enrolled)
+                            }) type to module else null
+                    }
+                }
             }
         ) { selected ->
             val modules = selected.getOrElse {
@@ -463,7 +478,8 @@ object LegacyBiometric {
             }
             authenticateInternal(biometricCryptographyPurpose, targetView, requestedMethods, listener,
                 bundle, provider, excludedModuleTags, allowCryptoFallback, owner, modules,
-                selectionFailed = selected.isFailure, dispatchResult = dispatchMain, isActive = isActive)
+                selectionFailed = selected.isFailure, dispatchResult = dispatchMain,
+                appFlowDecryption = appFlowDecryption, isActive = isActive)
         }
     }
 
@@ -512,6 +528,7 @@ object LegacyBiometric {
         selectionFailed: Boolean = false,
         dispatchResult: (Runnable) -> Unit = ::dispatchAuthenticationResultOnMain,
         initializationDeadline: Long? = null,
+        appFlowDecryption: AppFlowDecryption? = null,
         isActive: () -> Boolean = { true }
     ) {
         if (requestedMethods.isEmpty() || !isActive()) return
@@ -695,7 +712,7 @@ object LegacyBiometric {
                 )
             }
         }, allowCryptoFallback = allowCryptoFallback, selectedModules = readyModules,
-            isActive = ::sessionIsCurrent, canStart = ::ownsSession)
+            appFlowDecryption = appFlowDecryption, isActive = ::sessionIsCurrent, canStart = ::ownsSession)
     }
 
     @Synchronized
@@ -883,24 +900,33 @@ object LegacyBiometric {
             .filter { (_, state) -> state.managerAccessible && state.hardwarePresent && !state.permanentlyLocked }
         return selectPreferredBiometricModule(modules, enroll)?.takeUnless { selected ->
             selected is SoftwareBiometricModule &&
-                    shouldSuppressSoftwareFaceFallback(biometricType, provider, selected.priority) {
-                        hasEnrolledLegacyFace() || hasEnrolledPlatformFace()
-                    }
+                    shouldSuppressSoftwareFaceFallback(biometricType, provider, selected.priority, ::systemFaceEnrollment)
         }
     }
 
     // An excluded or temporarily unavailable OEM module can still have an enrolled face.
-    internal fun hasEnrolledLegacyFace(): Boolean =
+    private fun legacyFaceStates() =
         getAvailableBiometricModules(BiometricType.BIOMETRIC_FACE, BiometricProviderType.HARDWARE)
-            .any { module -> module.getModuleState().let { it.hardwarePresent && it.enrolled } }
+            .asSequence().map { it.getModuleState() }.filter { it.hardwarePresent }
 
-    internal fun hasEnrolledPlatformFace(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
-        val request = BiometricAuthRequest.default()
-            .withApi(BiometricApi.BIOMETRIC_API)
-            .withType(BiometricType.BIOMETRIC_FACE)
-            .withProvider(BiometricProviderType.HARDWARE)
-        return HardwareAccessImpl.getInstance(request).authState.available
+    internal fun hasEnrolledLegacyFace(): Boolean = legacyFaceStates().any { it.enrolled }
+
+    internal fun systemFaceEnrollment(): SystemFaceEnrollment {
+        var hasLegacyHardware = false
+        for (state in legacyFaceStates()) {
+            if (state.enrolled) return SystemFaceEnrollment.ENROLLED
+            hasLegacyHardware = true
+        }
+        val platform = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val request = BiometricAuthRequest.default()
+                .withApi(BiometricApi.BIOMETRIC_API)
+                .withType(BiometricType.BIOMETRIC_FACE)
+                .withProvider(BiometricProviderType.HARDWARE)
+            HardwareAccessImpl.getInstance(request).readPlatformFaceEnrollment()
+        } else SystemFaceEnrollment.NOT_ENROLLED
+        return if (hasLegacyHardware && platform == SystemFaceEnrollment.NOT_ENROLLED) {
+            SystemFaceEnrollment.UNKNOWN
+        } else platform
     }
 
     private fun providerMatches(
@@ -949,23 +975,20 @@ internal fun selectPreferredBiometricModule(
     modules: List<Pair<BiometricModule, BiometricModuleState>>,
     enroll: Boolean
 ): BiometricModule? {
-    modules.firstOrNull { (module, _) ->
+    if (enroll) return (modules.firstOrNull { (module, _) ->
         module.priority > BiometricModule.PRIORITY_SYSTEM_HARDWARE
-    }?.let { return it.first }
-
-    return if (enroll) {
-        modules.firstOrNull()
-    } else {
-        modules.firstOrNull { (_, state) -> state.enrolled } ?: modules.firstOrNull()
-    }?.first
+    } ?: modules.firstOrNull())?.first
+    return (modules.firstOrNull { (_, state) -> state.enrolled && !state.lockedOut }
+        ?: modules.firstOrNull { (_, state) -> state.enrolled }
+        ?: modules.firstOrNull())?.first
 }
 
 internal fun shouldSuppressSoftwareFaceFallback(
     type: BiometricType?,
     provider: BiometricProviderType,
     priority: Int,
-    hasEnrolledSystemFace: () -> Boolean
+    systemFaceEnrollment: () -> SystemFaceEnrollment
 ): Boolean = type == BiometricType.BIOMETRIC_FACE &&
     provider == BiometricProviderType.COMBINED &&
     priority <= BiometricModule.PRIORITY_SYSTEM_HARDWARE &&
-    hasEnrolledSystemFace()
+    systemFaceEnrollment() != SystemFaceEnrollment.NOT_ENROLLED

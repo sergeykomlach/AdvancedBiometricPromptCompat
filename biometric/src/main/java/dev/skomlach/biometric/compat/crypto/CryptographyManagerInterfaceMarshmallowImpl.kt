@@ -31,6 +31,7 @@ import android.security.keystore.KeyProperties.PURPOSE_ENCRYPT
 import androidx.annotation.RequiresApi
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.contextprovider.AndroidContext.appContext
+import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.util.concurrent.locks.ReentrantLock
 import javax.crypto.Cipher
@@ -40,16 +41,19 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 
 @RequiresApi(Build.VERSION_CODES.M)
-class CryptographyManagerInterfaceMarshmallowImpl : CryptographyManagerInterface {
+class CryptographyManagerInterfaceMarshmallowImpl internal constructor(
+    private val loadKeyStore: () -> KeyStore
+) : CryptographyManagerInterface {
+    constructor() : this({ KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER_TYPE).apply { load(null) } })
+
+    private companion object {
+        const val ANDROID_KEYSTORE_PROVIDER_TYPE = "AndroidKeyStore"
+    }
+
     override val version: String
         get() = "v2"
-    private val ANDROID_KEYSTORE_PROVIDER_TYPE: String
-        get() = "AndroidKeyStore"
     private val KEY_NAME = "CryptographyManagerInterfaceMarshmallowImpl-$version"
     private val lock = ReentrantLock()
-    private val keyStore by lazy {
-        KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER_TYPE)
-    }
 
     override fun getInitializedCipherForEncryption(
         keyName: String,
@@ -86,14 +90,12 @@ class CryptographyManagerInterfaceMarshmallowImpl : CryptographyManagerInterface
     ): Cipher {
         lock.lock()
         return try {
-
+            val iv = requireNotNull(initializationVector?.takeIf { it.isNotEmpty() }) {
+                "Initialization vector is required for decryption"
+            }
+            val secretKey = loadKeyStore().getKey("$KEY_NAME.$keyName", null) as? SecretKey
+                ?: throw InvalidKeyException("Biometric decryption key is unavailable")
             val cipher = getCipher()
-            val secretKey = getOrCreateSecretKey(
-                "$KEY_NAME.$keyName",
-                isUserAuthRequired
-            )
-            val iv = initializationVector
-                ?: throw IllegalArgumentException("Initialization vector is required for decryption")
             cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
             verifyAuthenticationPolicy(secretKey, isUserAuthRequired)
             cipher
@@ -113,8 +115,7 @@ class CryptographyManagerInterfaceMarshmallowImpl : CryptographyManagerInterface
     override fun deleteKey(keyName: String) {
         lock.lock()
         try {
-            keyStore.load(null) // Keystore must be loaded before it can be accessed
-            keyStore.deleteEntry("$KEY_NAME.$keyName")
+            loadKeyStore().deleteEntry("$KEY_NAME.$keyName")
         } finally {
             lock.unlock()
         }
@@ -142,8 +143,7 @@ class CryptographyManagerInterfaceMarshmallowImpl : CryptographyManagerInterface
     private fun getOrCreateSecretKey(keyName: String, isUserAuthRequired: Boolean): SecretKey {
         // If Secretkey was previously created for that keyName, then grab and return it.
 
-        keyStore.load(null) // Keystore must be loaded before it can be accessed
-        keyStore.getKey(keyName, null)?.let { return it as SecretKey }
+        loadKeyStore().getKey(keyName, null)?.let { return it as SecretKey }
 
         // if you reach here, then a new SecretKey must be generated for that keyName
         val paramsBuilder = KeyGenParameterSpec.Builder(

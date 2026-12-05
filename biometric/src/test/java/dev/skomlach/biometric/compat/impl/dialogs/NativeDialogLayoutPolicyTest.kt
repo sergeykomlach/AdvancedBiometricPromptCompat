@@ -8,6 +8,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeDialogLayoutPolicyTest {
+    @Test
+    fun nativeStyleRebuildWaitsUntilThePreviewIsInactive() {
+        assertFalse(NativeDialogLayoutPolicy.canRebuildNativeContent(
+            entered = true, biometricPage = true, softwareContent = false, cameraPreview = true
+        ))
+        assertTrue(NativeDialogLayoutPolicy.canRebuildNativeContent(
+            entered = true, biometricPage = true, softwareContent = false, cameraPreview = false
+        ))
+        assertFalse(NativeDialogLayoutPolicy.canRebuildNativeContent(
+            entered = true, biometricPage = false, softwareContent = false, cameraPreview = false
+        ))
+    }
+
     @Test fun aospContainerCanBeDeclaredAsFrameLayoutButOplusStillNeedsItsOwnContainer() {
         assertTrue(NativeDialogLayoutPolicy.matchesAuthContainer("FrameLayout", false))
         assertTrue(NativeDialogLayoutPolicy.matchesAuthContainer("com.android.systemui.biometrics.AuthContainerView", false))

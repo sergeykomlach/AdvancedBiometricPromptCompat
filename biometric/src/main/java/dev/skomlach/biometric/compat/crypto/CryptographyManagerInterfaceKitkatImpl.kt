@@ -99,7 +99,6 @@ class CryptographyManagerInterfaceKitkatImpl : CryptographyManagerInterface {
             val useLegacyKey = !keyExist(primaryAlias) && keyExist(legacyAlias)
             val alias = if (useLegacyKey) legacyAlias else primaryAlias
             val cipher = getCipher(useLegacyKey)
-            getOrCreateSecretKey(alias)
             val key = getPrivateKey(alias)
                 ?: throw IllegalStateException("Cipher initialization error")
             cipher.init(Cipher.DECRYPT_MODE, key)

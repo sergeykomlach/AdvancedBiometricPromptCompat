@@ -21,7 +21,7 @@ package dev.skomlach.biometric.app.utils
 
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.os.Build
+import android.content.pm.ApplicationInfo
 import androidx.core.app.ShareCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
@@ -29,7 +29,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.skomlach.biometric.app.R
 import dev.skomlach.biometric.app.devtools.LogCat as CapturedLog
-import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.logging.LogCat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +44,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -89,53 +89,23 @@ object MailTo {
         }
     }
 
-    private fun getAPKs(context: Context, pkg: String): List<String> {
-        val apks: MutableSet<String> = HashSet()
-        try {
-            val applicationInfo = context.packageManager.getApplicationInfo(pkg, 0)
-            apks.add(applicationInfo.sourceDir)
-            apks.add(applicationInfo.publicSourceDir)
-            if (Build.VERSION.SDK_INT >= 21) {
-                if (applicationInfo.splitSourceDirs != null) {
-                    apks.addAll(listOf(*applicationInfo.splitSourceDirs ?: emptyArray()))
-                }
-                if (applicationInfo.splitPublicSourceDirs != null) {
-                    apks.addAll(listOf(*applicationInfo.splitPublicSourceDirs ?: emptyArray()))
-                }
-            }
-        } catch (e: Throwable) {
-            BiometricLoggerImpl.e(e)
-        }
-        return ArrayList(apks)
+    internal fun isBiometricServiceAttachment(packageName: String, flags: Int): Boolean {
+        if (flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) return false
+        val name = packageName.lowercase(Locale.ROOT)
+        val modalities = listOf("fingerprint", "face", "iris", "biometric", "palm", "voice", "heartrate", "behavior")
+        return "lock" in name && modalities.any { it in name }
     }
 
-    private fun findServices(context: Context): List<File> {
-        val packages = context.packageManager.getInstalledPackages(0)
-        val list = mutableListOf<File>()
-        packages.forEach { pi ->
-            if (pi.packageName.contains("lock", ignoreCase = true)) {
-
-                val s = pi.packageName.lowercase()
-                if (s.contains("fingerprint")
-                    || s.contains("face")
-                    || s.contains("iris")
-                    || s.contains("biometric")
-                    || s.contains("palm")
-                    || s.contains("voice")
-                    || s.contains("heartrate")
-                    || s.contains("behavior")
-
-                ) {
-                    list.addAll(getAPKs(context, pi.packageName).map {
-                        File(it)
-                    })
-                }
-
-            }
+    private fun findServices(context: Context): List<File> = buildSet {
+        for (pkg in context.packageManager.getInstalledPackages(0)) {
+            val info = pkg.applicationInfo ?: continue
+            if (!isBiometricServiceAttachment(pkg.packageName, info.flags)) continue
+            info.sourceDir?.let { add(File(it)) }
+            info.publicSourceDir?.let { add(File(it)) }
+            info.splitSourceDirs.orEmpty().forEach { add(File(it)) }
+            info.splitPublicSourceDirs.orEmpty().forEach { add(File(it)) }
         }
-
-        return list
-    }
+    }.toList()
 
     fun startMailClient(
         ctx: FragmentActivity,

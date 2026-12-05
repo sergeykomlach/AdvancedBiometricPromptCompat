@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.sherpaonnx
 
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricInitializationState
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,6 +43,39 @@ class SherpaOnnxVoiceEngineTest {
             VoiceQualityIssue.EMBEDDING_INVALID,
             engine.extractEmbedding(sample())?.qualityIssue
         )
+    }
+
+    @Test
+    fun extractionFailureReleasesTheNativeRuntimeAndKeepsTheProviderSelection() {
+        var closes = 0
+        val runtime = object : SherpaOnnxEmbeddingRuntime {
+            override val templateIdentity = "test-model"
+            override fun isAvailable() = true
+            override fun extractEmbedding(pcm: FloatArray, sampleRateHz: Int): FloatArray? =
+                throw IllegalStateException("Extractor unavailable")
+            override fun close() { closes++ }
+        }
+        val engine = SherpaOnnxVoiceEngine(runtime)
+        assertTrue(engine.prepare())
+
+        assertEquals(VoiceQualityIssue.EMBEDDING_INVALID, engine.extractEmbedding(sample())?.qualityIssue)
+        assertEquals(SoftwareBiometricInitializationState.READY, engine.initializationState)
+        assertFalse(engine.isAvailable())
+        engine.closeRuntime()
+        assertEquals(1, closes)
+    }
+
+    @Test
+    fun missingNativeDestructorCannotEscapeFailedPreparation() {
+        val runtime = object : SherpaOnnxEmbeddingRuntime {
+            override fun isAvailable() = false
+            override fun extractEmbedding(pcm: FloatArray, sampleRateHz: Int): FloatArray? = null
+            override fun close() { throw UnsatisfiedLinkError("Optional destructor unavailable") }
+        }
+        val engine = SherpaOnnxVoiceEngine(runtime)
+
+        assertFalse(engine.prepare())
+        assertEquals(SoftwareBiometricInitializationState.FAILED, engine.initializationState)
     }
 
     private fun sample() = VoiceSample(

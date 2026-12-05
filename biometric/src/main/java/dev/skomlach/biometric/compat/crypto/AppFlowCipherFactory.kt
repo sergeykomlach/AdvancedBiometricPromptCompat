@@ -1,10 +1,12 @@
 package dev.skomlach.biometric.compat.crypto
 
+import dev.skomlach.biometric.compat.BiometricCryptographyPurpose
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.security.AlgorithmParameters
 import java.security.Key
+import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
 import java.security.Provider
 import java.security.SecureRandom
@@ -24,8 +26,8 @@ import javax.crypto.spec.SecretKeySpec
  * New records use a versioned, 20-byte GCM IV (4-byte format + 128 random bits).
  * This is the actual IV passed to GCM, not a replacement for Cipher.iv. Callers must
  * persist the complete IV. Historical records used the provider's 12-byte IV.
- * Only those historical records may try the old key, and only after GCM rejects
- * the protected key's authentication tag. New records never use that fallback.
+ * Historical records encrypted with a protected key still use the normal reader.
+ * Reading an older name-derived record requires independently trusted record evidence.
  */
 internal object AppFlowCipherFactory {
     private val format = byteArrayOf(0x41, 0x46, 0x04, 0x01)
@@ -49,15 +51,24 @@ internal object AppFlowCipherFactory {
         }
     }
 
-    fun decrypt(secret: CharArray, salt: ByteArray, iv: ByteArray, legacySecret: CharArray? = null): Cipher {
-        val legacyFormat = isLegacyIv(iv)
-        val key = deriveKey(secret, salt)
-        val params = GCMParameterSpec(128, iv)
-        if (!legacyFormat || legacySecret == null || secret.contentEquals(legacySecret)) {
-            return Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, params) }
+    fun decrypt(secret: CharArray, salt: ByteArray, iv: ByteArray): Cipher {
+        isLegacyIv(iv) // Reject unknown IV formats before handing data to the provider.
+        return Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.DECRYPT_MODE, deriveKey(secret, salt), GCMParameterSpec(128, iv))
         }
-        return Cipher.getInstance("AES/GCM/NoPadding", LegacyReadProvider(deriveKey(legacySecret, salt))).apply {
-            init(Cipher.DECRYPT_MODE, key, params)
+    }
+
+    fun migrateLegacy(
+        keyName: String,
+        salt: ByteArray,
+        iv: ByteArray,
+        trustedRecord: LegacyAppFlowRecord
+    ): Cipher {
+        require(isLegacyIv(iv)) { "Legacy migration requires a historical IV" }
+        val secret = keyName.toCharArray().apply { reverse() }
+        val key = try { deriveKey(secret, salt) } finally { secret.fill('\u0000') }
+        return Cipher.getInstance("AES/GCM/NoPadding", LegacyReadProvider(trustedRecord)).apply {
+            init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
         }
     }
 
@@ -112,29 +123,54 @@ internal fun deriveAppFlowKeyWithHmac(secret: CharArray, salt: ByteArray): ByteA
 
 // Use the standard provider factory: Android's protected Cipher(spi, ...) constructor
 // bypasses SPI initialization. This provider is local to this cipher, never registered globally.
-private class LegacyReadProvider(legacyKey: SecretKey) :
+internal class AppFlowDecryption(trustedLegacyRecordSha256: ByteArray?) {
+    val legacyRecord = trustedLegacyRecordSha256?.let(::LegacyAppFlowRecord)
+}
+
+internal fun BiometricCryptographyPurpose.requiresAppFlowDecryption(decryption: AppFlowDecryption?): Boolean =
+    purpose == BiometricCryptographyPurpose.DECRYPT &&
+        (decryption != null || initVector?.let(AppFlowCipherFactory::isVersionedIv) == true)
+
+internal class LegacyAppFlowRecord(trustedSha256: ByteArray) {
+    private val expectedDigest = trustedSha256.copyOf()
+
+    init {
+        require(expectedDigest.size == 32) { "A trusted SHA-256 digest is required" }
+    }
+
+    fun verify(iv: ByteArray, aad: ByteArray, ciphertext: ByteArray) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val aadDigest = digest.digest(aad)
+        digest.update(iv)
+        digest.update(aadDigest)
+        if (!MessageDigest.isEqual(expectedDigest, digest.digest(ciphertext))) {
+            throw AEADBadTagException("Legacy app-flow record does not match its trusted digest")
+        }
+    }
+}
+
+private class LegacyReadProvider(trustedRecord: LegacyAppFlowRecord) :
     Provider("AppFlowLegacyRead", 1.0, "Authenticated legacy app-flow decryption") {
     init {
         putService(object : Service(this, "Cipher", "AES/GCM/NoPadding",
             LegacyReadCipherSpi::class.java.name, emptyList(), emptyMap()) {
-            override fun newInstance(constructorParameter: Any?): Any = LegacyReadCipherSpi(legacyKey)
+            override fun newInstance(constructorParameter: Any?): Any = LegacyReadCipherSpi(trustedRecord)
         })
     }
 }
 
-/** Buffers ciphertext so no unauthenticated plaintext escapes from either delegate. */
-private class LegacyReadCipherSpi(private val legacyKey: SecretKey) : CipherSpi() {
-    private val primary = Cipher.getInstance("AES/GCM/NoPadding")
+/** Buffers ciphertext until the trusted record and the GCM tag have both been checked. */
+private class LegacyReadCipherSpi(private val trustedRecord: LegacyAppFlowRecord) : CipherSpi() {
     private val legacy = Cipher.getInstance("AES/GCM/NoPadding")
     private val input = ByteArrayOutputStream()
     private val aad = ByteArrayOutputStream()
 
     override fun engineSetMode(mode: String) { require(mode.equals("GCM", true)) }
     override fun engineSetPadding(padding: String) { require(padding.equals("NoPadding", true)) }
-    override fun engineGetBlockSize() = primary.blockSize
+    override fun engineGetBlockSize() = legacy.blockSize
     override fun engineGetOutputSize(inputLen: Int) = (input.size() + inputLen - 16).coerceAtLeast(0)
-    override fun engineGetIV(): ByteArray = primary.iv
-    override fun engineGetParameters(): AlgorithmParameters = primary.parameters
+    override fun engineGetIV(): ByteArray = legacy.iv
+    override fun engineGetParameters(): AlgorithmParameters = legacy.parameters
 
     override fun engineInit(opmode: Int, key: Key, random: SecureRandom?) {
         throw java.security.InvalidKeyException("GCM parameters required")
@@ -143,8 +179,7 @@ private class LegacyReadCipherSpi(private val legacyKey: SecretKey) : CipherSpi(
     override fun engineInit(opmode: Int, key: Key, params: AlgorithmParameterSpec?, random: SecureRandom?) {
         require(opmode == Cipher.DECRYPT_MODE) { "Legacy compatibility cipher is decryption-only" }
         require(params is GCMParameterSpec && params.tLen == 128 && params.iv.size == 12)
-        primary.init(opmode, key, params, random)
-        legacy.init(opmode, legacyKey, params, random)
+        legacy.init(opmode, key, params, random)
         input.reset()
         aad.reset()
     }
@@ -174,13 +209,9 @@ private class LegacyReadCipherSpi(private val legacyKey: SecretKey) : CipherSpi(
         val ciphertext = input.toByteArray()
         val associatedData = aad.toByteArray()
         try {
-            primary.updateAAD(associatedData)
-            return try {
-                primary.doFinal(ciphertext)
-            } catch (invalidTag: AEADBadTagException) {
-                legacy.updateAAD(associatedData)
-                legacy.doFinal(ciphertext)
-            }
+            trustedRecord.verify(legacy.iv, associatedData, ciphertext)
+            legacy.updateAAD(associatedData)
+            return legacy.doFinal(ciphertext)
         } finally {
             input.reset()
             aad.reset()

@@ -8,13 +8,9 @@ internal class AppFlowSecretStore(
     private val write: (String, String) -> Boolean
 ) {
     @Synchronized
-    fun getSecret(keyName: String, create: Boolean, allowLegacy: Boolean = true): CharArray {
+    fun getSecret(keyName: String, create: Boolean): CharArray {
         read(keyName)?.let { return it.toCharArray() }
-        if (!create) {
-            check(allowLegacy) { "Protected app-flow key is missing" }
-            // Only unversioned historical ciphertext may use the public-name-derived key.
-            return keyName.toCharArray().reversedArray()
-        }
+        check(create) { "Protected app-flow key is missing" }
         val random = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val secret = random.joinToString("") { "%02x".format(it.toInt() and 0xff) }
         random.fill(0)

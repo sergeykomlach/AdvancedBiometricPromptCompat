@@ -21,8 +21,9 @@ package dev.skomlach.common.device
 
 import androidx.annotation.Keep
 import com.google.gson.Gson
-import dev.skomlach.common.device.DeviceSpecManager.removeBrandPrefixIgnoreCase
+import com.google.gson.stream.JsonReader
 import dev.skomlach.common.logging.LogCat
+import java.io.StringReader
 
 
 //Fix for case when DeviceName contains non-ANSI symbols
@@ -57,9 +58,17 @@ fun fixModelAsAnsi(ua: String): String {
 fun extractJsonFragment(text: String, startIndex: Int, openChar: Char, closeChar: Char): String? {
     var balance = 0
     var foundStart = false
+    var quoted = false
+    var escaped = false
     for (i in startIndex until text.length) {
         val char = text[i]
-        if (char == openChar) {
+        if (quoted) {
+            if (escaped) escaped = false
+            else if (char == '\\') escaped = true
+            else if (char == '"') quoted = false
+        } else if (char == '"') {
+            quoted = true
+        } else if (char == openChar) {
             balance++
             foundStart = true
         } else if (char == closeChar) {
@@ -73,69 +82,39 @@ fun extractJsonFragment(text: String, startIndex: Int, openChar: Char, closeChar
 }
 
 object DeviceParser {
+    private val adapter by lazy { Gson().getAdapter(Device::class.java) }
 
     fun findDeviceSpecInJson(
         fullJson: String,
         deviceModel: DeviceModel
     ): DeviceSpec? {
-        val brand = deviceModel.brand
-        val model = deviceModel.model
-        val deviceName = deviceModel.deviceName
-
-        val rawDeviceName = DeviceModelManager.getName(brand, model)
-        val marketingModelNoBrand = removeBrandPrefixIgnoreCase(deviceName, brand)
-
-        val searchTerms = mutableSetOf<String>().apply {
-            if (model.isNotEmpty()) add(model.lowercase())
-            add(rawDeviceName.lowercase())
-            if (marketingModelNoBrand.isNotEmpty()) add(marketingModelNoBrand.lowercase())
-        }
-
-        val lowerCasedFullJson = fullJson.lowercase()
-        var startIndex = -1
-        for (term in searchTerms) {
-            startIndex = lowerCasedFullJson.indexOf(term)
-            if (startIndex != -1) break
-        }
-
-        if (startIndex == -1) {
-            LogCat.logError("findDeviceSpecInJson < startIndex == -1")
-            return null
-        }
-        val objectStart = lowerCasedFullJson.lastIndexOf(
-            '{',
-            lowerCasedFullJson.lastIndexOf("\"brand\"", startIndex)
-        )
-        if (objectStart == -1) {
-            LogCat.logError("findDeviceSpecInJson < objectStart == -1")
-            return null
-        }
-
-        val jsonObjectString = extractJsonFragment(fullJson, objectStart, '{', '}') ?: run {
-
-            LogCat.logError("findDeviceSpecInJson < jsonObjectString is null")
-            return null
-        }
-
-        try {
-
-            val rec = Gson().fromJson(jsonObjectString, Device::class.java)
-            LogCat.logError("findDeviceSpecInJson $rec")
-            val phoneNameNorm = DeviceModelManager.getName(rec.brand ?: "", rec.name ?: "")
-            if (phoneNameNorm == deviceName || phoneNameNorm == rawDeviceName) {
-                return DeviceSpec(
-                    phoneName = phoneNameNorm,
-                    specs = mutableMapOf<String, String>().apply {
-                        rec.specs?.sensors?.let { sensors -> put("Sensors", sensors) }
-                    },
-                    metadata = emptyMap()
-                )
+        val rawDeviceName = DeviceModelManager.getName(deviceModel.brand, deviceModel.model)
+        return try {
+            JsonReader(StringReader(fullJson)).use { reader ->
+                var fallback: DeviceSpec? = null
+                reader.beginArray()
+                while (reader.hasNext()) {
+                    val record = adapter.read(reader) ?: continue
+                    val name = record.name?.takeIf { it.isNotBlank() } ?: continue
+                    val normalizedName = DeviceModelManager.getName(record.brand.orEmpty(), name)
+                    if (normalizedName.equals(deviceModel.deviceName, ignoreCase = true) ||
+                        normalizedName.equals(rawDeviceName, ignoreCase = true)
+                    ) {
+                        val sensors = record.specs?.sensors
+                        val spec = DeviceSpec(normalizedName,
+                            sensors?.let { mapOf("Sensors" to it) }.orEmpty(), emptyMap())
+                        if (!sensors.isNullOrBlank() && !sensors.trim().equals("Not found", ignoreCase = true)) {
+                            return@use spec
+                        }
+                        if (fallback == null) fallback = spec
+                    }
+                }
+                fallback
             }
         } catch (e: Exception) {
-            LogCat.logException(e)
+            LogCat.logError("Device specification lookup failed: ${e.javaClass.simpleName}")
+            null
         }
-        LogCat.logError("findDeviceSpecInJson null")
-        return null
     }
 }
 

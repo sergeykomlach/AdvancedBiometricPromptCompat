@@ -147,6 +147,22 @@ On Android 36.1 and later, a single choice appears as a text button. Multiple ch
 
 Override `AuthenticationCallback.onCustomFallbackSelected(optionIndex)` to start the selected flow. The index follows the order passed to `setFallbackOptions`, starting at zero. The callback ends the biometric request and the selected flow must perform its own verification.
 
+### Reading historical app-flow records
+
+Keep the original IV and the same app-flow key namespace. Records encrypted with a protected
+app-flow key remain readable with either the historical 12-byte IV or the newer versioned IV.
+If your app already knows a record belongs to app flow, use
+`builder.setCryptoFallbackAllowed(true).setAppFlowDecryption(iv)` to select that path explicitly.
+
+For the oldest name-derived records, pass a trusted digest for the exact record as the second
+argument to `setAppFlowDecryption`, or use
+`BiometricCryptoObjectHelper.getLegacyAppFlowMigrationCryptoObject` after your application's own
+authentication. Use `SHA-256(iv || SHA-256(aad) || ciphertextAndTag)`, with empty AAD when unused.
+Obtain this digest from independently authenticated metadata for that record. After a successful
+read, re-encrypt with the protected app-flow
+key and publish the replacement and its format together. Remove the legacy authorization after
+that replacement is durable.
+
 ## Optional modules
 
 The primary artifact is enough for standard integration. Add optional artifacts only when your product requires their capability:

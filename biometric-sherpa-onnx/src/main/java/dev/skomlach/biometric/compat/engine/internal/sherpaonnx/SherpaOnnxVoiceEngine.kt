@@ -58,7 +58,7 @@ class SherpaOnnxVoiceEngine internal constructor(
         } finally {
             initializationState = if (ready) SoftwareBiometricInitializationState.READY
                 else SoftwareBiometricInitializationState.FAILED
-            if (!ready) prepared?.close()
+            if (!ready) prepared?.closeSafely()
         }
         ready
     }
@@ -71,7 +71,7 @@ class SherpaOnnxVoiceEngine internal constructor(
         runtime = null
         runtimeHealthy = false
         initializationState = SoftwareBiometricInitializationState.FAILED
-        current?.close()
+        current?.closeSafely()
     }
 
     override fun extractEmbedding(sample: VoiceSample): VoiceEmbeddingResult? {
@@ -83,17 +83,35 @@ class SherpaOnnxVoiceEngine internal constructor(
         val prepared = runtime ?: return invalidEmbedding(VoiceQualityIssue.EMBEDDING_INVALID)
         val embedding = try {
             val result = prepared.extractEmbedding(pcm, sample.sampleRateHz)
-            runtimeHealthy = prepared.isAvailable()
-            result.takeIf { runtimeHealthy }
+            if (!prepared.isAvailable()) retireRuntime(prepared)
+            result.takeIf { runtime === prepared && isAvailable() }
         } catch (_: Exception) {
-            runtimeHealthy = false
+            retireRuntime(prepared)
             null
         } catch (_: LinkageError) {
-            runtimeHealthy = false
+            retireRuntime(prepared)
             null
         }
             ?: return invalidEmbedding(VoiceQualityIssue.EMBEDDING_INVALID)
         return VoiceEmbeddingResult(embedding = embedding)
+    }
+
+    private fun retireRuntime(expected: SherpaOnnxEmbeddingRuntime) = synchronized(preparationLock) {
+        if (runtime !== expected) return@synchronized
+        runtimeHealthy = false
+        runtime = null
+        // Only startup failure may change the provider selected for this modality.
+        expected.closeSafely()
+    }
+
+    private fun SherpaOnnxEmbeddingRuntime.closeSafely() {
+        try {
+            close()
+        } catch (_: Exception) {
+            // The runtime is already retired. Cleanup must not restore availability.
+        } catch (_: LinkageError) {
+            // An optional SDK may have no usable native destructor.
+        }
     }
 
     private fun invalidEmbedding(issue: VoiceQualityIssue) = VoiceEmbeddingResult(

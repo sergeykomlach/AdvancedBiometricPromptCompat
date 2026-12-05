@@ -167,7 +167,9 @@ class BiometricPromptCompatDialog : DialogFragment() {
     private var firstDrawListener: ViewTreeObserver.OnDrawListener? = null
     private var hostLayoutView: View? = null
     private var hostLayoutObserver: ViewTreeObserver? = null
-    private val hostLayoutListener = ViewTreeObserver.OnGlobalLayoutListener { updateDialogWindowSize() }
+    private val hostLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+        if (!applyPendingNativeStyle()) updateDialogWindowSize()
+    }
 
     private val wallpaperChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -350,8 +352,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
         fallbackPage = null
         (page.parent as? ViewGroup)?.removeView(page)
         rootView?.findViewById<View>(R.id.dialogLayout)?.visibility = View.VISIBLE
-        applyPendingNativeStyle()
-        updateDialogWindowSize()
+        if (!applyPendingNativeStyle()) updateDialogWindowSize()
         return true
     }
 
@@ -460,7 +461,6 @@ class BiometricPromptCompatDialog : DialogFragment() {
             ?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(hostLayoutListener)
         hostLayoutObserver = null
         hostLayoutView = null
-        authPreview?.holder?.surface?.release()
         containerView?.clearAnimation()
         negativeButton?.setOnClickListener(null)
         title = null
@@ -644,28 +644,21 @@ class BiometricPromptCompatDialog : DialogFragment() {
         val host = activity ?: return
         requestedStyleKey = SystemBiometricDialogResources.configurationKey(host)
         // This callback can precede the decor's first layout for the new configuration.
-        refreshNativeStyle(MultiWindowSupport.get(host).dialogWindowSize(useAttachedGeometry = false))
+        val size = MultiWindowSupport.get(host).dialogWindowSize(useAttachedGeometry = false)
+        if (!applyPendingNativeStyle(size)) updateDialogWindowSize(size)
         SystemBiometricDialogResources.warmUp(host)
     }
 
-    private fun applyPendingNativeStyle() {
-        val key = requestedStyleKey ?: return
-        if (!enterAnimationFinished || !isBiometricPageActive) return
-        // Reparenting the auth content can recreate a legacy face backend's live camera surface.
-        if (authPreview?.visibility == View.VISIBLE) return
-        val host = activity ?: return
+    private fun applyPendingNativeStyle(size: Point? = null): Boolean {
+        val key = requestedStyleKey ?: return false
+        if (!NativeDialogLayoutPolicy.canRebuildNativeContent(
+                enterAnimationFinished, isBiometricPageActive, softwareContentActive,
+                authPreview?.visibility == View.VISIBLE
+            )) return false
+        val host = activity ?: return false
         if (key != SystemBiometricDialogResources.configurationKey(host) ||
-            !SystemBiometricDialogResources.hasCachedResult(host)) return
+            !SystemBiometricDialogResources.hasCachedResult(host)) return false
         requestedStyleKey = null
-        refreshNativeStyle()
-    }
-
-    private fun refreshNativeStyle(size: Point? = null) {
-        if (softwareContentActive) {
-            updateDialogWindowSize(size)
-            return
-        }
-        val host = activity ?: return
         val availableSize = size ?: MultiWindowSupport.get(host).dialogWindowSize()
         val style = SystemBiometricDialogResources.cached(host)?.takeIf { it.fitsWindow(availableSize.x) }
         if (style != nativeStyle) {
@@ -677,6 +670,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
             updateMonetColorsInternal(host)
         }
         updateDialogWindowSize(availableSize)
+        return true
     }
 
     internal fun prepareSoftwareContent() {

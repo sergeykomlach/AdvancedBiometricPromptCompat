@@ -52,20 +52,20 @@ gradle.projectsEvaluated {
         doLast {
             def failures = []
             def credentialCheck = root.tasks.getByName('verifyReleasePublishingCredentials')
-            def requireCandidate = root.providers.gradleProperty('releaseCandidateRepository').isPresent()
-            def candidateCheck = root.tasks.findByName('verifyReleaseCandidate')
-            if (requireCandidate != (candidateCheck != null)) failures += 'Wrong Maven candidate check configuration'
+            def candidateCheck = root.tasks.getByName('verifyReleaseCandidate')
+            def requireCandidate = root.tasks.getByName('requireReleaseCandidate')
+            if (!candidateCheck.taskDependencies.getDependencies(candidateCheck).contains(requireCandidate)) {
+                failures += 'Candidate verification must require the candidate path'
+            }
             published.each { project ->
                 def upload = project.tasks.getByName('publishReleasePublicationToSonatypeRepository')
                 if (!upload.taskDependencies.getDependencies(upload).contains(credentialCheck)) {
                     failures += "${upload.path}: missing credential preflight"
                 }
-                if (candidateCheck != null) {
-                    def sign = project.tasks.getByName('signReleasePublication')
-                    if (!upload.taskDependencies.getDependencies(upload).contains(candidateCheck) ||
-                            !sign.taskDependencies.getDependencies(sign).contains(candidateCheck)) {
-                        failures += "${upload.path}: signing and publication must depend on a successful candidate check"
-                    }
+                def sign = project.tasks.getByName('signReleasePublication')
+                if (!upload.taskDependencies.getDependencies(upload).contains(candidateCheck) ||
+                        !sign.taskDependencies.getDependencies(sign).contains(candidateCheck)) {
+                    failures += "${upload.path}: signing and publication must depend on a successful candidate check"
                 }
                 def sources = project.tasks.getByName('androidSourcesJar')
                 if (sources.preserveFileTimestamps || !sources.reproducibleFileOrder) {

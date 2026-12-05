@@ -24,9 +24,9 @@ object AppFlowCryptoStorage {
     )
 
     @Synchronized
-    internal fun getKeyMaterial(keyName: String, create: Boolean, allowLegacy: Boolean): Pair<CharArray, ByteArray> {
+    internal fun getKeyMaterial(keyName: String, create: Boolean): Pair<CharArray, ByteArray> {
         val salt = if (create) getOrCreateSalt(keyName) else requireSalt(keyName)
-        return secrets.getSecret(keyName, create, allowLegacy) to salt
+        return secrets.getSecret(keyName, create) to salt
     }
 
     @Synchronized

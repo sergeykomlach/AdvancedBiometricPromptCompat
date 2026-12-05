@@ -255,6 +255,8 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
                 builder.isCryptoFallbackAllowed(),
                 expectedFingerprintModule = fingerprintModule,
                 onFingerprintRouteChanged = ::onPreAuthFailure,
+                appFlowDecryption = builder.getAppFlowDecryption(),
+                preparedModules = builder.preparedLegacyModules(types),
                 isActive = ::ownsStage
             )
         }
@@ -499,7 +501,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
     ): AuthenticationResult? {
         if (authResult != AuthResult.AuthResultState.SUCCESS ||
             builder.getCryptographyPurpose() == null ||
-            isAcceptedCryptoResult(module)
+            module.hasAcceptedCrypto(builder.isCryptoFallbackAllowed())
         ) {
             return module
         }
@@ -508,14 +510,6 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
             reason = AuthenticationFailureReason.CRYPTO_ERROR,
             description = biometricRequiredCryptoMissingDescription()
         )
-    }
-
-    private fun isAcceptedCryptoResult(module: AuthenticationResult?): Boolean {
-        return module?.cryptoSecurityLevel == CryptoSecurityLevel.HARDWARE_BACKED ||
-                (
-                        builder.isCryptoFallbackAllowed() &&
-                                module?.cryptoSecurityLevel == CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND
-                        )
     }
 
     private fun executionTypes(): Set<BiometricType> {

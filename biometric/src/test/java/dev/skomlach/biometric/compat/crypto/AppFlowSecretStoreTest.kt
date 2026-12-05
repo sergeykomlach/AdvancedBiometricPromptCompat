@@ -13,7 +13,7 @@ class AppFlowSecretStoreTest {
         }, { _, _ -> writes++; true })
         for (create in listOf(true, false)) {
             assertThrows(dev.skomlach.common.storage.ProtectedStorageUnavailableException::class.java) {
-                store.getSecret("key", create, allowLegacy = true)
+                store.getSecret("key", create)
             }
         }
         assertEquals(0, writes)
@@ -36,14 +36,12 @@ class AppFlowSecretStoreTest {
     }
 
     @Test
-    fun decryptFallsBackToLegacySecretWhenProtectedSecretIsMissing() {
-        val keyName = "BiometricModule1"
-        val secret = AppFlowSecretStore(
+    fun decryptRequiresExistingProtectedSecret() {
+        val store = AppFlowSecretStore(
             read = { null },
             write = { _, _ -> fail("decryption must not persist before ciphertext is verified"); false }
-        ).getSecret(keyName, false)
-
-        assertArrayEquals(keyName.toCharArray().reversedArray(), secret)
+        )
+        assertThrows(IllegalStateException::class.java) { store.getSecret("key", false) }
     }
 
     @Test(expected = IllegalStateException::class)

@@ -16,11 +16,13 @@ class ServiceBindingStateTest {
     }
 
     @Test
-    fun `rejected bind is never unbound`() {
+    fun `a rejected bind releases the dispatcher without admitting callbacks`() {
         val state = ServiceBindingState()
 
         state.recordBindResult(accepted = false)
 
+        assertFalse(state.isBindingActive())
+        assertTrue(state.consumeUnbindRequest())
         assertFalse(state.consumeUnbindRequest())
     }
 

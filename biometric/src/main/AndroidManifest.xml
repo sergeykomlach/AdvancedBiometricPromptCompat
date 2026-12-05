@@ -23,6 +23,9 @@
     <queries>
         <package android:name="com.android.systemui" />
         <package android:name="com.prize.faceunlock" />
+        <intent>
+            <action android:name="com.xiaomi.biometric.BiometricService" />
+        </intent>
     </queries>
     <uses-feature
             android:name="android.hardware.fingerprint"

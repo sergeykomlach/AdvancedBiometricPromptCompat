@@ -64,6 +64,17 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import kotlin.concurrent.withLock
 
+internal enum class SystemFaceEnrollment { ENROLLED, NOT_ENROLLED, UNKNOWN }
+
+internal fun resolvePlatformFaceEnrollment(
+    hasFaceSensorSignal: Boolean,
+    faceAuthenticationAdvertised: Boolean
+): SystemFaceEnrollment = when {
+    faceAuthenticationAdvertised -> SystemFaceEnrollment.ENROLLED
+    hasFaceSensorSignal -> SystemFaceEnrollment.UNKNOWN
+    else -> SystemFaceEnrollment.NOT_ENROLLED
+}
+
 internal fun shouldTrustSystemFaceHardwareSignal(
     model: String?,
     hasFaceSensorHint: Boolean,
@@ -246,6 +257,19 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             enrolled = enrolled,
             lockedOut = enrolled && isLockedOutForType(type),
             permanentlyLocked = false
+        )
+    }
+
+    internal fun readPlatformFaceEnrollment(): SystemFaceEnrollment {
+        val result = modalityResult(BiometricType.BIOMETRIC_FACE)
+        val deviceFaceHint = BiometricPromptCompat.deviceInfo?.let {
+            it.hasFaceID() || PixelModelChecker.isPixel8OrNewer(it.model)
+        } == true
+        // Aggregate prompt status describes eligible app authenticators and cannot establish
+        // absence of an OEM face enrollment used only for device unlock.
+        return resolvePlatformFaceEnrollment(
+            hasFaceSensorSignal = result.hardwarePresent || deviceFaceHint,
+            faceAuthenticationAdvertised = result.enrolledLikely
         )
     }
 

@@ -30,6 +30,7 @@ kotlin {
 dependencies {
     api project(":" + libArtifactId_biometric)
     implementation libs.androidx.appcompat
+    testImplementation libs.junit
 }
 
 // Publishing

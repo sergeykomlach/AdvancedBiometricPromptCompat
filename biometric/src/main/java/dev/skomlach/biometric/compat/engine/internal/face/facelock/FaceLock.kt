@@ -101,11 +101,11 @@ class FaceLock {
             val bindAccepted = context
                 .bindService(intent, mServiceConnection ?: return false, Context.BIND_AUTO_CREATE)
             serviceBindingState.recordBindResult(bindAccepted)
-            if (!bindAccepted) mServiceConnection = null
+            if (!bindAccepted) unbind()
             return bindAccepted
         } catch (e: Throwable) {
             serviceBindingState.recordBindResult(false)
-            mServiceConnection = null
+            unbind()
             return false
         }
     }

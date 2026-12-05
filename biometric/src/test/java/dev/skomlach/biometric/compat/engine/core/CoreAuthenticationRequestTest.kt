@@ -8,10 +8,25 @@ import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.crypto.Cipher
 import org.junit.Assert.*
 import org.junit.Test
 
 class CoreAuthenticationRequestTest {
+    @Test fun successMustReturnTheCryptoPrimitivePreparedForThisRequest() = withCore {
+        val module = RecordingModule(4012)
+        val events = mutableListOf<String>()
+        val expected = BiometricCryptoObject(cipher = Cipher.getInstance("AES/GCM/NoPadding"))
+        val other = BiometricCryptoObject(cipher = Cipher.getInstance("AES/GCM/NoPadding"))
+
+        for (returned in listOf(BiometricCryptoObject(), other, expected.copy())) {
+            Core.authenticate(expected, module, recorder(events), null)
+            module.listener!!.onSuccess(module.tag(), returned)
+        }
+
+        assertEquals(listOf("failure:CRYPTO_ERROR", "failure:CRYPTO_ERROR", "success"), events)
+    }
+
     @Test fun supersededErrorsAndCancellationCannotReachTheConsumer() = withCore {
         val module = RecordingModule(4001)
         val oldEvents = mutableListOf<String>()

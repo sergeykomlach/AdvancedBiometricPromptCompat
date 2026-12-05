@@ -155,7 +155,7 @@ internal class InternetConnectivityMonitor(
     }
 
     fun read(): NetworkState {
-        val effects = synchronized(lock) {
+        val (snapshot, effects) = synchronized(lock) {
             val current = rawStates.value
             val effects = Effects()
             val currentEligible = eligible(current)
@@ -216,10 +216,10 @@ internal class InternetConnectivityMonitor(
                     complete(current, currentTicket, available)
                 }.also(effects.start::add)
             }
-            effects
+            reduced to effects
         }
         apply(effects)
-        return states.value
+        return snapshot
     }
 
     private fun complete(expected: NetworkState, expectedTicket: Long, available: Boolean) {

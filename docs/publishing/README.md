@@ -1,6 +1,6 @@
 # Publishing
 
-The supported complete release entry point is `./gradlew :publishRelease` (`.\gradlew.bat :publishRelease` on Windows).
+The supported release entry point is `:publishRelease` with `releaseCandidateRepository` set to the absolute path of the validated Maven candidate.
 Root `:publish` is an alias. These are real network operations; run only with release authorization.
 
 The coordinator uploads eight selected library modules, then runs exactly one
@@ -25,11 +25,12 @@ Once the full Maven candidate has passed consumer QA, use its exact path for the
 .\gradlew.bat :publishRelease "-PreleaseCandidateRepository=$candidate" --console=plain
 ```
 
-With this property, the release checks the source fingerprint and byte-for-byte matches the
+The candidate check is required by the release signing and Central upload tasks for the selected modules.
+It checks the source fingerprint and byte-for-byte matches the
 unsigned POMs, AARs, sources and Dokka JARs before signing or uploading. A rebuild that changes
 any bytes requires a new candidate and consumer verification. To run only the comparison, use
 `:verifyReleaseCandidate` with the same property.
-Failed candidate verification blocks signing and uploading, including when Gradle uses `--continue`.
+Missing or failed candidate verification blocks signing and uploading, including when Gradle uses `--continue`.
 
 Every library publication attaches sources and a `javadoc`-classified documentation JAR before
 signing. The latter contains generated Dokka HTML API reference, documentation/source pointers,

@@ -42,6 +42,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
+import dev.skomlach.biometric.compat.crypto.AppFlowDecryption
 import dev.skomlach.biometric.compat.crypto.CryptographyManager
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptRegistry
@@ -80,6 +81,7 @@ import dev.skomlach.biometric.compat.custom.BiometricFeedbackOptions
 import dev.skomlach.biometric.compat.utils.activityView.IconStateHelper
 import dev.skomlach.biometric.compat.utils.appstate.AppBackgroundDetector
 import dev.skomlach.biometric.compat.utils.hardware.BiometricPromptHardware
+import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.biometric.compat.utils.notification.BiometricNotificationManager
 import dev.skomlach.biometric.compat.utils.themes.DarkLightThemes
@@ -876,8 +878,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     request.type == BiometricType.BIOMETRIC_FACE &&
                     request.provider == BiometricProviderType.COMBINED &&
                     builder.selectedRoute(request.type) == null &&
-                    LegacyBiometric.hasEnrolledPlatformFace() &&
-                    !LegacyBiometric.hasEnrolledLegacyFace() ->
+                    !LegacyBiometric.hasEnrolledLegacyFace() &&
+                    LegacyBiometric.systemFaceEnrollment() != SystemFaceEnrollment.NOT_ENROLLED ->
                     AuthenticationFailureReason.UNSUPPORTED_AUTHENTICATION_TYPE
                 types.isEmpty() -> checkHardware().takeUnless {
                     it == AuthenticationFailureReason.UNKNOWN ||
@@ -2370,6 +2372,9 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                         types.add(type)
                     }
                 }
+                if (!enroll && types.isEmpty() && isNewBiometric &&
+                    BiometricManagerCompat.untypedSystemFaceRoute(biometricAuthRequest) != null
+                ) types.add(BiometricType.BIOMETRIC_ANY)
             } else {
                 if (enroll) {
                     val combinedReady = !isNewBiometric &&
@@ -2513,8 +2518,14 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             return this
         }
 
-        private var biometricCryptographyPurpose: BiometricCryptographyPurpose? = null
-        private var cryptoFallbackAllowed: Boolean = false
+        private data class CryptoRequest(
+            val purpose: BiometricCryptographyPurpose? = null,
+            val appFlowDecryption: AppFlowDecryption? = null,
+            val fallbackAllowed: Boolean = false
+        )
+        private var configuredCryptoRequest = CryptoRequest()
+        private var activeCryptoRequest: CryptoRequest? = null
+        private val cryptoRequest get() = activeCryptoRequest ?: configuredCryptoRequest
 
         @ColorInt
         private var colorNavBar: Int = Color.TRANSPARENT
@@ -2677,7 +2688,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
             //Due to limitations, applicable only for Fingerprint
             //https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/issues/305
-            return biometricCryptographyPurpose == null &&
+            return cryptoRequest.purpose == null &&
                     deviceInfo?.model?.startsWith("OnePlus 9", ignoreCase = true) == true &&
                     Build.VERSION.SDK_INT in Build.VERSION_CODES.S..Build.VERSION_CODES.S_V2 &&
                     BiometricType.BIOMETRIC_FINGERPRINT in getAuthenticationExecutionTypes()
@@ -2689,10 +2700,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
 
         internal fun shouldVerifyAutomaticCrypto(): Boolean =
-            automaticCryptoVerification && biometricCryptographyPurpose == null && !forceDeviceCredential()
+            automaticCryptoVerification && cryptoRequest.purpose == null && !forceDeviceCredential()
 
         internal fun getAuthenticationCryptographyPurpose(): BiometricCryptographyPurpose? =
-            biometricCryptographyPurpose ?: if (shouldVerifyAutomaticCrypto()) {
+            getCryptographyPurpose() ?: if (shouldVerifyAutomaticCrypto()) {
                 BiometricCryptographyPurpose(BiometricCryptographyPurpose.ENCRYPT)
             } else null
 
@@ -3080,6 +3091,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             preparedAvailableTypes = emptySet()
             admittedAuthenticationTypes = null
             activeTrustPolicy = configuredTrustPolicy
+            activeCryptoRequest = configuredCryptoRequest
             trustPolicyFlowId = authFlowId
             setupFlow = enroll
             activeFallbackOptions = fallbackOptions.takeUnless { setupFlow }
@@ -3138,6 +3150,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 preparedAvailableTypes = emptySet()
                 admittedAuthenticationTypes = null
                 activeTrustPolicy = null
+                activeCryptoRequest = null
                 setupFlow = false
                 trustPolicyFlowId = -1L
             }
@@ -3222,11 +3235,9 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post,
                 { !settled.get() && isActive() }, {
                     val excluded = getDisabledModuleTags() + moduleTag
-                    val legacy = LegacyBiometric.getSelectedBiometricModule(
-                        type, biometricAuthRequest.provider, enroll, excluded
-                    )
                     val preferLegacy = readLegacyRoutePriority(type, excluded)
                     val selected = readSelectedRoute(type, excluded, preferLegacy)
+                    val legacy = readLegacyModuleForRoute(type, selected, excluded)
                     val available = legacy != null || selected?.usesBiometricPromptHardware == true ||
                         hasBiometricPromptHardwareType(type)
                     val enrollmentState = if (enroll && available) {
@@ -3348,9 +3359,21 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             if (type in deferred.excluded) return null
             if (type in deferred.admitted) return admittedDeferredRoute(type)?.module
             return legacyModuleCache.getOrPut(type) {
-                LegacyBiometric.getSelectedBiometricModule(type, biometricAuthRequest.provider, enroll, getDisabledModuleTags())
+                readLegacyModuleForRoute(type, selectedRoute(type), getDisabledModuleTags())
             }
         }
+
+        internal fun preparedLegacyModules(types: Collection<BiometricType?>): Map<BiometricType, BiometricModule> =
+            types.filterNotNull().mapNotNull { type -> preparedLegacyModule(type)?.let { type to it } }.toMap()
+
+        private fun readLegacyModuleForRoute(
+            type: BiometricType,
+            route: SelectedBiometricRoute?,
+            excluded: Set<Int>
+        ): BiometricModule? =
+            if (route?.usesBiometricPromptHardware == true) {
+                LegacyBiometric.getSelectedBiometricModule(type, biometricAuthRequest.provider, enroll, excluded)
+            } else route?.module
 
         private fun admittedDeferredRoute(type: BiometricType): SelectedBiometricRoute? =
             deferredRoutes.admitted[type]?.takeUnless {
@@ -3533,11 +3556,13 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
 
         fun getCryptographyPurpose(): BiometricCryptographyPurpose? {
-            return biometricCryptographyPurpose
+            return cryptoRequest.purpose?.let { it.copy(initVector = it.initVector?.copyOf()) }
         }
 
+        internal fun getAppFlowDecryption(): AppFlowDecryption? = cryptoRequest.appFlowDecryption
+
         fun isCryptoFallbackAllowed(): Boolean {
-            return cryptoFallbackAllowed
+            return cryptoRequest.fallbackAllowed
         }
 
         fun getBiometricAuthRequest(): BiometricAuthRequest {
@@ -3557,7 +3582,25 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         fun setCryptographyPurpose(
             biometricCryptographyPurpose: BiometricCryptographyPurpose
         ): Builder {
-            this.biometricCryptographyPurpose = biometricCryptographyPurpose
+            configuredCryptoRequest = configuredCryptoRequest.copy(
+                purpose = biometricCryptographyPurpose.copy(initVector = biometricCryptographyPurpose.initVector?.copyOf()),
+                appFlowDecryption = null
+            )
+            return this
+        }
+
+        /**
+         * Selects an app-flow record for decryption. Requires [setCryptoFallbackAllowed].
+         * Historical records encrypted with a protected key can use this with their original IV.
+         * For an older name-derived record, supply a digest from independently trusted metadata:
+         * SHA-256(IV || SHA-256(AAD) || ciphertext including its GCM tag).
+         */
+        @JvmOverloads
+        fun setAppFlowDecryption(iv: ByteArray, trustedLegacyRecordSha256: ByteArray? = null): Builder {
+            configuredCryptoRequest = configuredCryptoRequest.copy(
+                purpose = BiometricCryptographyPurpose(BiometricCryptographyPurpose.DECRYPT, iv.copyOf()),
+                appFlowDecryption = AppFlowDecryption(trustedLegacyRecordSha256)
+            )
             return this
         }
 
@@ -3568,7 +3611,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
          * by [dev.skomlach.biometric.compat.crypto.CryptographyManager].
          */
         fun setCryptoFallbackAllowed(enabled: Boolean): Builder {
-            this.cryptoFallbackAllowed = enabled
+            configuredCryptoRequest = configuredCryptoRequest.copy(fallbackAllowed = enabled)
             return this
         }
 

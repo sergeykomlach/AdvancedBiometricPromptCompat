@@ -23,7 +23,6 @@ import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
@@ -32,6 +31,10 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import dev.skomlach.biometric.compat.engine.internal.ServiceBindingState
+import dev.skomlach.biometric.compat.engine.internal.face.miui.impl.MiuiServiceConnectionState.CONNECTED
+import dev.skomlach.biometric.compat.engine.internal.face.miui.impl.MiuiServiceConnectionState.CONNECTING
+import dev.skomlach.biometric.compat.engine.internal.face.miui.impl.MiuiServiceConnectionState.IDLE
+import dev.skomlach.biometric.compat.engine.internal.face.miui.impl.MiuiServiceConnectionState.RELEASED
 import dev.skomlach.biometric.compat.engine.internal.face.miui.impl.wrapper.BiometricConnect
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
@@ -44,7 +47,6 @@ import kotlin.concurrent.withLock
 class BiometricClient {
     companion object {
         private const val LOG_TAG = "BiometricClient"
-        private const val SERVICE_STATUS_CONNECTING_ERROR = 12
     }
 
     private val accessLock_ = ReentrantLock()
@@ -56,7 +58,7 @@ class BiometricClient {
     private var mReplyMessager: Messenger? = null
     private var mSendMessager: Messenger? = null
     private var mServiceCallback: ServiceCallback? = null
-    private var mServiceConnectStatus = 0
+    private var mServiceConnectStatus = IDLE
     private var mServiceConnection: MyServiceConnection? = null
     private val serviceBindingState = ServiceBindingState()
     private var mTagInfo: String? = null
@@ -106,7 +108,7 @@ class BiometricClient {
         stringBuilder.append(mTagInfo)
         stringBuilder.append(":finalize")
         d(LOG_TAG, stringBuilder.toString())
-        release()
+        handle_releaseService()
     }
 
     private fun release() {
@@ -138,18 +140,17 @@ class BiometricClient {
     }
 
     fun startService(cb: ServiceCallback?) {
-        mServiceCallback = cb
-        mServiceConnectStatus = 0
-        mSendMessager = null
-        val stringBuilder = StringBuilder()
-        stringBuilder.append(":")
-        stringBuilder.append(mTagInfo)
-        stringBuilder.append(":startService")
-        d(LOG_TAG, stringBuilder.toString())
-        mHandler?.sendEmptyMessage(5000)
-        val bundle = Bundle()
-        bundle.putString("info", mTagInfo)
-        sendBundle(0, bundle)
+        accessLock_.withLock {
+            val handler = mHandler ?: return
+            if (!mServiceConnectStatus.canStart) return
+            mServiceCallback = cb
+            mServiceConnectStatus = CONNECTING
+            if (!handler.sendEmptyMessage(5000)) {
+                mServiceConnectStatus = IDLE
+                return
+            }
+            sendBundle(0, Bundle().apply { putString("info", mTagInfo) })
+        }
     }
 
     private fun removeAllMessage() {
@@ -202,82 +203,6 @@ class BiometricClient {
         msg.what = 5002
         msg.arg1 = module_id
         mHandler?.sendMessage(msg)
-    }
-
-    private fun onServiceBind(service: IBinder) {
-        var stringBuilder = StringBuilder()
-        val str = ":"
-        stringBuilder.append(str)
-        stringBuilder.append(mTagInfo)
-        stringBuilder.append(":onServiceBind begin")
-        val stringBuilder2 = stringBuilder.toString()
-        val str2 = LOG_TAG
-        d(str2, stringBuilder2)
-        accessLock_.runCatching { this.lock() }
-        if (mTagInfo == null) {
-            stringBuilder = StringBuilder()
-            stringBuilder.append(str)
-            stringBuilder.append(mTagInfo)
-            stringBuilder.append(":onServiceBind mTagInfo is null")
-            d(str2, stringBuilder.toString())
-            accessLock_.runCatching {
-                this.unlock()
-            }
-            return
-        }
-        mServiceConnectStatus = 2
-        mSendMessager = Messenger(service)
-        serviceReadyLatch_?.countDown()
-        if (mServiceCallback != null) {
-            d(str2, "mServiceCallback yes")
-            mServiceCallback?.onBiometricServiceConnected()
-        }
-        accessLock_.runCatching {
-            this.unlock()
-        }
-        stringBuilder = StringBuilder()
-        stringBuilder.append(str)
-        stringBuilder.append(mTagInfo)
-        stringBuilder.append(":onServiceBind end")
-        d(str2, stringBuilder.toString())
-    }
-
-    private fun onServiceUnbind(lock: Boolean) {
-        if (lock) {
-            accessLock_.runCatching { this.lock() }
-        }
-        val i = mServiceConnectStatus
-        val str = ":"
-        val str2 = LOG_TAG
-        val stringBuilder: StringBuilder
-        if (4 == i || 5 == i) {
-            stringBuilder = StringBuilder()
-            stringBuilder.append(str)
-            stringBuilder.append(mTagInfo)
-            stringBuilder.append(":onServiceUnbind ignore mServiceConnectStatus:")
-            stringBuilder.append(mServiceConnectStatus)
-            d(str2, stringBuilder.toString())
-            if (lock) {
-                accessLock_.runCatching {
-                    this.unlock()
-                }
-            }
-            return
-        }
-        stringBuilder = StringBuilder()
-        stringBuilder.append(str)
-        stringBuilder.append(mTagInfo)
-        stringBuilder.append(":onServiceUnbind mServiceConnectStatus:")
-        stringBuilder.append(mServiceConnectStatus)
-        d(str2, stringBuilder.toString())
-        mServiceConnectStatus = 4
-        val serviceCallback = mServiceCallback
-        serviceCallback?.onBiometricServiceDisconnected()
-        if (lock) {
-            accessLock_.runCatching {
-                this.unlock()
-            }
-        }
     }
 
     @JvmOverloads
@@ -347,167 +272,88 @@ class BiometricClient {
 
     @SuppressLint("WrongConstant")
     private fun handle_startService() {
-        var stringBuilder: StringBuilder
-        var stringBuilder2: StringBuilder
-        val z = BiometricConnect.DEBUG_LOG
-        val str = ":"
-        val str2 = LOG_TAG
-        if (z) {
-            val stringBuilder3 = StringBuilder()
-            stringBuilder3.append(str)
-            stringBuilder3.append(mTagInfo)
-            stringBuilder3.append(":handle_startService")
-            d(str2, stringBuilder3.toString())
+        val servicePackage = resolveMiuiServicePackage(BiometricConnect.SERVICE_PACKAGE_NAME)
+        val intent = Intent(MIUI_FACE_SERVICE_ACTION).setPackage(servicePackage)
+        val component = try {
+            val resolved = context.packageManager.resolveService(intent, 0)?.serviceInfo
+            if (isTrustedMiuiFaceService(servicePackage, resolved?.packageName, resolved?.name,
+                    resolved?.applicationInfo?.flags ?: 0)
+            ) ComponentName(servicePackage, checkNotNull(resolved?.name)) else null
+        } catch (error: RuntimeException) {
+            e(error)
+            null
         }
-        accessLock_.runCatching { this.lock() }
-        mServiceConnectStatus = 1
-        serviceReadyLatch_ = CountDownLatch(1)
-        val servicePackage = resolveMiuiServicePackage(
-            reflectedPackage = BiometricConnect.SERVICE_PACKAGE_NAME,
-            hasMiuiFacePackage = isMiuiFacePackageInstalled()
-        )
-        if (servicePackage == null) {
-            d(str2, ":$mTagInfo:handle_startService - no explicit MIUI service package")
-            mServiceConnectStatus = SERVICE_STATUS_CONNECTING_ERROR
-            accessLock_.runCatching { this.unlock() }
-            return
+
+        val connection = component?.let(::MyServiceConnection)
+        val ready = CountDownLatch(1)
+        val accepted = accessLock_.withLock {
+            if (mServiceConnectStatus != CONNECTING) return
+            if (component == null || connection == null) {
+                mServiceConnectStatus = IDLE
+                return
+            }
+            mServiceConnection = connection
+            serviceReadyLatch_ = ready
+            val bound = try {
+                context.bindService(intent.setComponent(component), connection, 65)
+            } catch (error: RuntimeException) {
+                e(error)
+                false
+            }
+            serviceBindingState.recordBindResult(bound)
+            if (!bound) abandonPendingConnection()
+            bound
         }
-        val intent = Intent("com.xiaomi.biometric.BiometricService")
-        intent.setPackage(servicePackage)
-        mServiceConnection = MyServiceConnection()
-        val bindAccepted = try {
-            mServiceConnection?.let {
-                context.bindService(intent, it, 65)
-            } == true
-        } catch (e: Exception) {
-            stringBuilder = StringBuilder()
-            stringBuilder.append(str)
-            stringBuilder.append(mTagInfo)
-            stringBuilder.append(":handle_startService - bindService Exception ERROR: ")
-            stringBuilder.append(e)
-            d(str2, stringBuilder.toString())
+        if (!accepted) return
+        val connected = try {
+            ready.await(2, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
             false
         }
-        serviceBindingState.recordBindResult(bindAccepted)
-        if (!shouldAwaitMiuiServiceConnection(bindAccepted)) {
-            d(str2, ":$mTagInfo:handle_startService - bindService rejected")
-            mServiceConnection = null
-            mServiceConnectStatus = SERVICE_STATUS_CONNECTING_ERROR
-            accessLock_.runCatching { this.unlock() }
-            return
-        }
-        accessLock_.runCatching {
-            this.unlock()
-        }
-        if (BiometricConnect.DEBUG_LOG) {
-            stringBuilder2 = StringBuilder()
-            stringBuilder2.append(str)
-            stringBuilder2.append(mTagInfo)
-            stringBuilder2.append(":handle_startService await...")
-            d(str2, stringBuilder2.toString())
-        }
-        try {
-            if (serviceReadyLatch_?.await(2, TimeUnit.SECONDS) == false) {
-                stringBuilder2 = StringBuilder()
-                stringBuilder2.append(str)
-                stringBuilder2.append(mTagInfo)
-                stringBuilder2.append(":handle_startService - ERROR: tmeout!")
-                d(str2, stringBuilder2.toString())
-                accessLock_.runCatching { this.lock() }
-                mServiceConnectStatus = 11
-                accessLock_.runCatching {
-                    this.unlock()
+        if (!connected) {
+            accessLock_.withLock {
+                if (mServiceConnection === connection && mServiceConnectStatus == CONNECTING) {
+                    abandonPendingConnection()
                 }
-                unbindMiuiServiceIfRequested()
             }
-        } catch (e2: Exception) {
-            stringBuilder = StringBuilder()
-            stringBuilder.append(str)
-            stringBuilder.append(mTagInfo)
-            stringBuilder.append(":handle_startService - ERROR: ")
-            stringBuilder.append(e2)
-            d(str2, stringBuilder.toString())
-            e(e2)
-            accessLock_.runCatching { this.lock() }
-            mServiceConnectStatus = 12
-            accessLock_.runCatching {
-                this.unlock()
-            }
-        }
-        if (BiometricConnect.DEBUG_LOG) {
-            stringBuilder2 = StringBuilder()
-            stringBuilder2.append(str)
-            stringBuilder2.append(mTagInfo)
-            stringBuilder2.append(":handle_startService ok")
-            d(str2, stringBuilder2.toString())
         }
     }
 
-    private fun handle_releaseService() {
-        val stringBuilder: StringBuilder
-        accessLock_.runCatching { this.lock() }
-        val str = mTagInfo
-        val str2 = ":"
-        val str3 = LOG_TAG
-        var stringBuilder2: StringBuilder
-        if (str == null) {
-            stringBuilder2 = StringBuilder()
-            stringBuilder2.append(str2)
-            stringBuilder2.append(mTagInfo)
-            stringBuilder2.append(":handle_releaseService mClientInfoList is null")
-            e(str3, stringBuilder2.toString())
-            accessLock_.runCatching {
-                this.unlock()
-            }
-            return
+    private fun handle_releaseService(connection: MyServiceConnection? = null) {
+        val callback = accessLock_.withLock {
+            if (mServiceConnectStatus == RELEASED ||
+                (connection != null && mServiceConnection !== connection)) return
+            val callback = mServiceCallback
+            mServiceConnectStatus = RELEASED
+            mServiceCallback = null
+            mSendMessager = null
+            serviceReadyLatch_?.countDown()
+            serviceReadyLatch_ = null
+            replayReadyLatch_?.countDown()
+            unbindMiuiServiceIfRequested()
+            release()
+            callback
         }
-        stringBuilder2 = StringBuilder()
-        stringBuilder2.append(str2)
-        stringBuilder2.append(mTagInfo)
-        stringBuilder2.append(":handle_releaseService mServiceConnectStatus:")
-        stringBuilder2.append(mServiceConnectStatus)
-        stringBuilder2.append(" ")
-        d(str3, stringBuilder2.toString())
-        if (4 != mServiceConnectStatus) {
-            onServiceUnbind(false)
-        }
+        callback?.onBiometricServiceDisconnected()
+    }
+
+    // Called with the lock held so a competing start cannot replace the connection being retired.
+    private fun abandonPendingConnection() {
         unbindMiuiServiceIfRequested()
-        mServiceConnectStatus = 5
-        mServiceConnection = null
-        release()
-        accessLock_.runCatching {
-            this.unlock()
-        }
-        if (BiometricConnect.DEBUG_LOG) {
-            stringBuilder2 = StringBuilder()
-            stringBuilder2.append(str2)
-            stringBuilder2.append(mTagInfo)
-            stringBuilder2.append(":handle_releaseService end")
-            d(str3, stringBuilder2.toString())
-        }
-    }
-
-    private fun isMiuiFacePackageInstalled(): Boolean {
-        return try {
-            context.packageManager.getApplicationInfo(MIUI_FACE_SERVICE_PACKAGE, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
-        }
+        serviceReadyLatch_?.countDown()
+        serviceReadyLatch_ = null
+        mServiceConnectStatus = IDLE
     }
 
     private fun unbindMiuiServiceIfRequested() {
         if (!serviceBindingState.consumeUnbindRequest()) return
+        val connection = mServiceConnection
+        mServiceConnection = null
         try {
-            mServiceConnection?.let {
-                context.unbindService(it)
-            }
-        } catch (e: IllegalArgumentException) {
-            d(LOG_TAG, ":$mTagInfo:unbindMiuiService IllegalArgumentException: $e")
-        } catch (e: SecurityException) {
-            d(LOG_TAG, ":$mTagInfo:unbindMiuiService SecurityException: $e")
-        } finally {
-            mServiceConnection = null
+            connection?.let(context::unbindService)
+        } catch (error: RuntimeException) {
+            e(error)
         }
     }
 
@@ -522,7 +368,7 @@ class BiometricClient {
     private fun sendAndAwaitReply(message: Message, operation: String) {
         val reply = CountDownLatch(1)
         val messenger = accessLock_.withLock {
-            if (mServiceConnectStatus != 2) return@withLock null
+            if (mServiceConnectStatus != CONNECTED) return@withLock null
             mSendMessager?.also {
                 if (message.replyTo == null) message.replyTo = mReplyMessager
                 replayReadyLatch_ = reply
@@ -566,148 +412,47 @@ class BiometricClient {
         private val ownedCallback: ServiceCallback? = null
     ) : Handler(looper) {
         override fun handleMessage(msg: Message) {
-            val callback = ownedCallback ?: mServiceCallback
-            var stringBuilder: StringBuilder
-            val z = BiometricConnect.DEBUG_LOG
-            val str = ", arg1:"
-            var str2 = ":"
-            val str3 = LOG_TAG
-            if (z) {
-                stringBuilder = StringBuilder()
-                stringBuilder.append(str2)
-                stringBuilder.append(mTagInfo)
-                stringBuilder.append(":handleMessage cb - what:")
-                stringBuilder.append(msg.what)
-                stringBuilder.append(str)
-                stringBuilder.append(msg.arg1)
-                d(str3, stringBuilder.toString())
-            }
+            val callback = accessLock_.withLock {
+                if (mServiceConnectStatus != CONNECTED) return
+                ownedCallback ?: mServiceCallback
+            } ?: return
+            val waitingReply = replayReadyLatch_
             if (msg.what == 9999) {
-                d(str3, "MSG_CONNECT_TEST ok")
-                if (replayReadyLatch_ != null) {
-                    replayReadyLatch_?.countDown()
-                }
+                waitingReply?.countDown()
                 return
             }
-            accessLock_.runCatching { this.lock() }
-            if (callback == null) {
-                stringBuilder = StringBuilder()
-                stringBuilder.append(str2)
-                stringBuilder.append(mTagInfo)
-                stringBuilder.append(":handleMessage cb ignore- what:")
-                stringBuilder.append(msg.what)
-                stringBuilder.append(str)
-                stringBuilder.append(msg.arg1)
-                e(str3, stringBuilder.toString())
-                accessLock_.runCatching {
-                    this.unlock()
-                }
-                return
-            }
-            val in_bundle = msg.data
-            in_bundle.classLoader = BiometricConnect::class.java.classLoader
-            val result = in_bundle.getBoolean("result")
-            var i = msg.what
-            if (i == 1000) {
-                val serviceVerMaj_ = in_bundle.getInt(BiometricConnect.MSG_VER_SER_MAJ)
-                i = in_bundle.getInt(BiometricConnect.MSG_VER_SER_MIN)
-                val moduleVerMaj_ = in_bundle.getInt(BiometricConnect.MSG_VER_MODULE_MAJ)
-                val moduleVerMin_ = in_bundle.getInt(BiometricConnect.MSG_VER_MODULE_MIN)
-                val stringBuilder2 = StringBuilder()
-                stringBuilder2.append(str2)
-                stringBuilder2.append(mTagInfo)
-                stringBuilder2.append(":handleMessage cb - MSG_SEVICE_VERSION:SVC: v")
-                stringBuilder2.append(serviceVerMaj_)
-                str2 = "."
-                stringBuilder2.append(str2)
-                stringBuilder2.append(i)
-                stringBuilder2.append(", Module: v")
-                stringBuilder2.append(moduleVerMaj_)
-                stringBuilder2.append(str2)
-                stringBuilder2.append(moduleVerMin_)
-                d(str3, stringBuilder2.toString())
-                if (mClientLister != null) {
-                    mClientLister?.onVersion(
-                        (serviceVerMaj_ * 100 + i).toFloat() / 100.0f,
-                        (moduleVerMaj_ * 100 + moduleVerMin_).toFloat() / 100.0f
-                    )
-                }
-                accessLock_.runCatching {
-                    this.unlock()
-                }
-            } else if (i != 1001) {
-                val str4 = BiometricConnect.MSG_REPLY_MODULE_ID
-                val stringBuilder3: StringBuilder
-                if (i == 1004) {
-                    if (!result || callback == null) {
-                        stringBuilder3 = StringBuilder()
-                        stringBuilder3.append(str2)
-                        stringBuilder3.append(mTagInfo)
-                        stringBuilder3.append(":handleMessage cb MSG_CALLBACK_EVENT ignore- what:")
-                        stringBuilder3.append(msg.what)
-                        stringBuilder3.append(str)
-                        stringBuilder3.append(msg.arg1)
-                        e(str3, stringBuilder3.toString())
-                    } else {
-                        callback?.onBiometricEventCallback(
-                            in_bundle.getInt(str4),
-                            in_bundle.getInt("event"),
-                            in_bundle.getInt(BiometricConnect.MSG_REPLY_ARG1),
-                            in_bundle.getInt(BiometricConnect.MSG_REPLY_ARG2)
+            try {
+                val bundle = msg.data
+                bundle.classLoader = BiometricConnect::class.java.classLoader
+                val replyExpected = !bundle.getBoolean(BiometricConnect.MSG_REPLY_NO_SEND_WAIT)
+                when (msg.what) {
+                    1000 -> {
+                        val serviceMajor = bundle.getInt(BiometricConnect.MSG_VER_SER_MAJ)
+                        val serviceMinor = bundle.getInt(BiometricConnect.MSG_VER_SER_MIN)
+                        val moduleMajor = bundle.getInt(BiometricConnect.MSG_VER_MODULE_MAJ)
+                        val moduleMinor = bundle.getInt(BiometricConnect.MSG_VER_MODULE_MIN)
+                        mClientLister?.onVersion(serviceMajor + serviceMinor / 100f, moduleMajor + moduleMinor / 100f)
+                    }
+                    1001 -> if (msg.arg1 == 2) handle_releaseService()
+                    1004 -> if (bundle.getBoolean("result")) {
+                        callback.onBiometricEventCallback(
+                            bundle.getInt(BiometricConnect.MSG_REPLY_MODULE_ID),
+                            bundle.getInt("event"),
+                            bundle.getInt(BiometricConnect.MSG_REPLY_ARG1),
+                            bundle.getInt(BiometricConnect.MSG_REPLY_ARG2)
                         )
                     }
-                    accessLock_.runCatching {
-                        this.unlock()
-                    }
-                } else if (i != 1005) {
-                    accessLock_.runCatching {
-                        this.unlock()
-                    }
-                } else {
-                    if (!result || callback == null) {
-                        stringBuilder3 = StringBuilder()
-                        stringBuilder3.append(str2)
-                        stringBuilder3.append(mTagInfo)
-                        stringBuilder3.append(":handleMessage cb MSG_CALLBACK_BUNDLE ignore- what:")
-                        stringBuilder3.append(msg.what)
-                        stringBuilder3.append(str)
-                        stringBuilder3.append(msg.arg1)
-                        e(str3, stringBuilder3.toString())
-                    } else {
-                        callback?.onBiometricBundleCallback(
-                            in_bundle.getInt(str4),
-                            in_bundle.getInt("key"),
-                            in_bundle
+                    1005 -> if (bundle.getBoolean("result")) {
+                        callback.onBiometricBundleCallback(
+                            bundle.getInt(BiometricConnect.MSG_REPLY_MODULE_ID),
+                            bundle.getInt("key"),
+                            bundle
                         )
                     }
-                    accessLock_.runCatching {
-                        this.unlock()
-                    }
                 }
-            } else {
-                val stringBuilder4: StringBuilder
-                if (2 == msg.arg1) {
-                    if (BiometricConnect.DEBUG_LOG) {
-                        stringBuilder4 = StringBuilder()
-                        stringBuilder4.append(str2)
-                        stringBuilder4.append(mTagInfo)
-                        stringBuilder4.append(":handleMessage cb - MSG_COMMAND_DEINIT_CALLBACK")
-                        d(str3, stringBuilder4.toString())
-                    }
-                    onServiceUnbind(false)
-                } else if (1 == msg.arg1 && BiometricConnect.DEBUG_LOG) {
-                    stringBuilder4 = StringBuilder()
-                    stringBuilder4.append(str2)
-                    stringBuilder4.append(mTagInfo)
-                    stringBuilder4.append(":handleMessage cb - MSG_COMMAND_INIT_CALLBACK")
-                    d(str3, stringBuilder4.toString())
-                }
-                accessLock_.runCatching {
-                    this.unlock()
-                }
-            }
-            if (!in_bundle.getBoolean(BiometricConnect.MSG_REPLY_NO_SEND_WAIT)) {
-                replayReadyLatch_?.countDown()
+                if (replyExpected) waitingReply?.countDown()
+            } catch (error: RuntimeException) {
+                e(error)
             }
         }
 
@@ -756,28 +501,42 @@ class BiometricClient {
         }
     }
 
-    private inner class MyServiceConnection : ServiceConnection {
+    private inner class MyServiceConnection(private val component: ComponentName) : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
-            if (!serviceBindingState.isBindingActive()) return
-            val stringBuilder = StringBuilder()
-            stringBuilder.append(":")
-            stringBuilder.append(mTagInfo)
-            stringBuilder.append(":onServiceConnected mServiceConnectStatus:")
-            stringBuilder.append(mServiceConnectStatus)
-            d(LOG_TAG, stringBuilder.toString())
-            onServiceBind(service)
+            if (name != component) {
+                onServiceDisconnected(name)
+                return
+            }
+            accessLock_.withLock {
+                if (mServiceConnection !== this || mServiceConnectStatus != CONNECTING ||
+                    !serviceBindingState.isBindingActive()) return
+                mSendMessager = Messenger(service)
+                mServiceConnectStatus = CONNECTED
+                val callback = mServiceCallback
+                mConnectHandler?.post {
+                    val connected = accessLock_.withLock {
+                        mServiceConnection === this && mServiceConnectStatus == CONNECTED
+                    }
+                    if (connected) callback?.onBiometricServiceConnected()
+                }
+                serviceReadyLatch_?.countDown()
+                serviceReadyLatch_ = null
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
-            if (!serviceBindingState.isBindingActive()) return
-            val stringBuilder = StringBuilder()
-            stringBuilder.append(":")
-            stringBuilder.append(mTagInfo)
-            stringBuilder.append(":onServiceDisconnected mServiceConnectStatus:")
-            stringBuilder.append(mServiceConnectStatus)
-            d(LOG_TAG, stringBuilder.toString())
-            onServiceUnbind(true)
-            handle_releaseService()
+            accessLock_.withLock {
+                if (mServiceConnection !== this) return
+                if (mServiceConnectStatus == CONNECTING) {
+                    abandonPendingConnection()
+                    return
+                }
+            }
+            handle_releaseService(this)
         }
+
+        override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
+
+        override fun onNullBinding(name: ComponentName) = onServiceDisconnected(name)
     }
 }

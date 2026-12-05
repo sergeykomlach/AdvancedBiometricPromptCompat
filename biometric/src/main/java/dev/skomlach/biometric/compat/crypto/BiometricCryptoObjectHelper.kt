@@ -40,17 +40,37 @@ object BiometricCryptoObjectHelper {
     ): BiometricCryptoObject? {
         if (purpose == null) return null
         if (!isUserAuthRequired) {
-            return try {
-                prepareAppFlowCryptoObject(name, purpose).also { AppFlowCryptoFacade.registerKeyForAppFlow(name) }
-            } catch (error: IllegalArgumentException) {
-                throw error
-            } catch (error: Exception) {
-                throw BiometricCryptoException(error)
-            }
+            return getAppFlowCryptoObject(name, purpose, null)
         }
         val result = prepareBiometricCryptoObject(name, purpose)
         AppFlowCryptoFacade.registerKeyForBiometric(name)
         return result
+    }
+
+    /**
+     * Opens a known name-derived app-flow record for migration. Supply a record-specific digest
+     * from trusted metadata: SHA-256(IV || SHA-256(AAD) || ciphertext including its GCM tag).
+     * Authenticate through the application's normal flow before using this app-managed cipher.
+     */
+    fun getLegacyAppFlowMigrationCryptoObject(
+        name: String,
+        iv: ByteArray,
+        trustedRecordSha256: ByteArray
+    ): BiometricCryptoObject = getAppFlowCryptoObject(
+        name, BiometricCryptographyPurpose(BiometricCryptographyPurpose.DECRYPT, iv.copyOf()),
+        LegacyAppFlowRecord(trustedRecordSha256)
+    )
+
+    private fun getAppFlowCryptoObject(
+        name: String,
+        purpose: BiometricCryptographyPurpose,
+        legacyRecord: LegacyAppFlowRecord?
+    ): BiometricCryptoObject = try {
+        prepareAppFlowCryptoObject(name, purpose, legacyRecord).also { AppFlowCryptoFacade.registerKeyForAppFlow(name) }
+    } catch (error: IllegalArgumentException) {
+        throw error
+    } catch (error: Exception) {
+        throw BiometricCryptoException(error)
     }
 
     internal fun prepareBiometricCryptoObject(name: String, purpose: BiometricCryptographyPurpose): BiometricCryptoObject {
@@ -86,19 +106,24 @@ object BiometricCryptoObjectHelper {
     }
 
     /** Prepare an operation-local cipher without changing routing or holding the biometric key lock. */
-    internal fun prepareAppFlowCryptoObject(name: String, purpose: BiometricCryptographyPurpose): BiometricCryptoObject {
+    internal fun prepareAppFlowCryptoObject(
+        name: String,
+        purpose: BiometricCryptographyPurpose,
+        legacyRecord: LegacyAppFlowRecord? = null
+    ): BiometricCryptoObject {
         require(purpose.purpose == BiometricCryptographyPurpose.ENCRYPT || purpose.purpose == BiometricCryptographyPurpose.DECRYPT)
         val create = purpose.purpose == BiometricCryptographyPurpose.ENCRYPT
         val iv = if (create) null else requireNotNull(purpose.initVector) { "Initialization vector is required for decryption" }
-        val allowLegacy = iv != null && AppFlowCipherFactory.isLegacyIv(iv)
-        val (secret, salt) = AppFlowCryptoStorage.getKeyMaterial(name, create, allowLegacy)
-        val legacySecret = if (allowLegacy) name.toCharArray().reversedArray() else null
-        val cipher = try {
-            if (iv == null) AppFlowCipherFactory.encrypt(secret, salt)
-            else AppFlowCipherFactory.decrypt(secret, salt, iv, legacySecret)
-        } finally {
-            secret.fill('\u0000')
-            legacySecret?.fill('\u0000')
+        val cipher = if (legacyRecord != null) {
+            AppFlowCipherFactory.migrateLegacy(name, AppFlowCryptoStorage.requireSalt(name), requireNotNull(iv), legacyRecord)
+        } else {
+            val (secret, salt) = AppFlowCryptoStorage.getKeyMaterial(name, create)
+            try {
+                if (iv == null) AppFlowCipherFactory.encrypt(secret, salt)
+                else AppFlowCipherFactory.decrypt(secret, salt, iv)
+            } finally {
+                secret.fill('\u0000')
+            }
         }
         return BiometricCryptoObject(
             signature = null, cipher = cipher, mac = null,

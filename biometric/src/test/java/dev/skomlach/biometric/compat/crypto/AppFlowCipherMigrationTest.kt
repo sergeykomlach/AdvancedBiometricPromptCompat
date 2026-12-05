@@ -3,6 +3,7 @@ package dev.skomlach.biometric.compat.crypto
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -37,46 +38,48 @@ class AppFlowCipherMigrationTest {
         return cipher.doFinal(plaintext) to cipher.iv
     }
 
-    @Test fun oldAndProtectedRecordsSurviveNewEncryptionAndStoreRecreation() {
+    @Test fun protectedRecordsAndExplicitLegacyMigrationSurviveStoreRecreation() {
         val storage = mutableMapOf<String, String>()
         fun store() = AppFlowSecretStore(storage::get) { key, value -> storage[key] = value; true }
-        val old = List(2) { historical(legacy) }
-        old.forEach { (data, iv) ->
-            assertArrayEquals(plaintext, AppFlowCipherFactory.decrypt(store().getSecret(name, false), salt, iv, legacy).doFinal(data))
-        }
+        val (oldData, oldIv) = historical(legacy)
+        val trustedOldRecord = trustedRecord(oldIv, oldData)
+        assertArrayEquals(plaintext, AppFlowCipherFactory.migrateLegacy(name, salt, oldIv, trustedOldRecord).doFinal(oldData))
         val protected = store().getSecret(name, true)
-        val intermediate = historical(protected) // Existing v3 records also used a raw 12-byte IV.
+        val (v3Data, v3Iv) = historical(protected)
         val cipher = AppFlowCipherFactory.encrypt(protected, salt)
         val newData = cipher.doFinal(plaintext)
         assertEquals(20, cipher.iv.size)
         assertTrue(AppFlowCipherFactory.isVersionedIv(cipher.iv))
         assertFalse(AppFlowCipherFactory.isVersionedIv(cipher.iv.copyOf().apply { this[0] = 0 }))
-        assertFalse(AppFlowCipherFactory.isVersionedIv(intermediate.second))
-        assertFalse(AppFlowCipherFactory.isLegacyIv(cipher.iv))
-        val recreated = store().getSecret(name, false, allowLegacy = false)
-        (old + intermediate).forEach { (data, iv) ->
-            assertArrayEquals(plaintext, AppFlowCipherFactory.decrypt(recreated, salt, iv, legacy).doFinal(data))
+        val recreated = store().getSecret(name, false)
+        assertArrayEquals(plaintext, AppFlowCipherFactory.decrypt(recreated, salt, v3Iv).doFinal(v3Data))
+        assertThrows(AEADBadTagException::class.java) {
+            AppFlowCipherFactory.decrypt(recreated, salt, oldIv).doFinal(oldData)
         }
+        assertArrayEquals(plaintext, AppFlowCipherFactory.migrateLegacy(name, salt, oldIv, trustedOldRecord).doFinal(oldData))
         assertArrayEquals(plaintext, AppFlowCipherFactory.decrypt(recreated, salt, cipher.iv).doFinal(newData))
         assertNotEquals(String(legacy), storage[name])
     }
 
-    @Test fun newFormatCannotFallBackToPublicLegacyKey() {
-        val cipher = AppFlowCipherFactory.encrypt(legacy, salt)
-        val data = cipher.doFinal(plaintext)
+    @Test fun migrationAuthorizationCannotBeReusedForDifferentIvOrCiphertextVersion() {
+        val (oldData, oldIv) = historical(legacy)
+        val first = trustedRecord(oldIv, oldData)
+        val (otherData, otherIv) = historical(legacy)
         assertThrows(AEADBadTagException::class.java) {
-            AppFlowCipherFactory.decrypt("wrong protected key".toCharArray(), salt, cipher.iv, legacy).doFinal(data)
+            AppFlowCipherFactory.migrateLegacy(name, salt, otherIv, first).doFinal(otherData)
         }
-        assertThrows(IllegalStateException::class.java) {
-            AppFlowSecretStore({ null }, { _, _ -> fail("must not write on decrypt"); false })
-                .getSecret(name, false, allowLegacy = false)
+        val cipher = AppFlowCipherFactory.encrypt("protected key".toCharArray(), salt)
+        val data = cipher.doFinal(plaintext)
+        assertThrows(IllegalArgumentException::class.java) {
+            AppFlowCipherFactory.migrateLegacy(name, salt, cipher.iv, trustedRecord(cipher.iv, data))
         }
     }
 
     @Test fun legacyCompatibilityAuthenticatesAadAndBuffersUntilFinal() {
         val aad = "record-42".toByteArray()
         val (data, iv) = historical(legacy, aad)
-        val cipher = AppFlowCipherFactory.decrypt("protected key".toCharArray(), salt, iv, legacy)
+        val proof = trustedRecord(iv, data, aad)
+        val cipher = AppFlowCipherFactory.migrateLegacy(name, salt, iv, proof)
         cipher.updateAAD(ByteBuffer.wrap(aad))
         val pendingOutput = cipher.update(data, 0, 7)
         assertTrue(pendingOutput == null || pendingOutput.isEmpty())
@@ -87,16 +90,17 @@ class AppFlowCipherMigrationTest {
         val count = cipher.doFinal(data, 7, data.size - 7, output, 2)
         assertEquals(plaintext.size, count)
         assertArrayEquals(plaintext, output.copyOfRange(2, output.size))
-        val wrongAad = AppFlowCipherFactory.decrypt("protected key".toCharArray(), salt, iv, legacy)
+        val wrongAad = AppFlowCipherFactory.migrateLegacy(name, salt, iv, proof)
         wrongAad.updateAAD("record-43".toByteArray())
         assertThrows(AEADBadTagException::class.java) { wrongAad.doFinal(data) }
     }
 
     @Test fun tamperedLegacyDataNeverWritesPlaintext() {
         val (data, iv) = historical(legacy)
+        val proof = trustedRecord(iv, data)
         data[data.lastIndex] = (data.last().toInt() xor 1).toByte()
         val output = ByteArray(plaintext.size) { 0x55 }
-        val cipher = AppFlowCipherFactory.decrypt("protected key".toCharArray(), salt, iv, legacy)
+        val cipher = AppFlowCipherFactory.migrateLegacy(name, salt, iv, proof)
         assertThrows(AEADBadTagException::class.java) { cipher.doFinal(data, 0, data.size, output, 0) }
         assertArrayEquals(ByteArray(output.size) { 0x55 }, output)
     }
@@ -116,7 +120,15 @@ class AppFlowCipherMigrationTest {
     }
 
     @Test fun unknownIvFormatsAreRejected() {
-        assertThrows(IllegalArgumentException::class.java) { AppFlowCipherFactory.isLegacyIv(ByteArray(20)) }
-        assertThrows(IllegalArgumentException::class.java) { AppFlowCipherFactory.isLegacyIv(ByteArray(11)) }
+        for (iv in listOf(ByteArray(20), ByteArray(11))) {
+            assertThrows(IllegalArgumentException::class.java) {
+                AppFlowCipherFactory.decrypt("protected key".toCharArray(), salt, iv)
+            }
+        }
+    }
+
+    private fun trustedRecord(iv: ByteArray, data: ByteArray, aad: ByteArray = byteArrayOf()): LegacyAppFlowRecord {
+        val sha256 = MessageDigest.getInstance("SHA-256")
+        return LegacyAppFlowRecord(sha256.digest(iv + sha256.digest(aad) + data))
     }
 }

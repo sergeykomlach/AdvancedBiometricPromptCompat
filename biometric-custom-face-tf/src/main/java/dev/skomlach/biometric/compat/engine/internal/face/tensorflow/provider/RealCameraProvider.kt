@@ -94,36 +94,34 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
 
     @Synchronized
     override fun stop() {
+        val reader = imageReader
         val lifetime = imageLifetime
+        val session = captureSession
+        val camera = cameraDevice
+        val handler = backgroundHandler
+        val thread = backgroundThread
+        imageReader = null
         imageLifetime = null
-        try {
-            imageReader?.setOnImageAvailableListener(null, null)
-            try {
-                captureSession?.stopRepeating()
-                captureSession?.abortCaptures()
-            } catch (e: Exception) {
-                LogCat.logException(e)
-            }
-            captureSession?.close()
-            captureSession = null
-            cameraDevice?.close()
-            cameraDevice = null
-            backgroundHandler?.removeCallbacksAndMessages(null)
-            backgroundHandler = null
-            backgroundThread?.quitSafely()
-            backgroundThread = null
-        } catch (e: Exception) {
-            LogCat.logException(e)
-        } finally {
-            imageReader = null
-            onFrame = null
-            onError = null
-            mlKitDetector = null
-            // A detector task may still be reading the native image. Its completion
-            // closes the image first, then releases this retired reader.
-            lifetime?.close()
+        captureSession = null
+        cameraDevice = null
+        backgroundHandler = null
+        backgroundThread = null
+        onFrame = null
+        onError = null
+        mlKitDetector = null
+
+        runCatching { reader?.setOnImageAvailableListener(null, null) }.onFailure { LogCat.logException(it) }
+        runCatching { session?.stopRepeating() }.onFailure { LogCat.logException(it) }
+        runCatching { session?.abortCaptures() }.onFailure { LogCat.logException(it) }
+        runCatching { session?.close() }.onFailure { LogCat.logException(it) }
+        if (camera != null) {
+            runCatching { camera.close() }.onFailure { LogCat.logException(it) }
             SensorPrivacyCheck.notifySelfCameraClosed()
         }
+        handler?.removeCallbacksAndMessages(null)
+        thread?.quitSafely()
+        // An in-flight detector still owns its image and releases it before closing the reader.
+        runCatching { lifetime?.close() }.onFailure { LogCat.logException(it) }
     }
 
     override fun isHardwareSupported(): Boolean {
@@ -148,46 +146,26 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
 
     @SuppressLint("MissingPermission")
     private fun startCamera() {
-        if (!PermissionUtils.INSTANCE.hasSelfPermissions(Manifest.permission.CAMERA)) {
-            onError?.invoke(
-                AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS,
-                LocalizationHelper.getLocalizedString(
-                    context,
+        try {
+            if (!PermissionUtils.INSTANCE.hasSelfPermissions(Manifest.permission.CAMERA)) {
+                failCapture(
+                    AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS,
                     R.string.biometriccompat_tf_face_help_model_no_camera_permissions
                 )
-                // "No Camera Permission"
-            )
-            return
-        }
+                return
+            }
+            val cameraId = getCaptureCameraId(cameraManager) ?: run {
+                failCapture(message = R.string.biometriccompat_tf_face_help_model_no_front_camera)
+                return
+            }
 
-        val cameraId = getCaptureCameraId(cameraManager) ?: run {
-            onError?.invoke(
-                AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
-                LocalizationHelper.getLocalizedString(
-                    context,
-                    R.string.biometriccompat_tf_face_help_model_no_front_camera
-                )
-//                "No front camera"
-            )
-            return
-        }
-
-        try {
             val characteristics = cameraManager.getCameraCharacteristics(cameraId)
-            val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)!!
+            val map = checkNotNull(characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP))
             sensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
 
-            val validSizes = map.getOutputSizes(ImageFormat.YUV_420_888)
-                .filter { isUsablePreviewSize(it) }
-
+            val validSizes = map.getOutputSizes(ImageFormat.YUV_420_888).filter { isUsablePreviewSize(it) }
             if (validSizes.isEmpty()) {
-                onError?.invoke(
-                    AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
-                    LocalizationHelper.getLocalizedString(
-                        context,
-                        R.string.biometriccompat_tf_face_help_model_camera_low_res
-                    )
-                )
+                failCapture(message = R.string.biometriccompat_tf_face_help_model_camera_low_res)
                 return
             }
 
@@ -222,48 +200,37 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
 
                 override fun onClosed(camera: CameraDevice) {
                     synchronized(this@RealCameraProvider) {
-                        if (imageReader === sessionReader) {
-                            SensorPrivacyCheck.notifySelfCameraClosed()
-                        }
+                        if (imageReader === sessionReader && cameraDevice === camera) failCapture()
                     }
-                    super.onClosed(camera)
                 }
 
                 override fun onDisconnected(camera: CameraDevice) {
                     synchronized(this@RealCameraProvider) {
-                        camera.close()
-                        if (cameraDevice === camera) cameraDevice = null
-                        if (imageReader === sessionReader) failCapture()
+                        if (isCurrentFailedDevice(camera, sessionReader)) failCapture()
                     }
                 }
 
                 override fun onError(camera: CameraDevice, error: Int) {
                     synchronized(this@RealCameraProvider) {
-                        camera.close()
-                        if (cameraDevice === camera) cameraDevice = null
-                        if (imageReader !== sessionReader) return
-                        onError?.invoke(
+                        if (!isCurrentFailedDevice(camera, sessionReader)) return
+                        failCapture(
                             AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
-                            LocalizationHelper.getLocalizedString(
-                                context,
-                                R.string.biometriccompat_tf_face_help_camera_error,
-                                error
-                            )
+                            R.string.biometriccompat_tf_face_help_camera_error,
+                            error
                         )
                     }
                 }
             }, cameraStateHandler)
-
-        } catch (e: Exception) {
-            LogCat.logException(e)
-            onError?.invoke(
-                AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
-                LocalizationHelper.getLocalizedString(
-                    context,
-                    R.string.biometriccompat_tf_face_help_model_error_generic
-                )
-            )
+        } catch (error: Exception) {
+            LogCat.logException(error)
+            failCapture()
         }
+    }
+
+    private fun isCurrentFailedDevice(camera: CameraDevice, reader: ImageReader): Boolean {
+        // Errors can arrive before onOpened or after stop has detached the old attempt.
+        if (cameraDevice !== camera) runCatching { camera.close() }.onFailure { LogCat.logException(it) }
+        return imageReader === reader
     }
 
     private fun createCaptureSession() {
@@ -313,13 +280,14 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         }
     }
 
-    private fun failCapture() {
+    private fun failCapture(
+        code: Int = AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+        message: Int = R.string.biometriccompat_tf_face_help_model_error_generic,
+        vararg formatArgs: Any
+    ) {
         val notify = onError
         stop()
-        notify?.invoke(
-            AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
-            LocalizationHelper.getLocalizedString(context, R.string.biometriccompat_tf_face_help_model_error_generic)
-        )
+        notify?.invoke(code, LocalizationHelper.getLocalizedString(context, message, *formatArgs))
     }
 
     @Synchronized

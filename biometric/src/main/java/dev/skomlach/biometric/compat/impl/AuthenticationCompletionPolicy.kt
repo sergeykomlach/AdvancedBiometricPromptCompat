@@ -1,13 +1,22 @@
 package dev.skomlach.biometric.compat.impl
 
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
+import dev.skomlach.biometric.compat.AuthenticationResult
 import dev.skomlach.biometric.compat.BiometricConfirmation
 import dev.skomlach.biometric.compat.BiometricType
+import dev.skomlach.biometric.compat.CryptoSecurityLevel
+import dev.skomlach.biometric.compat.hasSinglePrimitive
 
 internal enum class AuthenticationCompletion { PENDING, SUCCEEDED, FAILED }
 
-internal fun requiresSensorSpecificRoute(type: BiometricType, usesSystemPrompt: Boolean): Boolean =
-    type != BiometricType.BIOMETRIC_ANY && usesSystemPrompt
+internal fun AuthenticationResult?.hasAcceptedCrypto(allowAppFlow: Boolean): Boolean {
+    val result = this ?: return false
+    val crypto = result.cryptoObject ?: return false
+    val level = result.cryptoSecurityLevel
+    return crypto.hasSinglePrimitive() && crypto.cryptoSecurityLevel == level &&
+        (level == CryptoSecurityLevel.HARDWARE_BACKED ||
+            allowAppFlow && level == CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND)
+}
 
 internal fun isRetryableBiometricFailure(reason: AuthenticationFailureReason?, providerFinished: Boolean = false) =
     !providerFinished && (reason == AuthenticationFailureReason.SENSOR_FAILED ||

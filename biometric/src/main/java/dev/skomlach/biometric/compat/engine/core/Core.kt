@@ -24,7 +24,10 @@ import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.BiometricCryptographyPurpose
 import dev.skomlach.biometric.compat.crypto.AppFlowCryptoFacade
+import dev.skomlach.biometric.compat.crypto.AppFlowDecryption
 import dev.skomlach.biometric.compat.crypto.BiometricCryptoObjectHelper
+import dev.skomlach.biometric.compat.crypto.requiresAppFlowDecryption
+import dev.skomlach.biometric.compat.matchesPrimitive
 import dev.skomlach.biometric.compat.CryptoSecurityLevel
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.StatusAuthenticationListener
@@ -176,6 +179,7 @@ object Core {
         restartPredicate: RestartPredicate? = RestartPredicatesImpl.defaultPredicate(),
         allowCryptoFallback: Boolean = false,
         selectedModules: List<BiometricModule>? = null,
+        appFlowDecryption: AppFlowDecryption? = null,
         isActive: () -> Boolean = { true },
         canStart: () -> Boolean = { true }
     ) {
@@ -192,10 +196,13 @@ object Core {
                 val keyName = "BiometricModule${module.tag()}"
                 startRequest(null, module, listener, restartPredicate, isActive, keyName,
                     selectedRoute = selectedModules != null) {
-                    val appFlow = !module.isUserAuthCanByUsedWithCrypto
+                    val appFlow = !module.isUserAuthCanByUsedWithCrypto ||
+                        ownedPurpose.requiresAppFlowDecryption(appFlowDecryption)
                     if (appFlow) {
                         check(allowCryptoFallback) { "This operation requires biometric-bound cryptography" }
-                        BiometricCryptoObjectHelper.prepareAppFlowCryptoObject(keyName, ownedPurpose)
+                        BiometricCryptoObjectHelper.prepareAppFlowCryptoObject(
+                            keyName, ownedPurpose, appFlowDecryption?.legacyRecord
+                        )
                     } else {
                         BiometricCryptoObjectHelper.prepareBiometricCryptoObject(keyName, ownedPurpose)
                     }
@@ -254,7 +261,9 @@ object Core {
             if (!ownsRequest()) return
             val appFlow = prepare != null &&
                 prepared?.cryptoSecurityLevel == CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND
-            if (appFlow) consumer.compareAndSet(listener, listener.withPreparedCryptoObject(prepared))
+            if (prepared != null) {
+                consumer.compareAndSet(listener, listener.withPreparedCryptoObject(prepared, appFlow))
+            }
             val requestListener = ModuleFeedbackListener(
                 null, module.tag(), owner, cancelRequest = { cancelAuthentication(module, signal) },
                 consumer = consumer,
@@ -366,7 +375,8 @@ object Core {
     }
 
     private fun AuthenticationListener?.withPreparedCryptoObject(
-        biometricCryptoObject: BiometricCryptoObject?
+        biometricCryptoObject: BiometricCryptoObject,
+        appFlow: Boolean
     ): AuthenticationListener? {
         val delegate = this ?: return null
         return object : StatusAuthenticationListener, TerminalAuthenticationListener {
@@ -382,8 +392,11 @@ object Core {
                 moduleTag: Int,
                 resultCryptoObject: BiometricCryptoObject?
             ) {
-                // This module was called without crypto; only the prepared app-flow object is authoritative.
-                delegate.onSuccess(moduleTag, biometricCryptoObject)
+                if (appFlow || biometricCryptoObject.matchesPrimitive(resultCryptoObject)) {
+                    delegate.onSuccess(moduleTag, biometricCryptoObject)
+                } else {
+                    delegate.onFailure(moduleTag, AuthenticationFailureReason.CRYPTO_ERROR, null)
+                }
             }
 
             override fun onFailure(

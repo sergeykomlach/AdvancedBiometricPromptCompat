@@ -19,6 +19,36 @@ import kotlin.coroutines.resume
 
 class InternetConnectivityMonitorTest {
     @Test(timeout = 5_000)
+    fun synchronousReadSeesNewRouteWhileThePreviousProbeIsBeingCancelled() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val initial = online()
+        val raw = MutableStateFlow(initial)
+        var readDuringCancellation: NetworkState? = null
+        var publishedDuringCancellation: NetworkState? = null
+        lateinit var monitor: InternetConnectivityMonitor
+        monitor = InternetConnectivityMonitor(raw, { raw.value }, { state ->
+            suspendCancellableCoroutine<Boolean> { probe ->
+                if (state.networkId == initial.networkId) probe.invokeOnCancellation {
+                    publishedDuringCancellation = monitor.states.value
+                    readDuringCancellation = monitor.read()
+                }
+            }
+        }, scope, clockMillis = { 0L })
+        try {
+            monitor.start()
+            raw.value = initial.copy(networkId = 2L, isVpn = true, generation = initial.generation + 1)
+
+            assertEquals(initial.networkId, publishedDuringCancellation?.networkId)
+            assertEquals(2L, readDuringCancellation?.networkId)
+            assertEquals(true, readDuringCancellation?.isVpn)
+            assertEquals(readDuringCancellation, monitor.states.value)
+        } finally {
+            monitor.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test(timeout = 5_000)
     fun policyRecoveryStartsStoppedMonitorWithoutAnotherMonitorRead() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val raw = MutableStateFlow(online())

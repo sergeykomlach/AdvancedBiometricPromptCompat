@@ -48,6 +48,7 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 
 class Miui3DFaceManagerImpl : IMiuiFaceManager,
@@ -131,23 +132,14 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
 
         private val lock = ReentrantLock()
         private var INSTANCE = AtomicReference<IMiuiFaceManager?>(null)
+        private fun isSupportedDevice() = !MiuiBuild.IS_INTERNATIONAL_BUILD && MiuiBuild.DEVICE == "ursa"
+
         fun getInstance(): IMiuiFaceManager? {
-            if (INSTANCE.get() != null && INSTANCE.get()?.isReleased == true) {
-                INSTANCE.set(null)
+            if (!isSupportedDevice()) return null
+            INSTANCE.get()?.takeUnless { it.isReleased }?.let { return it }
+            return lock.withLock {
+                INSTANCE.get()?.takeUnless { it.isReleased } ?: Miui3DFaceManagerImpl().also(INSTANCE::set)
             }
-            if (INSTANCE.get() == null) {
-                try {
-                    lock.runCatching { this.lock() }
-                    if (INSTANCE.get() == null) {
-                        INSTANCE.set(Miui3DFaceManagerImpl())
-                    }
-                } finally {
-                    lock.runCatching {
-                        this.unlock()
-                    }
-                }
-            }
-            return INSTANCE.get()
         }
     }
 
@@ -164,19 +156,24 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
         val timeout: Runnable,
         var closed: Boolean = false
     )
+    @Volatile
     private var mBiometricClient: BiometricClient? = null
     private var mDatabaseChanged = false
     @Volatile
     private var mDatabaseStatus = 0
     private val enrollmentSnapshot = CompleteEnrollmentSnapshot<Miuiface>()
+    @Volatile
     private var mDisonnected = false
     private var mEnrollmentCallback: IMiuiFaceManager.EnrollmentCallback?
     private var mFaceInfo: FaceInfo? = null
     private var mGroupIdMax = 0
     private var mGroupItemList: MutableList<GroupItem?>? = null
     private val mHandler: Handler
+    @Volatile
     private var mHasFaceData = false
+    @Volatile
     private var mIsSuperPower = false
+    @Volatile
     override var isReleased = false
         private set
     private var mRemovalCallback: IMiuiFaceManager.RemovalCallback?
@@ -241,7 +238,6 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
         } catch (e: Throwable) {
             e(e)
         }
-        mBiometricClient = BiometricClient()
         preloadBoostFramework()
         tryConnectService()
     }
@@ -260,7 +256,9 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
         }
     }
 
+    @Synchronized
     override fun onBiometricServiceConnected() {
+        if (isReleased) return
         val str = LOG_TAG
         val stringBuilder = StringBuilder()
         stringBuilder.append("onBiometricServiceConnected ")
@@ -272,9 +270,11 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
 
     @Synchronized
     override fun onBiometricServiceDisconnected() {
-        if (mDisonnected) return
+        if (isReleased) return
         mDisonnected = true
-        isReleased = true
+        mBiometricClient = null
+        mDatabaseStatus = 0
+        enrollmentSnapshot.invalidate()
         // The terminal delivery closes the owned attempt and removes its timeout.
         authentication?.attempt?.error(1, null)
     }
@@ -288,25 +288,18 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
 
     @Synchronized
     override fun release() {
+        if (isReleased) return
         authentication?.let { cancelAuthentication(it) }
-        val str: String
-        val stringBuilder: StringBuilder
-        if (isReleased) {
-            str = LOG_TAG
-            stringBuilder = StringBuilder()
-            stringBuilder.append("release ignore ")
-            stringBuilder.append(this)
-            e(str, stringBuilder.toString())
-            return
-        }
-        str = LOG_TAG
-        stringBuilder = StringBuilder()
-        stringBuilder.append("release ctx:")
-        stringBuilder.append(context)
-        stringBuilder.append(", this:")
-        stringBuilder.append(this)
-        d(str, stringBuilder.toString())
         isReleased = true
+        mDisonnected = true
+        unregisterSettingsObservers()
+        mBiometricClient?.releaseService(this)
+    }
+
+    private fun unregisterSettingsObservers() {
+        val resolver = context.contentResolver
+        runCatching { resolver.unregisterContentObserver(mHasFaceDataObserver) }.onFailure { e(it) }
+        runCatching { resolver.unregisterContentObserver(mSuperPowerOpenObserver) }.onFailure { e(it) }
     }
 
     override fun onBiometricEventCallback(module_id: Int, event: Int, arg1: Int, arg2: Int) {
@@ -515,10 +508,8 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
                 "enter super power mode, isFaceFeatureSupport:false"
             )
             false
-        } else if (MiuiBuild.IS_INTERNATIONAL_BUILD) {
-            false
         } else {
-            "ursa" == MiuiBuild.DEVICE
+            isSupportedDevice()
         }
     override val isSupportScreenOnDelayed: Boolean
         get() = false
@@ -802,11 +793,13 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
             return 0
         }
 
+    @Synchronized
     private fun tryConnectService() {
-        if (mDisonnected) {
+        if (!isReleased && mDisonnected) {
             e(LOG_TAG, "mDisonnected is true ")
             mDatabaseStatus = 0
-            mBiometricClient?.startService(this)
+            val client = mBiometricClient ?: BiometricClient().also { mBiometricClient = it }
+            client.startService(this)
         }
     }
 

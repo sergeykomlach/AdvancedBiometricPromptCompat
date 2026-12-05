@@ -63,9 +63,11 @@ import dev.skomlach.biometric.compat.biometricRequiredCryptoMissingDescription
 import dev.skomlach.biometric.compat.biometricRequiredCryptoRejectedDescription
 import dev.skomlach.biometric.compat.biometricStartAuthenticationDescription
 import dev.skomlach.biometric.compat.crypto.AppFlowCryptoFacade
-import dev.skomlach.biometric.compat.crypto.AppFlowCipherFactory
 import dev.skomlach.biometric.compat.crypto.BiometricCryptoException
 import dev.skomlach.biometric.compat.crypto.BiometricCryptoObjectHelper
+import dev.skomlach.biometric.compat.crypto.requiresAppFlowDecryption
+import dev.skomlach.biometric.compat.matchesPrimitive
+import dev.skomlach.biometric.compat.requiresSensorSpecificRoute
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.biometric.compat.engine.LegacyBiometricAuthenticationListener
 import dev.skomlach.biometric.compat.engine.StatusLegacyBiometricAuthenticationListener
@@ -288,18 +290,14 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                     result.cryptoObject?.cipher,
                     result.cryptoObject?.mac
                 )
+                val expected = pendingPromptCryptoObject.getAndSet(null)
                 checkAuthResult(
                     AuthResult.AuthResultState.SUCCESS,
                     AuthenticationResult(
                         BiometricType.BIOMETRIC_ANY,
-                        cryptoObject = if (
-                            resultCryptoObject.signature != null ||
-                            resultCryptoObject.cipher != null ||
-                            resultCryptoObject.mac != null
-                        ) {
-                            resultCryptoObject
-                        } else {
-                            pendingPromptCryptoObject.getAndSet(null)
+                        cryptoObject = expected?.takeIf {
+                            it.cryptoSecurityLevel == CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND ||
+                                it.matchesPrimitive(resultCryptoObject)
                         }
                     )
                 )
@@ -789,7 +787,9 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                     builder.getDisabledModuleTags() + deferredSkippedTags,
                     builder.isCryptoFallbackAllowed(),
                     expectedFingerprintModule = fingerprintModule,
-                    onFingerprintRouteChanged = ::onPreAuthFailure
+                    onFingerprintRouteChanged = ::onPreAuthFailure,
+                    appFlowDecryption = builder.getAppFlowDecryption(),
+                    preparedModules = builder.preparedLegacyModules(types)
                 ) { ownsActiveSession(sessionToken) && legacySessionOwner === owner }
             }, 0)
         }
@@ -922,9 +922,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             }
             systemPromptCancellation?.observe()
             val requestedPurpose = builder.getAuthenticationCryptographyPurpose()
-            if (requestedPurpose?.purpose == BiometricCryptographyPurpose.DECRYPT &&
-                requestedPurpose.initVector?.let(AppFlowCipherFactory::isVersionedIv) == true
-            ) {
+            if (requestedPurpose?.requiresAppFlowDecryption(builder.getAppFlowDecryption()) == true) {
                 if (builder.allowsAuthenticationCryptoFallback()) {
                     prepareAppFlowCrypto(biometricPrompt, activity, sessionToken, requestedPurpose)
                 } else {
@@ -950,10 +948,10 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 } else {
                     BiometricCryptoObjectHelper.getBiometricCryptoObject(PROMPT_CRYPTO_KEY, purpose, true)
                 }
-                cryptoObject?.cipher
+                cryptoObject?.takeIf { it.cipher != null }
                     ?: throw BiometricCryptoException("Missing biometric cipher")
             }) { prepared ->
-                val cipher = prepared.getOrElse { error ->
+                val cryptoObject = prepared.getOrElse { error ->
                     e(error)
                     callback?.onFailed(builder.availableTypesForCancellation().mapTo(LinkedHashSet()) {
                         AuthenticationResult(it, reason = AuthenticationFailureReason.CRYPTO_ERROR,
@@ -962,8 +960,8 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                     return@preparePromptCrypto
                 }
                 try {
-                    pendingPromptCryptoObject.set(null)
-                    biometricPrompt.authenticate(biometricPromptInfo, BiometricPrompt.CryptoObject(cipher))
+                    pendingPromptCryptoObject.set(cryptoObject)
+                    biometricPrompt.authenticate(biometricPromptInfo, BiometricPrompt.CryptoObject(requireNotNull(cryptoObject.cipher)))
                     updateSystemPromptStarted(true)
                     if (deferredPreparation?.isPending == false) startPreparedSoftware()
                 } catch (error: Throwable) {
@@ -999,8 +997,9 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         purpose: BiometricCryptographyPurpose
     ) {
         val ownedPurpose = purpose.copy(initVector = purpose.initVector?.copyOf())
+        val legacyRecord = builder.getAppFlowDecryption()?.legacyRecord
         preparePromptCrypto(host, sessionToken, {
-            BiometricCryptoObjectHelper.prepareAppFlowCryptoObject(PROMPT_CRYPTO_KEY, ownedPurpose)
+            BiometricCryptoObjectHelper.prepareAppFlowCryptoObject(PROMPT_CRYPTO_KEY, ownedPurpose, legacyRecord)
         }) { prepared ->
             runCatching {
                 pendingPromptCryptoObject.set(prepared.getOrThrow())
@@ -1246,7 +1245,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     ): AuthenticationResult? {
         if (authResult != AuthResult.AuthResultState.SUCCESS ||
             builder.getAuthenticationCryptographyPurpose() == null ||
-            isAcceptedCryptoResult(module)
+            module.hasAcceptedCrypto(builder.allowsAuthenticationCryptoFallback())
         ) {
             return module
         }
@@ -1255,14 +1254,6 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             reason = AuthenticationFailureReason.CRYPTO_ERROR,
             description = biometricRequiredCryptoMissingDescription()
         )
-    }
-
-    private fun isAcceptedCryptoResult(module: AuthenticationResult?): Boolean {
-        return module?.cryptoSecurityLevel == CryptoSecurityLevel.HARDWARE_BACKED ||
-                (
-                        builder.allowsAuthenticationCryptoFallback() &&
-                                module?.cryptoSecurityLevel == CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND
-                        )
     }
 
     private inner class LegacyBiometricAuthenticationCallbackImpl :

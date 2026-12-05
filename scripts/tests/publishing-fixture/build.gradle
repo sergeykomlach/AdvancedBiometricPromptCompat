@@ -2,6 +2,18 @@
 // Register the coordinator first, as in production (common's transfer task comes later).
 apply from: '../../publish-release.gradle'
 
+// The real path requirement still runs. Supply local stand-ins for the artifact
+// comparison and the Gradle sign/upload actions to exercise dependency failures.
+if (providers.gradleProperty('releaseCandidateRepository').isPresent()) {
+    tasks.named('verifyReleaseCandidate') {
+        setActions([])
+        doLast {
+            if (rootProject.hasProperty('rejectCandidate')) throw new GradleException('Fixture candidate mismatch')
+            println 'FIXTURE_VERIFIED_CANDIDATE'
+        }
+    }
+}
+
 tasks.register('verifyPublishingCredentialResolution') {
     doLast {
         def sdkOnly = new Properties()
@@ -32,7 +44,14 @@ tasks.register('verifyPublishingCredentialResolution') {
 }
 
 subprojects {
+    ['bundleReleaseAar', 'androidSourcesJar', 'androidJavadocJar', 'generatePomFileForReleasePublication'].each {
+        tasks.register(it)
+    }
+    def signTask = tasks.register('signReleasePublication') {
+        doLast { println "FIXTURE_SIGN:${project.name}" }
+    }
     tasks.register('publishReleasePublicationToSonatypeRepository') {
+        dependsOn(signTask)
         doLast {
             println "FIXTURE_UPLOAD:${project.name}"
             if (rootProject.findProperty('failModule') == project.name) {

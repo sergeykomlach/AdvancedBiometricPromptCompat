@@ -25,7 +25,9 @@ import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.auth.helpers.AuthPromptHost
 import dev.skomlach.biometric.compat.auth.helpers.BiometricAuthRequestData
 import dev.skomlach.biometric.compat.auth.helpers.CoroutineAuthPromptCallback
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.coroutineContext
 
 fun FragmentActivity.startSetupBiometricAuthentication(
     biometricAuthRequestData: BiometricAuthRequestData = BiometricAuthRequestData(),
@@ -41,6 +43,7 @@ fun FragmentActivity.startSetupBiometricAuthentication(
 suspend fun FragmentActivity.setupWithBiometrics(
     biometricAuthRequestData: BiometricAuthRequestData = BiometricAuthRequestData(),
 ): Set<AuthenticationResult> {
+    coroutineContext.ensureActive()
     val authPrompt = buildBiometricAuthPrompt(
         AuthPromptHost(this),
         biometricAuthRequestData
@@ -63,6 +66,7 @@ fun Fragment.startSetupBiometricAuthentication(
 suspend fun Fragment.setupWithBiometrics(
     biometricAuthRequestData: BiometricAuthRequestData = BiometricAuthRequestData(),
 ): Set<AuthenticationResult> {
+    coroutineContext.ensureActive()
     val authPrompt = buildBiometricAuthPrompt(
         AuthPromptHost(this),
         biometricAuthRequestData
@@ -85,6 +89,7 @@ fun FragmentActivity.startBiometricAuthentication(
 suspend fun FragmentActivity.authenticateWithBiometrics(
     biometricAuthRequestData: BiometricAuthRequestData = BiometricAuthRequestData(),
 ): Set<AuthenticationResult> {
+    coroutineContext.ensureActive()
     val authPrompt = buildBiometricAuthPrompt(
         AuthPromptHost(this),
         biometricAuthRequestData
@@ -107,6 +112,7 @@ fun Fragment.startBiometricAuthentication(
 suspend fun Fragment.authenticateWithBiometrics(
     biometricAuthRequestData: BiometricAuthRequestData = BiometricAuthRequestData(),
 ): Set<AuthenticationResult> {
+    coroutineContext.ensureActive()
     val authPrompt = buildBiometricAuthPrompt(
         AuthPromptHost(this),
         biometricAuthRequestData
@@ -115,22 +121,20 @@ suspend fun Fragment.authenticateWithBiometrics(
     return authPrompt.authenticate()
 }
 
-private suspend fun BiometricPromptCompat.setup(): Set<AuthenticationResult> {
-    return suspendCancellableCoroutine { continuation ->
-        this.setupBiometric(CoroutineAuthPromptCallback(continuation))
-        continuation.invokeOnCancellation {
-            this.cancelAuthentication()
-        }
-    }
-}
+private suspend fun BiometricPromptCompat.setup(): Set<AuthenticationResult> =
+    awaitAuthenticationResult({ setupBiometric(it) }, ::cancelAuthentication)
 
-private suspend fun BiometricPromptCompat.authenticate(): Set<AuthenticationResult> {
-    return suspendCancellableCoroutine { continuation ->
-        this.authenticate(CoroutineAuthPromptCallback(continuation))
-        continuation.invokeOnCancellation {
-            this.cancelAuthentication()
-        }
-    }
+private suspend fun BiometricPromptCompat.authenticate(): Set<AuthenticationResult> =
+    awaitAuthenticationResult(::authenticate, ::cancelAuthentication)
+
+internal suspend fun awaitAuthenticationResult(
+    start: (BiometricPromptCompat.AuthenticationCallback) -> Unit,
+    cancel: () -> Unit
+): Set<AuthenticationResult> = suspendCancellableCoroutine { continuation ->
+    if (!continuation.isActive) return@suspendCancellableCoroutine
+    start(CoroutineAuthPromptCallback(continuation))
+    // Starting claims the flow. Registration also runs immediately if cancellation raced it.
+    continuation.invokeOnCancellation { cancel() }
 }
 
 private fun startSetupBiometricAuthenticationInternal(

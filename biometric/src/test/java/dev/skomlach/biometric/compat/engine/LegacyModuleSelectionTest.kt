@@ -8,6 +8,8 @@ import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListen
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModuleState
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
+import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
+import dev.skomlach.biometric.compat.utils.hardware.resolvePlatformFaceEnrollment
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -16,7 +18,7 @@ import org.junit.Test
 class LegacyModuleSelectionTest {
 
     @Test
-    fun `above-system module wins during auth even when only system hardware is enrolled`() {
+    fun `unenrolled above-system module yields to enrolled hardware during authentication`() {
         val zkModule = FakeModule(priority = BiometricModule.PRIORITY_ABOVE_SYSTEM_HARDWARE, tag = 1)
         val systemModule = FakeModule(priority = BiometricModule.PRIORITY_SYSTEM_HARDWARE, tag = 2)
 
@@ -28,7 +30,16 @@ class LegacyModuleSelectionTest {
             enroll = false
         )
 
-        assertSame(zkModule, selected)
+        assertSame(systemModule, selected)
+    }
+
+    @Test
+    fun `enrolled above-system module retains priority`() {
+        val zkModule = FakeModule(priority = BiometricModule.PRIORITY_ABOVE_SYSTEM_HARDWARE, tag = 1)
+        val systemModule = FakeModule(priority = BiometricModule.PRIORITY_SYSTEM_HARDWARE, tag = 2)
+        assertSame(zkModule, selectPreferredBiometricModule(
+            listOf(zkModule to moduleState(true), systemModule to moduleState(true)), enroll = false
+        ))
     }
 
     @Test
@@ -65,7 +76,7 @@ class LegacyModuleSelectionTest {
             BiometricType.BIOMETRIC_FACE,
             BiometricProviderType.COMBINED,
             BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE
-        ) { true })
+        ) { SystemFaceEnrollment.ENROLLED })
     }
 
     @Test
@@ -74,7 +85,23 @@ class LegacyModuleSelectionTest {
             BiometricType.BIOMETRIC_FACE,
             BiometricProviderType.COMBINED,
             BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE
-        ) { false })
+        ) { SystemFaceEnrollment.NOT_ENROLLED })
+    }
+
+    @Test
+    fun `missing face-only label leaves combined face fallback withheld when enrollment is unknown`() {
+        val unknown = resolvePlatformFaceEnrollment(
+            hasFaceSensorSignal = true, faceAuthenticationAdvertised = false
+        )
+        assertSame(SystemFaceEnrollment.UNKNOWN, unknown)
+        assertTrue(shouldSuppressSoftwareFaceFallback(
+            BiometricType.BIOMETRIC_FACE,
+            BiometricProviderType.COMBINED,
+            BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE
+        ) { unknown })
+        assertSame(SystemFaceEnrollment.NOT_ENROLLED, resolvePlatformFaceEnrollment(
+            hasFaceSensorSignal = false, faceAuthenticationAdvertised = false
+        ))
     }
 
     @Test

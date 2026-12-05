@@ -1,5 +1,7 @@
 package dev.skomlach.biometric.compat.impl
 
+import dev.skomlach.biometric.compat.requiresSensorSpecificRoute
+
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricConfirmation
 import dev.skomlach.biometric.compat.BiometricType

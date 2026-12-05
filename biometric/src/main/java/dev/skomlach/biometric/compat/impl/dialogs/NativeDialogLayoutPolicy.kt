@@ -6,6 +6,12 @@ import android.view.Surface
 internal object NativeDialogLayoutPolicy {
     private val resourceName = Regex("[a-z0-9_]+")
     private val excluded = listOf("enroll", "keyguard", "settings", "accessibility", "credential")
+
+    // Rebuilding the auth container can detach the SurfaceView owned by a live OEM capture.
+    fun canRebuildNativeContent(
+        entered: Boolean, biometricPage: Boolean, softwareContent: Boolean, cameraPreview: Boolean
+    ): Boolean = entered && biometricPage && !softwareContent && !cameraPreview
+
     fun twoPane(landscape: Boolean, displaySmallestWidthDp: Int, rotation: Int? = null): Boolean {
         val displayLandscape = when (rotation) {
             Surface.ROTATION_90, Surface.ROTATION_270 -> true

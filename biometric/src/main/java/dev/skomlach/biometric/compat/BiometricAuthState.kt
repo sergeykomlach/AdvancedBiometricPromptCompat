@@ -65,11 +65,19 @@ data class BiometricAuthSnapshot(
         get() = state.available
 
     val readyForUsage: Boolean
-        get() = state.readyForUsage
+        get() = state.readyForUsage && !requiresSensorSpecificRoute(
+            request.type,
+            request.api == BiometricApi.BIOMETRIC_API ||
+                request.api == BiometricApi.AUTO && routes.isNotEmpty() &&
+                routes.none { it.source == BiometricAuthRouteSource.LEGACY && it.state.readyForUsage }
+        )
 
     val readyForEnroll: Boolean
         get() = state.readyForEnroll
 }
+
+internal fun requiresSensorSpecificRoute(type: BiometricType, usesSystemPrompt: Boolean): Boolean =
+    type != BiometricType.BIOMETRIC_ANY && usesSystemPrompt
 
 internal data class SelectedBiometricRoute(
     val type: BiometricType,

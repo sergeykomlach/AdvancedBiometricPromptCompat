@@ -19,7 +19,10 @@
 
 package dev.skomlach.common.device
 
+import android.util.JsonReader
+
 import dev.skomlach.common.logging.LogCat
+import java.io.StringReader
 
 object DeviceSpecManager {
     fun DeviceSpec?.getSensors(): Set<String> {
@@ -48,65 +51,33 @@ object DeviceSpecManager {
         }
     }
 
-    private fun findGsmarenaSpec(
-        fullJson: String,
-        deviceModel: DeviceModel
-    ): DeviceSpec? {
-        val brand = deviceModel.brand
+    internal fun findGsmarenaSpec(fullJson: String, deviceModel: DeviceModel): DeviceSpec? {
         val model = deviceModel.model
-        val deviceName = deviceModel.deviceName
-
-
-        val rawDeviceName = DeviceModelManager.getName(brand, model)
-        val marketingModelNoBrand = removeBrandPrefixIgnoreCase(deviceName, brand)
-
-        val searchTerms = mutableSetOf<String>().apply {
-            if (model.isNotEmpty()) add(model.lowercase())
-            add(rawDeviceName.lowercase())
-            if (marketingModelNoBrand.isNotEmpty()) add(marketingModelNoBrand.lowercase())
-        }
-
-
-        LogCat.log("getDeviceSpecCompat searchTerms=$searchTerms")
-        val lowerCasedFullJson = fullJson.lowercase()
-        for (term in searchTerms) {
-            var lastIndex = 0
-            while (true) {
-                val index = lowerCasedFullJson.indexOf(term, lastIndex)
-                if (index == -1) break
-                val objectStart = lowerCasedFullJson.lastIndexOf(
-                    '{',
-                    lowerCasedFullJson.lastIndexOf("\"phone_name\"", index)
-                )
-                if (objectStart != -1) {
-                    val fragment = extractJsonFragment(fullJson, objectStart, '{', '}')
-                    if (fragment != null) {
-                        try {
-                            val rec = manualParseDeviceSpec(fragment)
-
-                            val phoneNameNorm = rec.phoneName
-                            if (rec.hasUsableSensorSource() && (phoneNameNorm == deviceName || phoneNameNorm == rawDeviceName)) {
-                                LogCat.log("getDeviceSpecCompat $term; fired phoneNameNorm=$phoneNameNorm")
-                                return rec
-                            }
-
-                            val modelsNorm = rec.getModels()
-                            if (rec.hasUsableSensorSource() && modelsNorm.any { m ->
-                                    m == model || (marketingModelNoBrand.isNotEmpty() && m == marketingModelNoBrand)
-                                }
-                            ) {
-                                LogCat.log("getDeviceSpecCompat $term; fired modelsNorm=$modelsNorm")
-                                return rec
-                            }
-                        } catch (e: Exception) {
-
-                        }
-                    }
+        val rawName = DeviceModelManager.getName(deviceModel.brand, model)
+        return JsonReader(StringReader(fullJson)).use { reader ->
+            var nameMatch: DeviceSpec? = null
+            var modelMatch: DeviceSpec? = null
+            var ambiguousModel = false
+            reader.beginArray()
+            while (reader.hasNext()) {
+                val spec = reader.readDeviceSpec()
+                if (!spec.hasUsableSensorSource()) continue
+                val matchesName = spec.phoneName.equals(deviceModel.deviceName, ignoreCase = true) ||
+                    spec.phoneName.equals(rawName, ignoreCase = true)
+                val modelCodes = spec.specs["Models"] ?: spec.specs["models"]
+                val matchesModel = model.isNotBlank() && modelCodes?.split(',')?.any {
+                    it.trim().equals(model, ignoreCase = true)
+                } == true
+                if (matchesModel) {
+                    if (matchesName) return@use spec
+                    val previous = modelMatch
+                    if (previous == null) modelMatch = spec
+                    else if (!previous.phoneName.equals(spec.phoneName, ignoreCase = true)) ambiguousModel = true
                 }
-                lastIndex = index + term.length
+                if (matchesName && nameMatch == null) nameMatch = spec
             }
+            if (ambiguousModel) nameMatch else modelMatch ?: nameMatch
         }
-        return null
     }
 
 
