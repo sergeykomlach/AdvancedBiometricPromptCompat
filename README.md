@@ -95,8 +95,8 @@ private fun startAuthentication() {
         override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
             super.onSucceeded(confirmed)
 
-            // Continue with your app's own authorization flow.
-            // Do not treat this callback as a replacement for server-side authorization.
+            // Update the UI or start independent application verification.
+            // For access to locally protected data, use the Keystore flow below.
         }
 
         override fun onCanceled(canceled: Set<AuthenticationResult>) {
@@ -112,6 +112,63 @@ private fun startAuthentication() {
 ```
 
 The callback methods run on the main thread. Keep them small: update UI, invoke your application flow, and avoid logging or displaying sensitive result data.
+
+### Open protected data with Android Keystore
+
+The **Signature + system biometrics** demo authorizes its action after encrypting a confirmation message with the cipher returned by the system prompt. For an app lock, use the returned cipher to unlock the protected data itself. Keep the ciphertext and IV from an `ENCRYPT` request made through the same system biometric route with crypto fallback disabled.
+
+This example uses the system prompt on Android 9 and later. The app opens the record only after decryption succeeds with the biometric-bound key.
+
+```kotlin
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
+import dev.skomlach.biometric.compat.*
+import dev.skomlach.biometric.compat.crypto.CryptographyManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private fun FragmentActivity.openProtectedRecord(
+    ciphertext: ByteArray,
+    iv: ByteArray,
+    onOpened: (ByteArray) -> Unit,
+    onDenied: () -> Unit
+) {
+    val encryptedRecord = ciphertext.copyOf()
+    val request = BiometricAuthRequest.default()
+        .withApi(BiometricApi.BIOMETRIC_API)
+        .withProvider(BiometricProviderType.HARDWARE)
+    val builder = BiometricPromptCompat.Builder(request, this)
+        .setTitle("Open protected data")
+        .setCryptographyPurpose(BiometricCryptographyPurpose(BiometricCryptographyPurpose.DECRYPT, iv))
+        .setDeviceCredentialFallbackAllowed(false)
+        .setCryptoFallbackAllowed(false)
+
+    builder.build().authenticate(object : BiometricPromptCompat.AuthenticationCallback() {
+        override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
+            builder.release()
+            val boundResults = confirmed.filterTo(linkedSetOf()) {
+                it.reason == null && it.cryptoSecurityLevel == CryptoSecurityLevel.HARDWARE_BACKED &&
+                    it.cryptoObject?.cryptoSecurityLevel == CryptoSecurityLevel.HARDWARE_BACKED
+            }
+            lifecycleScope.launch {
+                val plaintext = withContext(Dispatchers.IO) {
+                    CryptographyManager.decryptData(encryptedRecord, boundResults)?.data
+                }
+                if (plaintext != null) onOpened(plaintext) else onDenied()
+            }
+        }
+
+        override fun onCanceled(canceled: Set<AuthenticationResult>) = deny()
+        override fun onFailed(failed: Set<AuthenticationResult>) = deny()
+
+        private fun deny() {
+            builder.release()
+            onDenied()
+        }
+    })
+}
+```
 
 ## Configure the request
 

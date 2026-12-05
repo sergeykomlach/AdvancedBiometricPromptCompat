@@ -7,30 +7,47 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import dev.skomlach.biometric.app.R
 import dev.skomlach.biometric.compat.*
+import dev.skomlach.biometric.compat.crypto.CryptographyManager
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.engine.internal.behavior.BehaviorBiometricManager
 import dev.skomlach.biometric.compat.engine.internal.behavior.BehaviorSample
 import dev.skomlach.common.misc.ExecutorHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal object SignatureSystemPolicy {
+    private val systemTypes = setOf(BiometricType.BIOMETRIC_ANY, BiometricType.BIOMETRIC_FINGERPRINT,
+        BiometricType.BIOMETRIC_FACE, BiometricType.BIOMETRIC_IRIS)
+
     fun builder(activity: FragmentActivity): BiometricPromptCompat.Builder = BiometricPromptCompat.Builder(
         BiometricAuthRequest.default().withApi(BiometricApi.BIOMETRIC_API)
             .withProvider(BiometricProviderType.HARDWARE).withType(BiometricType.BIOMETRIC_ANY)
             .withConfirmation(BiometricConfirmation.ANY), activity)
         .setBiometricTrustPolicy(BiometricTrustPolicy(BiometricTrustLevel.SYSTEM_BIOMETRIC, false))
         .setDeviceCredentialFallbackAllowed(false)
+        .setCryptographyPurpose(BiometricCryptographyPurpose(BiometricCryptographyPurpose.ENCRYPT))
         .setCryptoFallbackAllowed(false)
         .setTitle(activity.getString(R.string.signature_system_title))
         .setSubtitle(activity.getString(R.string.signature_system_prompt))
         .setNegativeButtonText(activity.getString(R.string.signature_system_cancel))
 
-    // Provenance comes from the owned BIOMETRIC_API/HARDWARE request, not from type alone.
-    fun accepts(results: Set<AuthenticationResult>): Boolean = results.isNotEmpty() && results.all {
-        it.reason == null && it.type in setOf(BiometricType.BIOMETRIC_ANY, BiometricType.BIOMETRIC_FINGERPRINT,
-            BiometricType.BIOMETRIC_FACE, BiometricType.BIOMETRIC_IRIS)
+    fun confirmOperation(results: Set<AuthenticationResult>): SystemBiometricOutcome {
+        if (results.isEmpty() || results.any {
+                it.reason != null || it.type !in systemTypes ||
+                    it.cryptoSecurityLevel != CryptoSecurityLevel.HARDWARE_BACKED ||
+                    it.cryptoObject?.cryptoSecurityLevel != CryptoSecurityLevel.HARDWARE_BACKED
+            }
+        ) return SystemBiometricOutcome.FAILED
+
+        // The system route returns the same Keystore cipher it passed to the prompt.
+        val confirmation = CryptographyManager.encryptData("Confirm signature demo".encodeToByteArray(), results)
+        return if (confirmation != null) SystemBiometricOutcome.SUCCEEDED else SystemBiometricOutcome.FAILED
     }
 }
 
@@ -44,8 +61,10 @@ internal class SystemBiometricClient(private val activity: FragmentActivity) {
         val closed = AtomicBoolean(false)
         val terminal = AtomicBoolean(false)
         var prompt: BiometricPromptCompat? = null
+        var cryptoJob: Job? = null
         val handle = AutoCloseable {
             if (closed.compareAndSet(false, true)) {
+                cryptoJob?.cancel()
                 prompt?.cancelAuthentication()
                 builder.release()
             }
@@ -56,8 +75,15 @@ internal class SystemBiometricClient(private val activity: FragmentActivity) {
         try {
             val created = builder.build().also { prompt = it }
             created.authenticate(object : BiometricPromptCompat.AuthenticationCallback() {
-                override fun onSucceeded(confirmed: Set<AuthenticationResult>) = deliver(
-                    if (SignatureSystemPolicy.accepts(confirmed)) SystemBiometricOutcome.SUCCEEDED else SystemBiometricOutcome.FAILED)
+                override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
+                    if (closed.get() || !terminal.compareAndSet(false, true)) return
+                    val results = confirmed.toSet()
+                    cryptoJob = activity.lifecycleScope.launch {
+                        val outcome = withContext(Dispatchers.IO) { SignatureSystemPolicy.confirmOperation(results) }
+                        if (!closed.get()) result(outcome)
+                    }
+                }
+
                 override fun onFailed(canceled: Set<AuthenticationResult>) = deliver(SystemBiometricOutcome.FAILED)
                 override fun onCanceled(canceled: Set<AuthenticationResult>) = deliver(SystemBiometricOutcome.CANCELED)
             })
