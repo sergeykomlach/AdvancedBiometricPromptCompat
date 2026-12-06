@@ -80,6 +80,7 @@ import dev.skomlach.biometric.compat.readOwnedAuthStatus
 import dev.skomlach.biometric.compat.impl.PendingAuthStart
 
 private const val INIT_AUTH_RETRY_DELAY_MS = 50L
+private const val FEATURE_SAMSUNG_FACE = "com.samsung.android.bio.face"
 
 object LegacyBiometric {
     private const val INIT_AUTH_TIMEOUT_MS = 5_000L
@@ -924,9 +925,9 @@ object LegacyBiometric {
                 .withProvider(BiometricProviderType.HARDWARE)
             HardwareAccessImpl.getInstance(request).readPlatformFaceEnrollment()
         } else SystemFaceEnrollment.NOT_ENROLLED
-        return if (hasLegacyHardware && platform == SystemFaceEnrollment.NOT_ENROLLED) {
-            SystemFaceEnrollment.UNKNOWN
-        } else platform
+        return resolveSystemFaceEnrollment(platform, hasLegacyHardware) { feature ->
+            AndroidContext.appContext.packageManager.hasSystemFeature(feature)
+        }
     }
 
     private fun providerMatches(
@@ -981,6 +982,18 @@ internal fun selectPreferredBiometricModule(
     return (modules.firstOrNull { (_, state) -> state.enrolled && !state.lockedOut }
         ?: modules.firstOrNull { (_, state) -> state.enrolled }
         ?: modules.firstOrNull())?.first
+}
+
+internal fun resolveSystemFaceEnrollment(
+    platform: SystemFaceEnrollment,
+    hasLegacyHardware: Boolean,
+    hasSystemFeature: (String) -> Boolean
+): SystemFaceEnrollment {
+    if (platform != SystemFaceEnrollment.NOT_ENROLLED) return platform
+    // The OEM feature is available even when the face manager cannot be queried.
+    val legacyFaceAbsent = !hasLegacyHardware &&
+            runCatching { hasSystemFeature(FEATURE_SAMSUNG_FACE) }.getOrNull() == false
+    return if (legacyFaceAbsent) platform else SystemFaceEnrollment.UNKNOWN
 }
 
 internal fun shouldSuppressSoftwareFaceFallback(

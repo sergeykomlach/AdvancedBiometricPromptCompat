@@ -114,6 +114,41 @@ class LegacyModuleSelectionTest {
     }
 
     @Test
+    fun `Samsung OEM face capability without an accessible manager keeps fallback suppressed`() {
+        val enrollment = resolveSystemFaceEnrollment(SystemFaceEnrollment.NOT_ENROLLED, hasLegacyHardware = false) {
+            it == "com.samsung.android.bio.face"
+        }
+
+        assertSame(SystemFaceEnrollment.UNKNOWN, enrollment)
+        assertTrue(shouldSuppressSoftwareFaceFallback(
+            BiometricType.BIOMETRIC_FACE,
+            BiometricProviderType.COMBINED,
+            BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE
+        ) { enrollment })
+    }
+
+    @Test
+    fun `failed system feature lookup leaves face enrollment unknown`() {
+        assertSame(SystemFaceEnrollment.UNKNOWN, resolveSystemFaceEnrollment(
+            SystemFaceEnrollment.NOT_ENROLLED, hasLegacyHardware = false
+        ) { throw SecurityException("Feature lookup unavailable") })
+    }
+
+    @Test
+    fun `devices without system face evidence retain combined fallback`() {
+        val enrollment = resolveSystemFaceEnrollment(SystemFaceEnrollment.NOT_ENROLLED, hasLegacyHardware = false) {
+            it == "com.sec.android.smartface.smart_stay"
+        }
+
+        assertSame(SystemFaceEnrollment.NOT_ENROLLED, enrollment)
+        assertFalse(shouldSuppressSoftwareFaceFallback(
+            BiometricType.BIOMETRIC_FACE,
+            BiometricProviderType.COMBINED,
+            BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE
+        ) { enrollment })
+    }
+
+    @Test
     fun `above-system priority and other modalities retain their own selection rules`() {
         assertFalse(shouldSuppressSoftwareFaceFallback(
             BiometricType.BIOMETRIC_FACE,
