@@ -230707,5 +230707,712 @@
       "spec_source": "review_inline",
       "spec_scope": "inline_summary"
     }
+  },
+  {
+    "phone_name": "Honor Magic9 Pro Max",
+    "Network": {
+      "Technology": "GSM / HSPA / LTE / 5G",
+      "2G bands": "GSM 850 / 900 / 1800 / 1900",
+      "3G bands": "HSDPA 850 / 900 / 1700(AWS) / 1900 / 2100",
+      "4G bands": "LTE",
+      "5G bands": "SA/NSA",
+      "Speed": "HSPA, LTE, 5G"
+    },
+    "Launch": {
+      "Announced": "2026, September 28",
+      "Status": "Available. Released 2026, October 08"
+    },
+    "Body": {
+      "Dimensions": "161.6 x 77 x 8.6 mm (6.36 x 3.03 x 0.34 in)",
+      "Weight": "233 g (8.22 oz)",
+      "Build": "Glass front, glass back / aluminum back, aluminum frame",
+      "SIM": "Nano-SIM + Nano-SIM + eSIM + eSIM (max 2 at a time)"
+    },
+    "Display": {
+      "Type": "LTPO OLED, 1B colors, 120Hz, 4320Hz PWM, Dolby Vision, HDR Vivid, 2000 nits (HBM), 10000 nits (local HDR peak)",
+      "Size": "6.8 inches, 113.3 cm 2 (~91.1% screen-to-body ratio)",
+      "Resolution": "1320 x 2868 pixels, 19.5:9 ratio (~464 ppi density)",
+      "Protection": "NanoCrystal Shield or Giant Rhinoceros Glass"
+    },
+    "Platform": {
+      "OS": "Android 17, MagicOS 11, up to 7 major OS updates",
+      "Chipset": "Qualcomm SM8975 Snapdragon 8 Elite Extreme Gen 6 (2 nm)",
+      "CPU": "Octa-core (2x5.01 GHz Prime + 3x4.03 GHz Performance + 3x3.74 GHz Performance)",
+      "GPU": "Adreno 850"
+    },
+    "Memory": {
+      "Card slot": "No",
+      "Internal": "256GB 12GB RAM, 512GB 12GB RAM, 512GB 16GB RAM, 1TB 16GB RAM"
+    },
+    "Main Camera": {
+      "Triple": "200 MP, f/1.6, 24mm (wide), 1/1.28\", PDAF, OIS (CIPA 8.0) 200 MP, f/2.6, (periscope telephoto), 1/1.4\", 0.56µm, multi-directional PDAF, OIS (CIPA 8.0), 3.5x optical zoom 50 MP, f/2.0, 12mm, 122˚ (ultrawide), 1/2.88\", 0.61µm, dual pixel PDAF",
+      "Features": "Laser AF, color spectrum sensor, Multi-focus LED flash, HDR, panorama, ARRI mode",
+      "Video": "4K@30/60/120fps, 1080p@24/30/60/120/240fps, gyro-EIS, OIS, HDR, 10-bit video, ARRI LogC3 Curve & Wide Gamut 3"
+    },
+    "Selfie camera": {
+      "Single": "55 MP multi-aspect, f/2.0, 21mm (wide), 1/2.74\" TOF 3D, (depth/biometrics sensor)",
+      "Features": "HDR",
+      "Video": "4K@30/60fps, 1080p@30/60fps, gyro-EIS"
+    },
+    "Sound": {
+      "Loudspeaker": "Yes, with stereo speakers",
+      "3.5mm jack": "No"
+    },
+    "Comms": {
+      "WLAN": "Wi-Fi 802.11 a/b/g/n/ac/6/7/8, dual-band or tri-band, Wi-Fi Direct",
+      "Bluetooth": "6.3, A2DP, LE, aptX HD, aptX Adaptive, aptX Lossless, LHDC 5, Auracast, ASHA",
+      "Positioning": "GPS (L1+L5), BDS (B1I+B1c+B2a+B2b), GALILEO (E1+E5a+E5b), QZSS (L1+L5), NavIC (L1+L5), GLONASS",
+      "NFC": "Yes",
+      "Infrared port": "Yes",
+      "Radio": "No",
+      "USB": "USB Type-C 3.2, DisplayPort 1.2, OTG"
+    },
+    "Features": {
+      "Sensors": "Fingerprint (under display, ultrasonic), accelerometer, gyro, proximity, compass"
+    },
+    "Battery": {
+      "Type": "Si/C Li-Po 8000 mAh or 8800 mAh or 7030 mAh (EU)",
+      "Charging": "100W wired, 100W PPS, 40W UFCS 80W wireless 27W reverse wired Reverse wireless"
+    },
+    "Misc": {
+      "Colors": "Shadow Black, Glacier Silver, Moss Green",
+      "Models": "WKL-N59, WKL-AN20",
+      "Price": "About 850 EUR"
+    },
+    "Our Tests": {
+      "Performance": "AnTuTu: 4149412 (v11), 4200313 (v12) GeekBench: 9775 (v6), 9996 (v7) 3DMark: 7892 (Wild Life Extreme)",
+      "Display": "1998 nits max brightness (measured)",
+      "Loudspeaker": "-24.7 LUFS (Very good)",
+      "Battery": "Active use score 21:56h"
+    },
+    "_metadata": {
+      "phone_name": "Honor Magic9 Pro Max (Global) review",
+      "review_url": "https://www.gsmarena.com/honor_magic9_pro_max-review-3014.php",
+      "date": "",
+      "spec_url": "https://www.gsmarena.com/honor_magic9_pro_max_5g-14940.php"
+    }
+  },
+  {
+    "phone_name": "Xiaomi 18 Pro",
+    "Network": {
+      "Technology": "GSM / HSPA / LTE / 5G",
+      "2G bands": "GSM 850 / 900 / 1800 / 1900",
+      "3G bands": "HSDPA 800 / 850 / 900 / 1700(AWS) / 1800 / 1900 / 2100 - International",
+      "4G bands": "1, 2, 3, 4, 5, 7, 8, 12, 13, 17, 18, 19, 20, 25, 26, 28, 32, 34, 38, 39, 40, 41, 42, 48, 66, 71 - International",
+      "5G bands": "1, 2, 3, 5, 7, 8, 12, 20, 25, 26, 28, 38, 40, 41, 48, 66, 71, 75, 77, 78, 79, 80, 81, 83, 84, 89 SA/NSA - International",
+      "Speed": "HSPA, LTE, 5G"
+    },
+    "Launch": {
+      "Announced": "2026, September 23",
+      "Status": "Available. Released 2026, September 23"
+    },
+    "Body": {
+      "Dimensions": "151.8 x 72 x 8.5 mm (5.98 x 2.83 x 0.33 in)",
+      "Weight": "198 g or 203 g or 208 g (6.98 oz)",
+      "Build": "Glass front (Shield Glass 3.0), aluminum frame, glass back or glass-fiber reinforced plastic back",
+      "SIM": "· Nano-SIM + Nano-SIM + eSIM + eSIM (max 2 at a time) - International · Nano-SIM + Nano-SIM - China"
+    },
+    "Display": {
+      "Type": "LTPO AMOLED, 68B colors, 2160Hz PWM, 120Hz, Dolby Vision, HDR Vivid, HDR10+, BT.2020, 4000 nits (peak)",
+      "Size": "6.4 inches, 100.3 cm 2 (~91.8% screen-to-body ratio)",
+      "Resolution": "1120 x 2436 pixels, 19.5:9 ratio (~419 ppi density)",
+      "Protection": "Xiaomi Shield Glass 3.0"
+    },
+    "Platform": {
+      "OS": "Android 17, HyperOS 4, up to 5 major OS updates",
+      "Chipset": "Qualcomm SM8950 Snapdragon 8 Elite Gen 6 (2 nm)",
+      "CPU": "Octa-core (2x5.0 GHz Prime + 6x4.0 GHz Performance)",
+      "GPU": "Adreno 845"
+    },
+    "Memory": {
+      "Card slot": "No",
+      "Internal": "256GB 12GB RAM, 512GB 12GB RAM, 512GB 16GB RAM, 1TB 16GB RAM"
+    },
+    "Main Camera": {
+      "Triple": "200 MP, f/1.7, 23mm (wide), 1/1.28\", 0.61µm, multi-directional PDAF, OIS (CIPA 7.0) 200 MP, f/2.4, 75mm (periscope telephoto), 1/1.56\", 0.5µm, multi-directional PDAF (12cm - ∞), OIS, 3.2x optical zoom 50 MP, f/2.4, 17mm, 102˚ (ultrawide), 1/2.87\", 0.61µm, multi-directional PDAF",
+      "Features": "Laser AF, color spectrum sensor, Leica lens, Dual-LED dual-tone flash, HDR, panorama",
+      "Video": "8K@30fps (HDR), 4K@30/60/120fps (HDR10+, 10-bit Dolby Vision HDR, 10-bit LOG), 1080p@30/60/120/240/960fps, 720p@1920fps, gyro-EIS"
+    },
+    "Selfie camera": {
+      "Single": "50 MP, f/2.2, 21mm (wide), 1/2.87\", 0.61µm, multi-directional PDAF",
+      "Features": "HDR, panorama",
+      "Video": "4K@30/60fps, 1080p@30/60fps, HDR10+, gyro-EIS, Dolby Vision"
+    },
+    "Sound": {
+      "Loudspeaker": "Yes, with stereo speakers (with Dolby Atmos)",
+      "3.5mm jack": "No"
+    },
+    "Comms": {
+      "WLAN": "Wi-Fi 802.11 a/b/g/n/ac/6e/7, dual-band, Wi-Fi Direct",
+      "Bluetooth": "6.0, A2DP, LE, aptX HD, aptX Adaptive, LHDC 5, MIHC",
+      "Positioning": "GPS (L1+L5), BDS (B1I+B1c+B2a), GALILEO (E1+E5a), QZSS (L1+L5), NavIC (L5), GLONASS",
+      "NFC": "Yes",
+      "Infrared port": "Yes",
+      "Radio": "No",
+      "USB": "USB Type-C 3.2, Display Port, OTG"
+    },
+    "Features": {
+      "Sensors": "Fingerprint (under display, ultrasonic), accelerometer, proximity, gyro, compass, barometer"
+    },
+    "Battery": {
+      "Type": "Si/C Li-Ion 6000 mAh (Global) Si/C Li-Ion 7000 mAh (China)",
+      "Charging": "90W wired (Global) 100W wired, PD3.0, QC3+, 100W PPS (China) 50W wireless 27W reverse wireless"
+    },
+    "Misc": {
+      "Colors": "Black, White, Pink, Red, Cosmic Blue, Violet Red",
+      "Models": "2609BPN61G, 2606BPN61G",
+      "Price": "€ 1,287.93 / £ 1,099.00"
+    },
+    "Our Tests": {
+      "Performance": "AnTuTu: 3680487 (v11), 3923628 (v12) GeekBench: 9870 (v6), 9650 (v7) 3DMark: 7534 (Wild Life Extreme)",
+      "Display": "1133 nits max brightness (measured)",
+      "Loudspeaker": "-25.8 LUFS (Very good)",
+      "Battery": "Active use score 21:39h"
+    },
+    "EU LABEL": {
+      "Energy": "Class A",
+      "Battery": "66:30h endurance, 1000 cycles",
+      "Free fall": "Class B (180 falls)",
+      "Repairability": "Class C"
+    },
+    "_metadata": {
+      "phone_name": "Xiaomi 18 Pro (Global) review",
+      "review_url": "https://www.gsmarena.com/xiaomi_18_pro-review-3015.php",
+      "date": "",
+      "spec_url": "https://www.gsmarena.com/xiaomi_18_pro_5g-14959.php"
+    }
+  },
+  {
+    "phone_name": "Xiaomi 18 Pro Max",
+    "Network": {
+      "Technology": "GSM / HSPA / LTE / 5G",
+      "2G bands": "GSM 850 / 900 / 1800 / 1900",
+      "3G bands": "HSDPA 800 / 850 / 900 / 1700(AWS) / 1800 / 1900 / 2100 - International",
+      "4G bands": "1, 2, 3, 4, 5, 7, 8, 12, 13, 17, 18, 19, 20, 25, 26, 28, 32, 34, 38, 39, 40, 41, 42, 48, 66, 71 - International",
+      "5G bands": "1, 2, 3, 5, 7, 8, 12, 20, 25, 26, 28, 38, 40, 41, 48, 66, 71, 75, 77, 78, 79, 80, 81, 83, 84, 89 SA/NSA - International",
+      "Speed": "HSPA, LTE, 5G"
+    },
+    "Launch": {
+      "Announced": "2026, September 23",
+      "Status": "Available. Released 2026, September 23"
+    },
+    "Body": {
+      "Dimensions": "163.4 x 77.6 x 8.4 mm (6.43 x 3.06 x 0.33 in)",
+      "Weight": "229 g or 234 g or 240 g (8.08 oz)",
+      "Build": "Glass front (Shield Glass 3.0), aluminum frame, glass back or glass-fiber reinforced plastic back",
+      "SIM": "· Nano-SIM + Nano-SIM + eSIM + eSIM (max 2 at a time) - International · Nano-SIM + Nano-SIM - China"
+    },
+    "Display": {
+      "Type": "LTPO AMOLED, 68B colors, 2160Hz PWM, 120Hz, Dolby Vision, HDR Vivid, HDR10+, BT.2020, 4000 nits (peak)",
+      "Size": "6.9 inches, 116.2 cm 2 (~91.6% screen-to-body ratio)",
+      "Resolution": "1208 x 2624 pixels, 19.5:9 ratio (~418 ppi density)",
+      "Protection": "Xiaomi Shield Glass 3.0"
+    },
+    "Platform": {
+      "OS": "Android 17, HyperOS 4, up to 5 major OS updates",
+      "Chipset": "Qualcomm SM8975 Snapdragon 8 Elite Extreme Gen 6 (2 nm)",
+      "CPU": "Octa-core (2x5.01 GHz Prime + 3x4.03 GHz Performance + 3x3.74 GHz Performance)",
+      "GPU": "Adreno 850"
+    },
+    "Memory": {
+      "Card slot": "No",
+      "Internal": "256GB 12GB RAM, 512GB 12GB RAM, 512GB 16GB RAM, 1TB 16GB RAM"
+    },
+    "Main Camera": {
+      "Triple": "200 MP, f/1.7, 23mm (wide), 1/1.28\", 0.61µm, LOFIC, multi-directional PDAF, OIS (CIPA 7.0) 200 MP, f/2.4, 75mm (periscope telephoto), 1/1.56\", 0.5µm, multi-directional PDAF (12cm - ∞), OIS, 3.2x optical zoom 50 MP, f/2.4, 17mm, 102˚ (ultrawide), 1/2.87\", 0.61µm, multi-directional PDAF",
+      "Features": "Laser AF, color spectrum sensor, Leica lens, Dual-LED dual-tone flash, HDR, panorama",
+      "Video": "8K@30fps (HDR), 4K@30/60/120fps (HDR10+, 10-bit Dolby Vision HDR, 10-bit LOG), 1080p@30/60/120/240/960fps, 720p@1920fps, gyro-EIS"
+    },
+    "Selfie camera": {
+      "Single": "50 MP, f/2.2, 21mm (wide), 1/2.87\", 0.61µm, multi-directional PDAF",
+      "Features": "HDR, panorama",
+      "Video": "4K@30/60fps, 1080p@30/60fps, HDR10+, gyro-EIS, Dolby Vision"
+    },
+    "Sound": {
+      "Loudspeaker": "Yes, with stereo speakers (3 speakers, with Dolby Atmos)",
+      "3.5mm jack": "No"
+    },
+    "Comms": {
+      "WLAN": "Wi-Fi 802.11 a/b/g/n/ac/6e/7, dual-band, Wi-Fi Direct",
+      "Bluetooth": "6.0, A2DP, LE, aptX HD, aptX Adaptive, LHDC 5, MIHC",
+      "Positioning": "GPS (L1+L5), BDS (B1I+B1c+B2a), GALILEO (E1+E5a), QZSS (L1+L5), NavIC (L5), GLONASS",
+      "NFC": "Yes",
+      "Infrared port": "Yes",
+      "Radio": "No",
+      "USB": "USB Type-C 3.2, Display Port, OTG"
+    },
+    "Features": {
+      "Sensors": "Fingerprint (under display, ultrasonic), accelerometer, proximity, gyro, compass, barometer"
+    },
+    "Battery": {
+      "Type": "Si/C Li-Ion 7050 mAh (Global) Si/C Li-Ion 8500 mAh (China)",
+      "Charging": "100W wired, PD3.0, QC3+, 100W PPS 50W wireless 27W reverse wireless"
+    },
+    "Misc": {
+      "Colors": "Black, White, Pink, Red, Cosmic Blue, Violet Red",
+      "Models": "2611FPNFAG",
+      "Price": "€ 1,565.00 / £ 1,249.00"
+    },
+    "Our Tests": {
+      "Performance": "AnTuTu: 3821792 (v11), 4128481 (v12) GeekBench: 10752 (v6), 10268 (v7) 3DMark: 7941 (Wild Life Extreme)",
+      "Display": "1104 nits max brightness (measured)",
+      "Loudspeaker": "-25.4 LUFS (Very good)",
+      "Battery": "Active use score 23:34h"
+    },
+    "EU LABEL": {
+      "Energy": "Class A",
+      "Battery": "70:40h endurance, 1000 cycles",
+      "Free fall": "Class B (180 falls)",
+      "Repairability": "Class C"
+    },
+    "_metadata": {
+      "phone_name": "Xiaomi 18 Pro Max (Global) review",
+      "review_url": "https://www.gsmarena.com/xiaomi_18_pro_max-review-3013.php",
+      "date": "",
+      "spec_url": "https://www.gsmarena.com/xiaomi_18_pro_max_5g-14958.php"
+    }
+  },
+  {
+    "phone_name": "vivo X500 Pro",
+    "Network": {
+      "Technology": "GSM / HSPA / LTE / 5G",
+      "2G bands": "GSM 850 / 900 / 1800 / 1900",
+      "3G bands": "HSDPA 800 / 850 / 900 / 1700(AWS) / 1900 / 2100",
+      "4G bands": "1, 2, 3, 4, 5, 7, 8, 12, 17, 18, 19, 20, 25, 26, 28, 32, 38, 39, 40, 41, 42, 43, 48, 66, 71 - International",
+      "5G bands": "1, 2, 3, 5, 7, 8, 20, 25, 26, 28, 38, 40, 41, 66, 71, 75, 77, 78, 79 SA/NSA/Sub6 - International",
+      "Speed": "HSPA, LTE, 5G"
+    },
+    "Launch": {
+      "Announced": "2026, September 21",
+      "Status": "Available. Released 2026, September 29"
+    },
+    "Body": {
+      "Dimensions": "151.8 x 71.9 x 8.1 mm (5.98 x 2.83 x 0.32 in)",
+      "Weight": "192 g or 197 g (6.77 oz)",
+      "Build": "Glass front, aluminum frame, glass back or glass-fiber reinforced plastic back",
+      "SIM": "· Nano-SIM + Nano-SIM + eSIM (max 2 at a time) - International · Nano-SIM + Nano-SIM - China"
+    },
+    "Display": {
+      "Type": "LTPO AMOLED, 1B colors, 144Hz, HDR10+, Dolby Vision, 2000 nits (HBM), 4500 nits (peak)",
+      "Size": "6.36 inches, 99.1 cm 2 (~90.8% screen-to-body ratio)",
+      "Resolution": "1216 x 2660 pixels, 19.5:9 ratio (~459 ppi density)"
+    },
+    "Platform": {
+      "OS": "Android 17, OriginOS 7, up to 5 major OS updates",
+      "Chipset": "Mediatek Dimensity 9600 Pro (2 nm)",
+      "CPU": "Octa-core (2x4.55 GHz & 3x4.35 GHz & 3x3.1 GHz)",
+      "GPU": "Arm Mali G2-Ultra NX"
+    },
+    "Memory": {
+      "Card slot": "No",
+      "Internal": "256GB 12GB RAM, 512GB 12GB RAM, 1TB 12GB RAM"
+    },
+    "Main Camera": {
+      "Triple": "50 MP, f/1.6, 24mm (wide), 1/1.28\", 1.22µm, LOFIC, PDAF, OIS (CIPA 7.0) 64 MP, f/2.5, 85mm (periscope telephoto), 1/2.0\", 0.7µm, PDAF (18cm - ∞), OIS (CIPA 7.0), 3.5x optical zoom 50 MP, f/2.0, 15mm, 119˚ (ultrawide), 1/2.75\", 0.64µm, AF",
+      "Features": "Laser AF, color spectrum sensor, Zeiss optics, Zeiss T* lens coating, LED flash, panorama, HDR, 3D LUT import",
+      "Video": "8K@30fps, 4K@30/60/120/240fps, 1080p@30/60/120/240fps, 17 EV TrueDynamic Log, Dolby Vision HDR, 4K@120fps 10-bit Log, 10-bit 422 APV"
+    },
+    "Selfie camera": {
+      "Single": "50 MP, f/2.0, 20mm (wide), 1/2.76\", 0.64µm, AF",
+      "Features": "HDR",
+      "Video": "4K@30/60fps, 1080p@30/60fps"
+    },
+    "Sound": {
+      "Loudspeaker": "Yes, with stereo speakers",
+      "3.5mm jack": "No"
+    },
+    "Comms": {
+      "WLAN": "Wi-Fi 802.11 a/b/g/n/ac/6/7, dual-band or tri-band",
+      "Bluetooth": "5.4/6.0, A2DP, LE, aptX HD, LHDC 5",
+      "Positioning": "GPS (L1+L5), GLONASS (L1), BDS (B1I+B1c+B2a+B2b), GALILEO (E1+E5a+E5b), QZSS (L1+L5), NavIC (L1+L5)",
+      "NFC": "Yes",
+      "Infrared port": "Yes",
+      "Radio": "No",
+      "USB": "USB Type-C 3.2, OTG"
+    },
+    "Features": {
+      "Sensors": "Fingerprint (under display, ultrasonic), accelerometer, gyro, proximity, compass"
+    },
+    "Battery": {
+      "Type": "Si/C Li-Ion 5300 mAh or 6510 mAh",
+      "Charging": "90W wired 40W wireless Reverse wireless Reverse wired"
+    },
+    "Misc": {
+      "Colors": "Black, Gray, White, Orange",
+      "Models": "V2622, V2621, V2608A",
+      "Price": "€ 1,399.00 / ₹ 149,999"
+    },
+    "Our Tests": {
+      "Performance": "AnTuTu: 3933909 (v11), 4261232 (v12) GeekBench: 11558 (v6), 10481 (v7) 3DMark: 7260 (Wild Life Extreme)",
+      "Display": "2525 nits max brightness (measured)",
+      "Loudspeaker": "-24.3 LUFS (Very good)",
+      "Battery": "Active use score 22:30h"
+    },
+    "EU LABEL": {
+      "Energy": "Class A",
+      "Battery": "64:31h endurance, 1200 cycles",
+      "Free fall": "Class B (180 falls)",
+      "Repairability": "Class C"
+    },
+    "_metadata": {
+      "phone_name": "vivo X500 Pro review",
+      "review_url": "https://www.gsmarena.com/vivo_x500_pro-review-3012.php",
+      "date": "",
+      "spec_url": "https://www.gsmarena.com/vivo_x500_pro_5g-14950.php"
+    }
+  },
+  {
+    "phone_name": "vivo V80",
+    "Network": {
+      "Technology": "GSM / HSPA / LTE / 5G",
+      "2G bands": "GSM 850 / 900 / 1800 / 1900",
+      "3G bands": "HSDPA 850 / 900 / 1700(AWS) / 1900 / 2100",
+      "4G bands": "1, 3, 4, 5, 8, 18, 19, 26, 28, 34, 38, 39, 40, 41, 42, 43, 48, 66",
+      "5G bands": "1, 3, 5, 8, 18, 26, 28, 38, 40, 41, 48, 66, 77, 78 SA/NSA",
+      "Speed": "HSPA, LTE, 5G"
+    },
+    "Launch": {
+      "Announced": "2026, October 06",
+      "Status": "Available. Released 2026, October 13"
+    },
+    "Body": {
+      "Dimensions": "157.5 x 74.3 x 7.7 mm (6.20 x 2.93 x 0.30 in)",
+      "Weight": "203 g (7.16 oz)",
+      "Build": "Glass front, aluminum frame, glass back",
+      "SIM": "Nano-SIM + Nano-SIM + eSIM (max 2 at a time)"
+    },
+    "Display": {
+      "Type": "AMOLED, 1B colors, 144Hz, HDR10+, 4320Hz PWM, 1800 nits (HBM), 5000 nits (peak)",
+      "Size": "6.59 inches, 106.1 cm 2 (~90.7% screen-to-body ratio)",
+      "Resolution": "1260 x 2750 pixels, 19.5:9 ratio (~459 ppi density)",
+      "Protection": "Schott Xensation Core"
+    },
+    "Platform": {
+      "OS": "Android 17, OriginOS 7, up to 4 major OS updates",
+      "Chipset": "Qualcomm SM7750-AB Snapdragon 7 Gen 4 (4 nm)",
+      "CPU": "Octa-core (1x2.8 GHz Cortex-720 & 4x2.4 GHz Cortex-720 & 3x1.8 GHz Cortex-520)",
+      "GPU": "Adreno 722"
+    },
+    "Memory": {
+      "Card slot": "No",
+      "Internal": "128GB 8GB RAM, 256GB 8GB RAM, 512GB 8GB RAM"
+    },
+    "Main Camera": {
+      "Triple": "50 MP, f/1.9, 23mm (wide), 1/1.56\", 1.0µm, PDAF, OIS (CIPA 4.5) 50 MP, f/2.7, 73mm (periscope telephoto), 1/1.95\", 0.8µm, PDAF, OIS (CIPA 5.0), 3x optical zoom 8 MP, f/2.2, 15mm, 115˚ (ultrawide)",
+      "Features": "Zeiss optics, Ring-LED flash, panorama, HDR",
+      "Video": "4K@30/60fps, 1080p@30/60fps, gyro-EIS, OIS, HDR, LUT"
+    },
+    "Selfie camera": {
+      "Single": "50 MP, f/2.0, 21mm (wide), 1/2.76\", 0.64µm, AF",
+      "Features": "Zeiss optics, HDR",
+      "Video": "4K@30fps, 1080p@30/60fps"
+    },
+    "Sound": {
+      "Loudspeaker": "Yes, with stereo speakers",
+      "3.5mm jack": "No"
+    },
+    "Comms": {
+      "WLAN": "Yes",
+      "Bluetooth": "5.4, A2DP, LE",
+      "Positioning": "GPS, GLONASS, GALILEO, BDS, QZSS, NavIC",
+      "NFC": "Yes",
+      "Infrared port": "Yes",
+      "Radio": "No",
+      "USB": "USB Type-C 2.0, OTG"
+    },
+    "Features": {
+      "Sensors": "Fingerprint (under display, ultrasonic), accelerometer, gyro, compass, proximity"
+    },
+    "Battery": {
+      "Type": "Si/C Li-Ion 7200 mAh",
+      "Charging": "90W wired, PD, 50% in 30 min Reverse wired Bypass charging"
+    },
+    "Misc": {
+      "Colors": "Starwish Purple, Sunrise Anthem, Horizon Blue (Wander Green), Stellar Black (Vast Gray)",
+      "Models": "V2648",
+      "Price": "About 580 EUR"
+    },
+    "Our Tests": {
+      "Performance": "AnTuTu: 1300992 (v11), 1392165 (v12) GeekBench: 3583 (v6), 3568 (v7) 3DMark: 1828 (Wild Life Extreme)",
+      "Display": "2107 nits max brightness (measured)",
+      "Loudspeaker": "-26.7 LUFS (Good)",
+      "Battery": "Active use score 17:09h"
+    },
+    "_metadata": {
+      "phone_name": "vivo V80 review",
+      "review_url": "https://www.gsmarena.com/vivo_v80-review-3011.php",
+      "date": "",
+      "spec_url": "https://www.gsmarena.com/vivo_v80_5g-14989.php"
+    }
+  },
+  {
+    "phone_name": "ZTE nubia RedMagic 12 Pro",
+    "Network": {
+      "Technology": "GSM / HSPA / LTE / 5G",
+      "2G bands": "GSM 850 / 900 / 1800 / 1900",
+      "3G bands": "HSDPA 850 / 900 / 1700(AWS) / 1800 / 1900 / 2100",
+      "4G bands": "1, 2, 3, 4, 5, 7, 8, 12, 17, 18, 19, 20, 26, 28, 34, 38, 39, 40, 41, 42, 66",
+      "5G bands": "1, 2, 3, 5, 7, 8, 20, 26, 28, 38, 40, 41, 66, 77, 78 SA/NSA",
+      "Speed": "HSPA, LTE, 5G"
+    },
+    "Launch": {
+      "Announced": "2026, October 15",
+      "Status": "Available. Released 2026, November 18"
+    },
+    "Body": {
+      "Dimensions": "163 x 76 x 8.6 mm (6.42 x 2.99 x 0.34 in)",
+      "Weight": "223 g (7.87 oz)",
+      "Build": "Glass front (Gorilla Glass 7i), aluminum frame, glass back (Gorilla Glass 7i)",
+      "SIM": "Nano-SIM + Nano-SIM"
+    },
+    "Display": {
+      "Type": "AMOLED, 1B colors, 185Hz, HDR10, 1900 nits (HBM), 5000 nits (peak)",
+      "Size": "6.85 inches, 113.7 cm 2 (~91.8% screen-to-body ratio)",
+      "Resolution": "1216 x 2688 pixels (~431 ppi density)",
+      "Protection": "Corning Gorilla Glass 7i"
+    },
+    "Platform": {
+      "OS": "Android 17, Redmagic OS 12",
+      "Chipset": "Qualcomm SM8975 Snapdragon 8 Elite Extreme Gen 6 (2 nm)",
+      "CPU": "Octa-core (2x5.01 GHz Prime + 3x4.03 GHz Performance + 3x3.74 GHz Performance)",
+      "GPU": "Adreno 850"
+    },
+    "Memory": {
+      "Card slot": "No",
+      "Internal": "256GB 12GB RAM, 512GB 16GB RAM, 1TB 16GB RAM"
+    },
+    "Main Camera": {
+      "Dual": "50 MP, f/1.9, 22mm (wide), 1/1.56\", 1.0µm, multi-directional PDAF, OIS 50 MP, f/2.2, 13mm (ultrawide), 1/2.87\", 0.61µm",
+      "Features": "LED flash, HDR, panorama",
+      "Video": "8K@30fps, 4K@30/60/120fps, 1080p@30/120/240fps"
+    },
+    "Selfie camera": {
+      "Single": "16 MP, f/2.0, 26mm (wide), 1/3.06\", 1.12µm, under display",
+      "Features": "HDR",
+      "Video": "1080p@30/60fps"
+    },
+    "Sound": {
+      "Loudspeaker": "Yes, with stereo speakers (Dolby Atmos)",
+      "3.5mm jack": "No"
+    },
+    "Comms": {
+      "WLAN": "Wi-Fi 802.11 a/b/g/n/ac/6e/7, tri-band, Wi-Fi Direct",
+      "Bluetooth": "6.0, A2DP, LE",
+      "Positioning": "GPS (L1+L5), GLONASS, BDS, GALILEO",
+      "NFC": "Yes",
+      "Infrared port": "Yes",
+      "Radio": "No",
+      "USB": "USB Type-C 3.2 Gen 2, OTG, accessory connector, DisplayPort"
+    },
+    "Features": {
+      "Sensors": "Fingerprint (under display, ultrasonic), accelerometer, gyro, proximity, compass"
+    },
+    "Battery": {
+      "Type": "Si/C Li-Ion 8400 mAh",
+      "Charging": "80W wired 80W wireless 22.5W reverse wired Reverse wireless"
+    },
+    "Misc": {
+      "Colors": "Nightfreeze (Transparent Black), Subzero (Transparent Silver), Skyfrost (Blue Transparent)",
+      "Models": "NX819J",
+      "Price": "About 900 EUR"
+    },
+    "Our Tests": {
+      "Performance": "AnTuTu: 4532084 (v11), 4789665 (v12) GeekBench: 11877 (v6), 11338 (v7) 3DMark: 8681 (Wild Life Extreme)",
+      "Display": "1688 nits max brightness (measured)",
+      "Loudspeaker": "-26.4 LUFS (Good)",
+      "Battery": "Active use score 22:34h"
+    },
+    "EU LABEL": {
+      "Energy": "Class A",
+      "Battery": "90:14h endurance, 1000 cycles",
+      "Free fall": "Class C (90 falls)",
+      "Repairability": "Class B"
+    },
+    "_metadata": {
+      "phone_name": "RedMagic 12 Pro review",
+      "review_url": "https://www.gsmarena.com/redmagic_12_pro-review-3010.php",
+      "date": "",
+      "spec_url": "https://www.gsmarena.com/zte_nubia_redmagic_12_pro_5g-15012.php"
+    }
+  },
+  {
+    "phone_name": "Oppo Find X10",
+    "Network": {
+      "Technology": "GSM / HSPA / LTE / 5G",
+      "2G bands": "GSM 850 / 900 / 1800 / 1900",
+      "3G bands": "HSDPA 800 / 850 / 900 / 1700(AWS) / 1900 / 2100 - International, China",
+      "4G bands": "1, 2, 3, 4, 5, 7, 8, 12, 13, 17, 18, 19, 20, 25, 26, 28, 32, 38, 39, 40, 41, 42, 48, 66 - International",
+      "5G bands": "1, 2, 3, 5, 7, 8, 12, 18, 20, 25, 26, 28, 38, 40, 41, 48, 66, 75, 77, 78, 79 SA/NSA - International",
+      "Speed": "HSPA, LTE, 5G"
+    },
+    "Launch": {
+      "Announced": "2026, September 22",
+      "Status": "Available. Released 2026, September 24"
+    },
+    "Body": {
+      "Dimensions": "156.5 x 74.3 x 8.4 mm (6.16 x 2.93 x 0.33 in)",
+      "Weight": "216 g (7.62 oz)",
+      "Build": "Glass front (Crystal Guard), glass back (Crystal Guard), aluminum frame",
+      "SIM": "· Nano-SIM + eSIM · Nano-SIM + Nano-SIM"
+    },
+    "Display": {
+      "Type": "LTPO AMOLED, 1B colors, 144Hz, 3840Hz PWM, Dolby Vision, HDR10+, HDR Vivid, BT.2020, 800 nits (typ), 2000 nits (HBM), 3600 nits (peak)",
+      "Size": "6.59 inches, 106.7 cm 2 (~91.7% screen-to-body ratio)",
+      "Resolution": "1272 x 2772 pixels, 19.5:9 ratio (~462 ppi density)",
+      "Protection": "Crystal Guard"
+    },
+    "Platform": {
+      "OS": "Android 17, ColorOS 17, up to 5 major OS updates",
+      "Chipset": "Mediatek Dimensity 9600M (3 nm)",
+      "CPU": "Octa-core (1x4.21 GHz & 3x3.5 GHz & 4x2.7 GHz)",
+      "GPU": "Arm Mali G1-Ultra MC12"
+    },
+    "Memory": {
+      "Card slot": "No",
+      "Internal": "256GB 12GB RAM, 512GB 12GB RAM, 512GB 16GB RAM, 1TB 16GB RAM"
+    },
+    "Main Camera": {
+      "Triple": "200 MP, f/1.6, 23mm (wide), 1/1.4\", 0.56µm, PDAF, OIS (CIPA 6.0) 200 MP, f/2.6, 65mm (periscope telephoto), 1/1.56\", 0.5µm, PDAF, OIS (CIPA 7.0), 2.8x optical zoom 50 MP, f/2.0, 15mm (ultrawide), 1/2.75\", 0.64µm, PDAF",
+      "Features": "Laser AF, color spectrum sensor, Hasselblad Color Calibration, LED flash, HDR, panorama, LUT preview",
+      "Video": "8K@30fps, 4K@30/60/120fps, 1080p@30/60/240fps; gyro-EIS; HDR, 10‑bit video, Dolby Vision, LOG"
+    },
+    "Selfie camera": {
+      "Single": "50 MP, f/2.0, 18mm (ultrawide), 1/2.76\", 0.64µm, PDAF",
+      "Features": "Panorama",
+      "Video": "4K@30/60fps, 1080p@30/60fps, gyro-EIS, HDR"
+    },
+    "Sound": {
+      "Loudspeaker": "Yes, with stereo speakers",
+      "3.5mm jack": "No"
+    },
+    "Comms": {
+      "WLAN": "Wi-Fi 802.11 a/b/g/n/ac/6/7, dual-band or tri-band, Wi-Fi Direct",
+      "Bluetooth": "6.2, A2DP, LE, aptX HD, LHDC 5",
+      "Positioning": "GPS (L1+L5), BDS (B1I+B1c+B2a+B2b), GALILEO (E1+E5a+E5b), QZSS (L1+L5), GLONASS, NavIC (L5)",
+      "NFC": "Yes",
+      "Infrared port": "Yes",
+      "Radio": "No",
+      "USB": "USB Type-C 3.2, OTG"
+    },
+    "Features": {
+      "Sensors": "Fingerprint (under display, ultrasonic), accelerometer, gyro, proximity, compass, barometer"
+    },
+    "Battery": {
+      "Type": "Si/C Li-Ion 7150 mAh - EU Si/C Li-Ion 8000 mAh - Global",
+      "Charging": "80W wired, 44/80W UFCS, 55W PPS, 13.5W PD 50W wireless 10W reverse wireless"
+    },
+    "Misc": {
+      "Colors": "Glacier Blue, Glow Coral, Mist Grey",
+      "Models": "CPH2911, PMW110",
+      "Price": "$ 2,025.00 / € 1,149.00 / £ 1,060.55 / ₹ 139,999"
+    },
+    "Our Tests": {
+      "Performance": "AnTuTu: 3448843 (v11) GeekBench: 9509 (v6), 8709 (v7) 3DMark: 6878 (Wild Life Extreme)",
+      "Display": "2314 nits max brightness (measured)",
+      "Loudspeaker": "-27.5 LUFS (Good)",
+      "Battery": "Active use score 25:21h"
+    },
+    "EU LABEL": {
+      "Energy": "Class A",
+      "Battery": "70:54h endurance, 1200 cycles",
+      "Free fall": "Class C (90 falls)",
+      "Repairability": "Class B"
+    },
+    "_metadata": {
+      "phone_name": "Oppo Find X10 review",
+      "review_url": "https://www.gsmarena.com/oppo_find_x10-review-3007.php",
+      "date": "",
+      "spec_url": "https://www.gsmarena.com/oppo_find_x10-14953.php"
+    }
+  },
+  {
+    "phone_name": "vivo X500 Pro Max",
+    "Network": {
+      "Technology": "GSM / HSPA / LTE / 5G",
+      "2G bands": "GSM 850 / 900 / 1800 / 1900",
+      "3G bands": "HSDPA 800 / 850 / 900 / 1700(AWS) / 1900 / 2100",
+      "4G bands": "1, 2, 3, 4, 5, 7, 8, 12, 13, 17, 18, 19, 20, 25, 26, 28, 32, 34, 38, 39, 40, 41, 42, 43, 48, 66, 71 - International",
+      "5G bands": "1, 2, 3, 5, 7, 8, 12, 20, 25, 26, 28, 38, 40, 41, 66, 71, 75, 77, 78, 79 SA/NSA/Sub6 - International",
+      "Speed": "HSPA, LTE, 5G"
+    },
+    "Launch": {
+      "Announced": "2026, September 21",
+      "Status": "Available. Released 2026, September 24"
+    },
+    "Body": {
+      "Dimensions": "163.3 x 76.8 x 8.1 mm (6.43 x 3.02 x 0.32 in)",
+      "Weight": "225 g or 229 g (7.94 oz)",
+      "Build": "Glass front (Armor Glass), aluminum frame, glass back or glass-fiber reinforced plastic back",
+      "SIM": "· Nano-SIM + Nano-SIM + eSIM (max 2 at a time) - International · Nano-SIM + Nano-SIM - China"
+    },
+    "Display": {
+      "Type": "LTPO AMOLED, 1B colors, 144Hz, HDR10+, Dolby Vision, 2000 nits (HBM), 4400 nits (peak)",
+      "Size": "6.85 inches, 114.5 cm 2 (~91.3% screen-to-body ratio)",
+      "Resolution": "1440 x 3168 pixels (~507 ppi density)",
+      "Protection": "Armor Glass"
+    },
+    "Platform": {
+      "OS": "Android 17, OriginOS 7, up to 5 major OS updates",
+      "Chipset": "Mediatek Dimensity 9600 Pro (2 nm)",
+      "CPU": "Octa-core (2x4.55 GHz & 3x4.35 GHz & 3x3.1 GHz)",
+      "GPU": "Arm Mali G2-Ultra NX"
+    },
+    "Memory": {
+      "Card slot": "No",
+      "Internal": "256GB 12GB RAM, 512GB 12GB RAM, 512GB 16GB RAM, 1TB 12GB RAM, 1TB 16GB RAM"
+    },
+    "Main Camera": {
+      "Triple": "50 MP, f/1.6, 24mm (wide), 1/1.28\", 1.22µm, LOFIC, PDAF, OIS (CIPA 7.0) 200 MP, f/2.7, 85mm (periscope telephoto), 1/1.4\", 0.56µm, multi-directional PDAF, OIS (CIPA 7.0), 3.5x optical zoom 50 MP, f/2.0, 15mm, 119˚ (ultrawide), 1/2.75\", 0.64µm, AF",
+      "Features": "Laser AF, color spectrum sensor, Zeiss optics, Zeiss T* lens coating, LED flash, panorama, HDR, 3D LUT import",
+      "Video": "8K@30fps, 4K@30/60/120/240fps, 1080p@30/60/120/240fps, 17 EV TrueDynamic Log, Dolby Vision HDR, 4K@120fps 10-bit Log, 10-bit 422 APV"
+    },
+    "Selfie camera": {
+      "Single": "50 MP, f/2.0, 20mm (wide), 1/2.76\", 0.64µm, AF",
+      "Features": "HDR",
+      "Video": "4K@30/60fps, 1080p@30/60fps"
+    },
+    "Sound": {
+      "Loudspeaker": "Yes, with stereo speakers",
+      "3.5mm jack": "No"
+    },
+    "Comms": {
+      "WLAN": "Wi-Fi 802.11 a/b/g/n/ac/6/7, dual-band or tri-band",
+      "Bluetooth": "5.4/6.0, A2DP, LE, aptX HD, LHDC 5",
+      "Positioning": "GPS (L1+L5), GLONASS (L1), BDS (B1I+B1c+B2a+B2b), GALILEO (E1+E5a+E5b), QZSS (L1+L5), NavIC (L1+L5)",
+      "NFC": "Yes",
+      "Infrared port": "Yes",
+      "Radio": "No",
+      "USB": "USB Type-C 3.2, OTG"
+    },
+    "Features": {
+      "Sensors": "Fingerprint (under display, ultrasonic), accelerometer, gyro, proximity, compass"
+    },
+    "Battery": {
+      "Type": "· Si/C Li-Ion 6750 mAh (EU) · Si/C Li-Ion 7800 mAh (Global) · Si/C Li-Ion 8000 mAh (China)",
+      "Charging": "90W wired 40W wireless Reverse wireless Reverse wired"
+    },
+    "Misc": {
+      "Colors": "Black, Gray, White, Orange",
+      "Models": "V2610, V2602A",
+      "Price": "€ 1,599.00 / ₹ 164,999"
+    },
+    "Our Tests": {
+      "Performance": "AnTuTu: 4047399 (v11), 4249918 (v12) GeekBench: 10363 (v6), 9641 (v7) 3DMark: 7632 (Wild Life Extreme)",
+      "Display": "2570 nits max brightness (measured)",
+      "Loudspeaker": "-26.4 LUFS (Good)",
+      "Battery": "Active use score 24:06h"
+    },
+    "EU LABEL": {
+      "Energy": "Class A",
+      "Battery": "72:05h endurance, 1200 cycles",
+      "Free fall": "Class B (180 falls)",
+      "Repairability": "Class C"
+    },
+    "_metadata": {
+      "phone_name": "vivo X500 Pro Max review",
+      "review_url": "https://www.gsmarena.com/vivo_x500_pro_max-review-3009.php",
+      "date": "",
+      "spec_url": "https://www.gsmarena.com/vivo_x500_pro_max_5g-14782.php"
+    }
   }
 ]

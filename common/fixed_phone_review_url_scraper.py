@@ -100,14 +100,21 @@ def scrape_gsmarena_reviews(base_url=DEFAULT_BASE_URL, start_page=1, max_pages=N
                             stop_on_known_review=True, client=None):
     if start_page < 1 or (max_pages is not None and max_pages < 1):
         raise ValueError("start_page and max_pages must be positive")
-    existing = load_existing_reviews(json_output)
+    existing = dedupe_reviews(load_existing_reviews(json_output))
     state = load_state(state_file)
     known = {row["review_url"] for row in existing}
     # Always check the first page for new arrivals; a saved page number drifts as reviews are added.
-    # Interrupted backfills cannot stop at their own partial checkpoint's already-known first page.
-    can_stop_known = stop_on_known_review and bool(existing) and (not state or state.get("complete") is True)
-    all_reviews = list(existing)
-    state["complete"] = False
+    if not state or state.get("complete") is True:
+        completed_count = len(existing)
+    else:
+        completed_count = state.get("completed_review_count", 0)
+    if not stop_on_known_review or type(completed_count) is not int or not 0 <= completed_count <= len(existing):
+        completed_count = 0
+    completed_urls = {row["review_url"] for row in existing[:completed_count]}
+    all_reviews = existing
+    # Checkpoints append reviews. Persist the completed prefix before the first append.
+    state.update(complete=False, completed_review_count=completed_count)
+    save_state(state, state_file)
     page = start_page
     visited = 0
     with nullcontext(client) if client is not None else PoliteHttpClient(base_delay=delay) as http:
@@ -122,14 +129,17 @@ def scrape_gsmarena_reviews(base_url=DEFAULT_BASE_URL, start_page=1, max_pages=N
                 save_to_json(all_reviews, json_output)
                 known.update(row["review_url"] for row in new)
                 visited += 1
-                complete = not result.has_next or (can_stop_known and len(new) < len(result.reviews))
+                complete = not result.has_next or any(row["review_url"] in completed_urls for row in result.reviews)
                 state.update(last_successful_page=page, last_error=None, complete=complete)
+                if complete:
+                    state.pop("completed_review_count")
                 save_state(state, state_file)
                 if complete or (max_pages is not None and visited >= max_pages):
                     break
                 page += 1
             except (ScrapeError, OSError) as exc:
-                state.update(last_attempted_page=page, last_error=str(exc), complete=False)
+                state.update(last_attempted_page=page, last_error=str(exc), complete=False,
+                             completed_review_count=completed_count)
                 save_state(state, state_file)
                 raise
     print(f"Review index: {len(all_reviews)} records, {visited} pages visited")

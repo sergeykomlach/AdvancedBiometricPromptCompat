@@ -594,6 +594,30 @@ class ScraperTests(unittest.TestCase):
         self.assertIn("iPage=1", http.get_html.call_args_list[0].args[0])
         self.assertTrue(load_json(state, dict)["complete"])
 
+    def test_interrupted_incremental_refresh_stops_at_the_previous_complete_index(self):
+        out = self.root / "reviews.json"
+        state = self.root / "state.json"
+        old_url = "https://www.gsmarena.com/old-review-1111.php"
+        second_url = "https://www.gsmarena.com/new-review-2222.php"
+        save_json([{"phone_name": "Old phone", "review_url": old_url}], out)
+        save_json({"complete": True}, state)
+
+        interrupted = Mock(get_html=Mock(side_effect=[index_html(next_page=2), ScrapeError("HTTP 503")]))
+        with self.assertRaisesRegex(ScrapeError, "HTTP 503"):
+            reviews.scrape_gsmarena_reviews(json_output=out, state_file=state, client=interrupted)
+        self.assertFalse(load_json(state, dict)["complete"])
+
+        resumed = Mock(get_html=Mock(side_effect=[
+            index_html(next_page=2),
+            index_html(second_url, next_page=3) + index_html(old_url),
+            ScrapeError("Resumed refresh passed the previously completed index"),
+        ]))
+        result = reviews.scrape_gsmarena_reviews(json_output=out, state_file=state, client=resumed)
+
+        self.assertEqual({old_url, REVIEW_URL, second_url}, {row["review_url"] for row in result})
+        self.assertEqual(2, resumed.get_html.call_count)
+        self.assertTrue(load_json(state, dict)["complete"])
+
     def test_capped_run_is_not_marked_complete(self):
         state = self.root / "state.json"
         reviews.scrape_gsmarena_reviews(json_output=self.root / "out.json", state_file=state,
