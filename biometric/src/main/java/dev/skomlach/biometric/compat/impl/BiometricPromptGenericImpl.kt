@@ -29,7 +29,6 @@ import dev.skomlach.biometric.compat.EnrollTerminalStatus
 import dev.skomlach.biometric.compat.BundleBuilder
 import dev.skomlach.biometric.compat.CryptoSecurityLevel
 import dev.skomlach.biometric.compat.custom.SoftwarePromptStatus
-import dev.skomlach.biometric.compat.utils.FingerprintSensorPlacement
 import dev.skomlach.biometric.compat.biometricRequiredCryptoMissingDescription
 import dev.skomlach.biometric.compat.resolveEnrollSessionOutcome
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
@@ -38,10 +37,7 @@ import dev.skomlach.biometric.compat.engine.StatusLegacyBiometricAuthenticationL
 import dev.skomlach.biometric.compat.engine.PermissionFailureListener
 import dev.skomlach.biometric.compat.engine.TerminalLegacyBiometricAuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
-import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
-import dev.skomlach.biometric.compat.engine.internal.fingerprint.API23FingerprintModule
 import dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialogImpl
-import dev.skomlach.biometric.compat.utils.DevicesWithKnownBugs
 import dev.skomlach.biometric.compat.utils.Vibro
 import dev.skomlach.biometric.compat.utils.activityView.IconStateHelper
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
@@ -87,7 +83,9 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
     private var requiredEnrollmentTypes: Set<BiometricType>? = null
     private val isOpened = AtomicBoolean(false)
     private val failureCounter = AtomicInteger(0)
-    private var uiDecision = AuthenticationUiDecision(AuthenticationUiOwner.UNKNOWN, "not-prepared")
+    private var uiDecision = AuthenticationUiDecision(
+        AuthenticationUiOwner.UNKNOWN, "not-prepared"
+    )
     private var systemUiModuleTag: Int? = null
     private var fingerprintModuleForUi: BiometricModule? = null
     private var stageTypes: Set<BiometricType> = emptySet()
@@ -119,34 +117,15 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
 
     private fun prepareStage(types: Set<BiometricType>) {
         stageTypes = types
-        val selected = builder.preferredPreparedLegacyModule(stageTypes)
-        val fingerprintModule = if (selected?.first == BiometricType.BIOMETRIC_FINGERPRINT) {
-            selected.second
-        } else if (BiometricType.BIOMETRIC_FINGERPRINT in stageTypes) {
-            builder.preferredPreparedLegacyModule(setOf(BiometricType.BIOMETRIC_FINGERPRINT))?.second
-        } else null
-        fingerprintModuleForUi = fingerprintModule
-        val hardwareFingerprint = fingerprintModule != null && fingerprintModule !is SoftwareBiometricModule
-        val sensor = if (hardwareFingerprint) DevicesWithKnownBugs.fingerprintSensor else null
-        val placement = when (sensor?.placement) {
-            FingerprintSensorPlacement.UNDER_DISPLAY -> FingerprintPlacement.UNDER_DISPLAY
-            FingerprintSensorPlacement.SIDE -> FingerprintPlacement.SIDE
-            else -> FingerprintPlacement.UNKNOWN
-        }
-        useUnderDisplayFingerprintLayout.set(placement == FingerprintPlacement.UNDER_DISPLAY)
-        uiDecision = resolveAuthenticationUiOwner(
-            singleFingerprint = stageTypes == setOf(BiometricType.BIOMETRIC_FINGERPRINT),
-            software = selected?.second is SoftwareBiometricModule,
-            frameworkFingerprint = selected?.second is API23FingerprintModule,
-            placement = placement,
-            missingSystemUi = hardwareFingerprint && builder.isSystemBiometricUiMissing(),
-            frameworkOverride = builder.frameworkFingerprintUiOwner,
-            verifiedFrameworkOwner = if (selected?.second is API23FingerprintModule)
-                dev.skomlach.biometric.compat.FrameworkFingerprintUiProfile.getVerifiedOwner()
-            else AuthenticationUiOwner.UNKNOWN
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val module = if (fingerprint in types) builder.preparedLegacyModule(fingerprint) else null
+        fingerprintModuleForUi = module
+        val ui = module?.let { builder.legacyFingerprintUi(it, singleFingerprint = types == setOf(fingerprint)) }
+        useUnderDisplayFingerprintLayout.set(ui?.usesUnderDisplayLayout == true)
+        uiDecision = ui?.decision ?: AuthenticationUiDecision(
+            AuthenticationUiOwner.COMPAT, "compat-required-for-legacy-request"
         )
-        systemUiModuleTag = selected?.second?.tag().takeIf { systemPromptOwnsUi }
-        d("Biometric UI: backend=${selected?.second?.tag()}, placement=$placement, sensorPlacement=${sensor?.placement}, sensorEvidence=${sensor?.source}, owner=${uiDecision.owner}, evidence=${uiDecision.evidence}")
+        systemUiModuleTag = module?.tag().takeIf { systemPromptOwnsUi }
     }
 
     override fun authenticate(callback: BiometricPromptCompat.AuthenticationCallback?) {

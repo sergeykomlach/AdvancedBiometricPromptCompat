@@ -1,6 +1,11 @@
 package dev.skomlach.biometric.compat.utils
 
-internal enum class BiometricUiAvailability { AVAILABLE, UNAVAILABLE, UNKNOWN }
+internal enum class BiometricUiAvailability {
+    AVAILABLE, UNAVAILABLE, UNKNOWN;
+
+    val confirmedUnavailable: Boolean get() = this == UNAVAILABLE
+    val possiblyAvailable: Boolean get() = !confirmedUnavailable
+}
 
 internal fun resolveBiometricUiAvailability(
     providerEnabled: Boolean?,
@@ -9,6 +14,14 @@ internal fun resolveBiometricUiAvailability(
     providerEnabled == false -> BiometricUiAvailability.UNAVAILABLE
     readablePromptLayout -> BiometricUiAvailability.AVAILABLE
     else -> BiometricUiAvailability.UNKNOWN
+}
+
+internal data class SystemBiometricUiStatus(
+    val providerAvailability: BiometricUiAvailability,
+    val missingWithWorkarounds: Boolean
+) {
+    fun isMissing(forSilentAuth: Boolean): Boolean =
+        if (forSilentAuth) providerAvailability.confirmedUnavailable else missingWithWorkarounds
 }
 
 internal enum class FingerprintSensorPlacement { UNDER_DISPLAY, SIDE, OTHER, UNKNOWN }

@@ -26,7 +26,10 @@ import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.misc.SystemStringsHelper
 
 object CheckBiometricUI {
-    internal data class Provider(val name: String, val enabled: Boolean?, val revision: String?)
+    internal data class Provider(val name: String, val enabled: Boolean?, val revision: String?) {
+        val availabilityWithoutPromptLayout: BiometricUiAvailability
+            get() = resolveBiometricUiAvailability(enabled, readablePromptLayout = false)
+    }
 
     /** Retained for callers of the old API; front-facing assets do not identify a sensor. */
     @Deprecated("Use DevicesWithKnownBugs.hasUnderDisplayFingerprint")
@@ -48,14 +51,15 @@ object CheckBiometricUI {
     }
 
     internal fun availability(context: Context, provider: Provider = provider(context)): BiometricUiAvailability {
-        if (provider.enabled == false) return BiometricUiAvailability.UNAVAILABLE
+        val initial = provider.availabilityWithoutPromptLayout
+        if (initial.confirmedUnavailable) return initial
         val readable = SystemBiometricDialogResources.cached(context)?.source?.startsWith("${provider.name}/") == true
         if (!readable) SystemBiometricDialogResources.warmUp(context)
         return resolveBiometricUiAvailability(provider.enabled, readable)
     }
 
-    /** An unreadable or unrecognized layout is not evidence that the system has no prompt UI. */
-    fun hasExists(context: Context): Boolean = availability(context) != BiometricUiAvailability.UNAVAILABLE
+    /** False when the system prompt provider is confirmed unavailable. Unresolved lookups return true. */
+    fun hasExists(context: Context): Boolean = availability(context).possiblyAvailable
 
     fun getBiometricUiPackage(context: Context): String {
         return (SystemStringsHelper.getFromSystem(context, "config_biometric_prompt_ui_package")?.takeIf { it.isNotBlank() }

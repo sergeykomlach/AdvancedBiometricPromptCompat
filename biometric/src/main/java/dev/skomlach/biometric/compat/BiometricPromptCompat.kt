@@ -59,7 +59,9 @@ import dev.skomlach.biometric.compat.impl.BehaviorFirstBiometricPromptImpl
 import dev.skomlach.biometric.compat.impl.BiometricPromptSilentImpl
 import dev.skomlach.biometric.compat.impl.IBiometricPromptImpl
 import dev.skomlach.biometric.compat.impl.InitialSoftwarePreparationWait
+import dev.skomlach.biometric.compat.impl.LegacyFingerprintUi
 import dev.skomlach.biometric.compat.impl.canPrepareSoftwareAlongsideNative
+import dev.skomlach.biometric.compat.impl.resolveLegacyFingerprintUi
 import dev.skomlach.biometric.compat.impl.credentials.CredentialsRequestFragment
 import dev.skomlach.biometric.compat.impl.dialogs.CREDENTIAL_STATUS_TIMEOUT_MS
 import dev.skomlach.biometric.compat.impl.dialogs.UntrustedAccessibilityFragment
@@ -67,11 +69,13 @@ import dev.skomlach.biometric.compat.impl.dialogs.trustedCredentialAccessibility
 import dev.skomlach.biometric.compat.impl.permissions.InitiateSystemBiometricEnrollFragment
 import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
 import dev.skomlach.biometric.compat.utils.BiometricTitle
+import dev.skomlach.biometric.compat.utils.CheckBiometricUI
 import dev.skomlach.biometric.compat.utils.DeviceUnlockedReceiver
 import dev.skomlach.biometric.compat.utils.DevicesWithKnownBugs
 import dev.skomlach.biometric.compat.utils.DialogMainColor
 import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
+import dev.skomlach.biometric.compat.utils.SystemBiometricUiStatus
 import dev.skomlach.biometric.compat.utils.TruncatedTextFix
 import dev.skomlach.biometric.compat.impl.dialogs.SystemBiometricDialogResources
 import dev.skomlach.biometric.compat.utils.WideGamutBug
@@ -1614,7 +1618,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
     private fun failIfNoActiveBiometrics(
         callback: AuthenticationCallback,
-        authFlowId: Long
+        authFlowId: Long,
+        deniedPermissions: Collection<String>? = null
     ): Boolean {
         if (builder.getAllAvailableTypes().isNotEmpty()) {
             return false
@@ -1623,7 +1628,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             AuthenticationResult(
                 BiometricType.BIOMETRIC_ANY,
                 reason = AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR,
-                description = getMissingPermissionsDescription()
+                description = getMissingPermissionsDescription(deniedPermissions)
             )
         )
         dispatchAfterFlowFinished(
@@ -1708,7 +1713,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 // Authentication only uses routes that are already permitted.
                 if (disablePermissionDeniedModules(permissionsMap, denied)) {
                     readFlowStatus(authFlowId, callback, builder::prepareRoutes) {
-                        if (!failIfNoActiveBiometrics(callback, authFlowId) &&
+                        if (!failIfNoActiveBiometrics(callback, authFlowId, denied) &&
                             !failIfNoEffectiveBiometrics(callback, authFlowId)) authTask()
                     }
                 } else authTask()
@@ -1721,7 +1726,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     disablePermissionDeniedModules(permissionsMap, stillDenied)
                     readFlowStatus(authFlowId, callback, builder::prepareRoutes) {
                         if (!stopAfterPermissionDenied(callback, stillDenied.toList(), authFlowId) &&
-                            (hasGrantedRoute || !failIfNoActiveBiometrics(callback, authFlowId))
+                            (hasGrantedRoute || !failIfNoActiveBiometrics(callback, authFlowId, stillDenied))
                         ) authTask()
                     }
                 }
@@ -1761,7 +1766,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             AuthenticationResult(
                 BiometricType.BIOMETRIC_ANY,
                 reason = AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR,
-                description = getMissingPermissionsDescription()
+                description = getMissingPermissionsDescription(deniedPermissions)
             )
         )
         dispatchAfterFlowFinished(
@@ -1893,11 +1898,11 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
     }
 
-    private fun getMissingPermissionsDescription(): CharSequence {
-        val permissions = getUsedPermissionsForSelectedModules().ifEmpty {
-            BiometricManagerCompat.getUsedPermissions(listOf(builder.getBiometricAuthRequest().type))
-        }
-        val message = if (permissions.contains(Manifest.permission.CAMERA)) {
+    private fun getMissingPermissionsDescription(deniedPermissions: Collection<String>? = null): CharSequence {
+        // Failure delivery can run on Main after the flow has cleared its prepared routes.
+        val cameraPermissionRequired = deniedPermissions?.contains(Manifest.permission.CAMERA)
+            ?: builder.preparedRoutesRequireCameraPermission()
+        val message = if (cameraPermissionRequired) {
             dev.skomlach.common.R.string.biometriccompat_camera_permission_required
         } else {
             dev.skomlach.common.R.string.biometriccompat_permissions_request_failed
@@ -2312,7 +2317,9 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
 
         private val availableTypeCache = AuthFlowRouteCache<Boolean, HashSet<BiometricType>>(serializeCalculation = false)
-        private val systemBiometricUiCache = AuthFlowRouteCache<Unit, Boolean>(serializeCalculation = false)
+        private val systemBiometricUiCache = AuthFlowRouteCache<Unit, SystemBiometricUiStatus>(serializeCalculation = false)
+        private val frameworkFingerprintProfileCache =
+            AuthFlowRouteCache<Unit, VerifiedFrameworkFingerprintUiOwners>(serializeCalculation = false)
         private val filteredTypeCache = AuthFlowRouteCache<Boolean, Set<BiometricType>>(serializeCalculation = false)
         private val disabledModuleTags = Collections.synchronizedSet(HashSet<Int>())
         private val disabledBiometricTypes = Collections.synchronizedSet(HashSet<BiometricType>())
@@ -2502,6 +2509,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
         internal var systemPromptOwnsUi = false
         internal var frameworkFingerprintUiOwner = AuthenticationUiOwner.UNKNOWN
+        private var declaredFrameworkFingerprintWindowMode: FrameworkFingerprintUiProfile.WindowMode? = null
 
         /**
          * Presentation override for a framework FingerprintManager stage only.
@@ -2513,6 +2521,17 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
          */
         fun setFrameworkFingerprintUiOwner(owner: AuthenticationUiOwner): Builder {
             frameworkFingerprintUiOwner = owner
+            return this
+        }
+
+        /**
+         * The verified host mode for choosing a scoped [FrameworkFingerprintUiProfile].
+         * Supply the current mode for each request when the app owns the multi-window or Bubble
+         * host identity. Null clears the declaration. For ambiguous multi-window hosts, the
+         * verified owners for App Bubble and other multi-window modes must agree.
+         */
+        fun setFrameworkFingerprintUiWindowMode(mode: FrameworkFingerprintUiProfile.WindowMode?): Builder {
+            declaredFrameworkFingerprintWindowMode = mode
             return this
         }
 
@@ -2863,10 +2882,42 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
 
         internal fun prepareSystemBiometricUi() {
-            systemBiometricUiCache.getOrPut(Unit) { DevicesWithKnownBugs.isMissedBiometricUI }
+            systemBiometricUiCache.getOrPut(Unit) {
+                val provider = CheckBiometricUI.provider(getContext())
+                SystemBiometricUiStatus(
+                    provider.availabilityWithoutPromptLayout,
+                    DevicesWithKnownBugs.isMissingBiometricUiWithWorkarounds(provider)
+                )
+            }
+            if (biometricAuthRequest.provider != BiometricProviderType.SOFTWARE &&
+                (biometricAuthRequest.type == BiometricType.BIOMETRIC_ANY ||
+                    biometricAuthRequest.type == BiometricType.BIOMETRIC_FINGERPRINT)
+            ) {
+                frameworkFingerprintProfileCache.getOrPut(Unit, FrameworkFingerprintUiProfile::readVerifiedOwners)
+            }
         }
 
-        internal fun isSystemBiometricUiMissing(): Boolean = systemBiometricUiCache.peek(Unit) == true
+        internal fun isSystemBiometricUiMissing(): Boolean =
+            systemBiometricUiCache.peek(Unit)?.isMissing(forSilentAuth = false) == true
+
+        internal fun frameworkFingerprintWindowMode(): FrameworkFingerprintUiProfile.HostMode =
+            resolveFrameworkFingerprintWindowMode(getActivity(), inBubbleTask, declaredFrameworkFingerprintWindowMode)
+
+        internal fun legacyFingerprintUi(
+            module: BiometricModule,
+            mode: FrameworkFingerprintUiProfile.HostMode = frameworkFingerprintWindowMode(),
+            forSilentAuth: Boolean = false,
+            singleFingerprint: Boolean = true
+        ): LegacyFingerprintUi = resolveLegacyFingerprintUi(
+            module,
+            systemBiometricUiCache.peek(Unit)?.isMissing(forSilentAuth) == true,
+            frameworkFingerprintUiOwner,
+            frameworkFingerprintProfileCache.peek(Unit)?.ownerFor(mode) ?: AuthenticationUiOwner.UNKNOWN,
+            singleFingerprint = singleFingerprint
+        ).also { ui ->
+            BiometricLoggerImpl.d("Biometric UI: backend=${module.tag()}, sensorPlacement=${ui.sensor?.placement}, " +
+                "sensorEvidence=${ui.sensor?.source}, owner=${ui.owner}, evidence=${ui.decision.evidence}, windowMode=$mode")
+        }
 
         internal var authenticationStageTypes: Set<BiometricType>? = null
         private var configuredTrustPolicy = BiometricTrustPolicy()
@@ -3120,6 +3171,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             selectedRouteCache.beginFlow(authFlowId)
             availableTypeCache.beginFlow(authFlowId)
             systemBiometricUiCache.beginFlow(authFlowId)
+            frameworkFingerprintProfileCache.beginFlow(authFlowId)
             filteredTypeCache.beginFlow(authFlowId)
             legacyPriorityCache.beginFlow(authFlowId)
             legacyModuleCache.beginFlow(authFlowId)
@@ -3156,6 +3208,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             selectedRouteCache.endFlow(authFlowId)
             availableTypeCache.endFlow(authFlowId)
             systemBiometricUiCache.endFlow(authFlowId)
+            frameworkFingerprintProfileCache.endFlow(authFlowId)
             filteredTypeCache.endFlow(authFlowId)
             legacyPriorityCache.endFlow(authFlowId)
             legacyModuleCache.endFlow(authFlowId)
@@ -3340,19 +3393,24 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             }
         }
 
-        internal fun preparedSoftwareModule(type: BiometricType): SoftwareBiometricModule? {
+        private fun preparedRoute(type: BiometricType): SelectedBiometricRoute? {
             val deferred = deferredRoutes
             if (type in deferred.excluded) return null
-            val route = if (type in deferred.admitted) admittedDeferredRoute(type) else selectedRouteCache.peek(type)
-            return route?.module as? SoftwareBiometricModule
+            return if (type in deferred.admitted) admittedDeferredRoute(type) else selectedRouteCache.peek(type)
         }
+
+        internal fun preparedSoftwareModule(type: BiometricType): SoftwareBiometricModule? =
+            preparedRoute(type)?.module as? SoftwareBiometricModule
+
+        internal fun preparedRoutesRequireCameraPermission(): Boolean =
+            BiometricType.entries.any { Manifest.permission.CAMERA in preparedRoute(it)?.permissions.orEmpty() }
 
         internal fun preferredPreparedLegacyModule(types: Collection<BiometricType>): Pair<BiometricType, BiometricModule>? =
             types.mapNotNull { type -> preparedLegacyModule(type)?.let { type to it } }
                 .minWithOrNull(compareByDescending<Pair<BiometricType, BiometricModule>> { it.second.priority }
                     .thenBy { it.first.ordinal })
 
-        private fun preparedLegacyModule(type: BiometricType): BiometricModule? {
+        internal fun preparedLegacyModule(type: BiometricType): BiometricModule? {
             val deferred = deferredRoutes
             if (type in deferred.excluded) return null
             if (type in deferred.admitted) return admittedDeferredRoute(type)?.module

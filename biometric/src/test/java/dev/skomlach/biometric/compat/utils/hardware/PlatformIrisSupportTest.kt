@@ -42,6 +42,17 @@ class PlatformIrisSupportTest {
     }
 
     @Test
+    fun `explicit OEM Iris setting disambiguates devices that also have Face and fingerprint`() {
+        assertEquals(PlatformIrisSupport.SUPPORTED, resolve(IRIS, hasFaceAndFingerprint = true) {
+            error("WEAK explicitly names Iris")
+        })
+        assertEquals(PlatformIrisSupport.SUPPORTED, resolve("Unknown weak label", hasFaceAndFingerprint = true) {
+            "Розпізнавання райдужки"
+        })
+        assertEquals(PlatformIrisSupport.UNKNOWN, resolve(IRIS, hasIrisSensor = false))
+    }
+
+    @Test
     fun `missing labels and temporary errors do not rule out Iris`() {
         assertEquals(
             PlatformIrisSupport.UNSUPPORTED,
@@ -62,18 +73,42 @@ class PlatformIrisSupportTest {
 
     @Test
     fun `a current Iris button and successful status are both needed to report enrollment`() {
-        assertTrue(isIrisEnrollmentAdvertised(PlatformIrisSupport.SUPPORTED, BIOMETRICS, BIOMETRICS) {
+        assertTrue(isIrisEnrollmentAdvertised(PlatformIrisSupport.SUPPORTED, BIOMETRICS, BIOMETRICS, true) {
             BiometricManager.BIOMETRIC_SUCCESS
         })
-        assertFalse(isIrisEnrollmentAdvertised(PlatformIrisSupport.SUPPORTED, BIOMETRICS, BIOMETRICS) {
+        assertFalse(isIrisEnrollmentAdvertised(PlatformIrisSupport.SUPPORTED, BIOMETRICS, BIOMETRICS, true) {
             BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
         })
-        assertFalse(isIrisEnrollmentAdvertised(PlatformIrisSupport.SUPPORTED, FINGERPRINT, BIOMETRICS) {
+        assertFalse(isIrisEnrollmentAdvertised(PlatformIrisSupport.SUPPORTED, FINGERPRINT, BIOMETRICS, true) {
             BiometricManager.BIOMETRIC_SUCCESS
         })
-        assertFalse(isIrisEnrollmentAdvertised(PlatformIrisSupport.UNKNOWN, BIOMETRICS, BIOMETRICS) {
+        assertFalse(isIrisEnrollmentAdvertised(PlatformIrisSupport.UNKNOWN, BIOMETRICS, BIOMETRICS, true) {
             BiometricManager.BIOMETRIC_SUCCESS
         })
+    }
+
+    @Test
+    fun `explicit Iris button can establish enrollment without a recognized OEM setting name`() {
+        val unknown = PlatformIrisSupport.UNKNOWN
+        assertTrue(isIrisEnrollmentAdvertised(unknown, IRIS, null, hasIrisSensor = true) {
+            BiometricManager.BIOMETRIC_SUCCESS
+        })
+        assertFalse(isIrisEnrollmentAdvertised(unknown, IRIS, null, hasIrisSensor = true) {
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+        })
+        assertFalse(isIrisEnrollmentAdvertised(unknown, IRIS, null, hasIrisSensor = false) {
+            error("An Iris sensor must be advertised")
+        })
+        assertFalse(isIrisEnrollmentAdvertised(unknown, "Use face or iris", null, hasIrisSensor = true) {
+            error("A combined button cannot establish Iris enrollment")
+        })
+    }
+
+    @Test
+    fun `explicit Iris support alone cannot attribute an ambiguous biometric button to Iris`() {
+        assertFalse(isIrisEnrollmentAdvertised(
+            PlatformIrisSupport.SUPPORTED, BIOMETRICS, null, hasIrisSensor = true
+        ) { error("A generic label requires Iris evidence at this strength") })
     }
 
     @Test
@@ -120,5 +155,6 @@ class PlatformIrisSupportTest {
         const val FACE = "Use face"
         const val FINGERPRINT = "Use fingerprint"
         const val BIOMETRICS = "Use biometrics"
+        const val IRIS = "Use iris"
     }
 }

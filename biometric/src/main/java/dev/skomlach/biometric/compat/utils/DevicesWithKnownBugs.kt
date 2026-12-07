@@ -100,22 +100,27 @@ object DevicesWithKnownBugs {
         }
 
     val isMissedBiometricUI: Boolean
-        get() {
-            // Recheck provider revision/enabled state even on a cache hit (package updates/settings).
-            val provider = CheckBiometricUI.provider(appContext)
-            val explicitBug = hasExplicitMissingBiometricUiBug
-            val inputs = configurationInputs() + listOf(provider.name, provider.revision.orEmpty(),
-                provider.enabled.toString(), explicitBug.toString())
-            val cacheableProvider = provider.revision != null && provider.enabled != null
-            if (cacheableProvider) capabilityCache.get("isMissedBiometricUI", inputs)?.toBooleanStrictOrNull()?.let { return it }
-            val availability = CheckBiometricUI.availability(appContext, provider)
-            val missing = explicitBug || availability == BiometricUiAvailability.UNAVAILABLE
-            // Do not turn a cold resource reader or missing package visibility into a permanent false.
-            if (cacheableProvider && (explicitBug || availability != BiometricUiAvailability.UNKNOWN)) {
-                capabilityCache.put("isMissedBiometricUI", inputs, missing.toString())
-            }
-            return missing
+        get() = isMissingBiometricUiWithWorkarounds(CheckBiometricUI.provider(appContext))
+
+    internal fun isMissingBiometricUiWithWorkarounds(provider: CheckBiometricUI.Provider): Boolean {
+        // Recheck provider revision/enabled state even on a cache hit (package updates/settings).
+        val explicitBug = hasExplicitMissingBiometricUiBug
+        val inputs = configurationInputs() + listOf(provider.name, provider.revision.orEmpty(),
+            provider.enabled.toString(), explicitBug.toString())
+        val cacheableProvider = provider.revision != null && provider.enabled != null
+        if (cacheableProvider) capabilityCache.get("isMissedBiometricUI", inputs)?.toBooleanStrictOrNull()?.let { return it }
+        val availability = if (explicitBug) {
+            BiometricUiAvailability.UNAVAILABLE
+        } else {
+            CheckBiometricUI.availability(appContext, provider)
         }
+        val missing = availability.confirmedUnavailable
+        // Do not turn a cold resource reader or missing package visibility into a permanent false.
+        if (cacheableProvider && availability != BiometricUiAvailability.UNKNOWN) {
+            capabilityCache.put("isMissedBiometricUI", inputs, missing.toString())
+        }
+        return missing
+    }
 
     internal val fingerprintSensor: FingerprintSensorEvidence
         get() {

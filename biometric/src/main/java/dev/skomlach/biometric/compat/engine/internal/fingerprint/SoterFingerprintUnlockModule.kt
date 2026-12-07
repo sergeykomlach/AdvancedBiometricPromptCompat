@@ -181,7 +181,8 @@ class SoterFingerprintUnlockModule @SuppressLint("WrongConstant") constructor(pr
                     signalObject,
                     callback,
                     ExecutorHelper.handler,
-                    bundle ?: throw IllegalArgumentException("Bundle should be not NULL")
+                    // Soter uses FingerprintManager with empty extras, preserving the fingerprint result type.
+                    android.os.Bundle.EMPTY
                 )
                 return
             } catch (e: Throwable) {

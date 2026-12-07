@@ -187,7 +187,7 @@ class MultiWindowSupport private constructor(
     }
 
     val isLaunchedFromBubble: Boolean
-        get() = currentWindowState().isLaunchedFromBubble
+        get() = isInBubbleTask || isActivityLaunchedFromBubble(hostActivity)
 
     val isInPictureInPicture: Boolean
         get() = currentWindowState().isPictureInPicture

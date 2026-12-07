@@ -90,7 +90,7 @@ private fun isActivityInPictureInPicture(activity: Activity?): Boolean {
     }
 }
 
-private fun isActivityLaunchedFromBubble(activity: Activity?): Boolean {
+internal fun isActivityLaunchedFromBubble(activity: Activity?): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         runCatching { activity?.isLaunchedFromBubble == true }.getOrDefault(false)
     } else {

@@ -77,6 +77,16 @@ private fun hasDistinctFrameworkBiometricLabels(
 ): Boolean = !faceLabel.isNullOrBlank() && !fingerprintLabel.isNullOrBlank() &&
         !biometricLabel.isNullOrBlank() && setOf(faceLabel, fingerprintLabel, biometricLabel).size == 3
 
+private fun hasExplicitIrisLabel(label: String?): Boolean {
+    if (label.isNullOrBlank()) return false
+    val iris = BiometricPromptHardware.BiometricLexicon.match(label, BiometricType.BIOMETRIC_IRIS)
+    val normalizedLabel = " ${iris.normalizedSource} "
+    val namesIris = iris.score >= 3 || iris.matchedTokens.any { " $it " in normalizedLabel }
+    return namesIris &&
+            !BiometricPromptHardware.BiometricLexicon.match(label, BiometricType.BIOMETRIC_FACE).matched &&
+            !BiometricPromptHardware.BiometricLexicon.match(label, BiometricType.BIOMETRIC_FINGERPRINT).matched
+}
+
 internal enum class SystemFaceEnrollment {
     ENROLLED, NOT_ENROLLED, UNAVAILABLE_TO_APPS, UNKNOWN;
 
@@ -117,17 +127,15 @@ internal fun resolvePlatformIrisSupport(
     strongSettingName: () -> String? = { null },
     weakAuthStatus: () -> Int? = { null }
 ): PlatformIrisSupport {
-    if (hasDistinctFrameworkBiometricLabels(faceLabel, fingerprintLabel, biometricLabel)) {
-        if (settingName == faceLabel || settingName == fingerprintLabel) {
-            return PlatformIrisSupport.UNSUPPORTED
-        }
-        // AOSP also uses the generic label for the Face + fingerprint combination.
-        if (hasIrisSensor && !hasFaceAndFingerprint &&
-            (settingName == biometricLabel || strongSettingName() == biometricLabel)
-        ) {
-            return PlatformIrisSupport.SUPPORTED
-        }
+    val distinctLabels = hasDistinctFrameworkBiometricLabels(faceLabel, fingerprintLabel, biometricLabel)
+    fun indicatesIris(label: String?): Boolean = hasExplicitIrisLabel(label) ||
+            (distinctLabels && !hasFaceAndFingerprint && label == biometricLabel)
+
+    if (hasIrisSensor && indicatesIris(settingName)) return PlatformIrisSupport.SUPPORTED
+    if (distinctLabels && (settingName == faceLabel || settingName == fingerprintLabel)) {
+        return PlatformIrisSupport.UNSUPPORTED
     }
+    if (hasIrisSensor && indicatesIris(strongSettingName())) return PlatformIrisSupport.SUPPORTED
     return if (settingName == null && weakAuthStatus() == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE) {
         PlatformIrisSupport.UNSUPPORTED
     } else PlatformIrisSupport.UNKNOWN
@@ -136,10 +144,12 @@ internal fun resolvePlatformIrisSupport(
 internal fun isIrisEnrollmentAdvertised(
     appSupport: PlatformIrisSupport,
     buttonLabel: String?,
-    biometricLabel: String?,
+    genericIrisLabel: String?,
+    hasIrisSensor: Boolean,
     authStatus: () -> Int
-): Boolean = appSupport == PlatformIrisSupport.SUPPORTED &&
-        !biometricLabel.isNullOrBlank() && buttonLabel == biometricLabel &&
+): Boolean = hasIrisSensor && (hasExplicitIrisLabel(buttonLabel) ||
+        (appSupport == PlatformIrisSupport.SUPPORTED &&
+            !genericIrisLabel.isNullOrBlank() && buttonLabel == genericIrisLabel)) &&
         authStatus() == BiometricManager.BIOMETRIC_SUCCESS
 
 internal fun resolvePlatformFaceEnrollment(
@@ -898,8 +908,12 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             val strong = BiometricManager.Authenticators.BIOMETRIC_STRONG
             val weakStrings = manager.getStrings(weak)
             val strongStrings by lazy(LazyThreadSafetyMode.NONE) { manager.getStrings(strong) }
+            val weakSettingName = weakStrings?.settingName?.toString()
+            val strongSettingName by lazy(LazyThreadSafetyMode.NONE) { strongStrings?.settingName?.toString() }
             val weakAuthStatus by lazy(LazyThreadSafetyMode.NONE) { manager.canAuthenticate(weak) }
             val biometricLabel = frameworkBiometricLabel(context, "biometric_app_setting_name")
+            val faceLabel = frameworkBiometricLabel(context, "face_app_setting_name")
+            val fingerprintLabel = frameworkBiometricLabel(context, "fingerprint_app_setting_name")
             val pm = context.packageManager
             val hasFaceAndFingerprint = hasIrisSensor &&
                     (pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) ||
@@ -907,23 +921,32 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
                     (pm.hasSystemFeature(PackageManager.FEATURE_FACE) ||
                         findRelatedSystemFeatures(pm, "face", emptyList()).isNotEmpty())
             val support = resolvePlatformIrisSupport(
-                settingName = weakStrings?.settingName?.toString(),
-                faceLabel = frameworkBiometricLabel(context, "face_app_setting_name"),
-                fingerprintLabel = frameworkBiometricLabel(context, "fingerprint_app_setting_name"),
+                settingName = weakSettingName,
+                faceLabel = faceLabel,
+                fingerprintLabel = fingerprintLabel,
                 biometricLabel = biometricLabel,
                 hasIrisSensor = hasIrisSensor,
                 hasFaceAndFingerprint = hasFaceAndFingerprint,
-                strongSettingName = { strongStrings?.settingName?.toString() },
+                strongSettingName = { strongSettingName },
                 weakAuthStatus = { weakAuthStatus }
             )
-            val enrollmentAdvertised = support == PlatformIrisSupport.SUPPORTED && runCatching {
-                isIrisEnrollmentAdvertised(support, weakStrings?.buttonLabel?.toString(), biometricLabel) {
-                    weakAuthStatus
-                } || isIrisEnrollmentAdvertised(support, strongStrings?.buttonLabel?.toString(), biometricLabel) {
-                    manager.canAuthenticate(strong)
-                }
+            val genericIrisLabel = biometricLabel.takeIf {
+                // Other modalities can also explain a generic button. Require Iris evidence at the same strength.
+                !hasFaceAndFingerprint && hasDistinctFrameworkBiometricLabels(faceLabel, fingerprintLabel, it)
+            }
+            val enrollmentAdvertised = hasIrisSensor && runCatching {
+                isIrisEnrollmentAdvertised(
+                    support, weakStrings?.buttonLabel?.toString(),
+                    genericIrisLabel.takeIf { it == weakSettingName }, hasIrisSensor
+                ) { weakAuthStatus } || isIrisEnrollmentAdvertised(
+                    support, strongStrings?.buttonLabel?.toString(),
+                    genericIrisLabel.takeIf { it == strongSettingName }, hasIrisSensor
+                ) { manager.canAuthenticate(strong) }
             }.getOrDefault(false)
-            IrisPromptEvidence(support, enrollmentAdvertised)
+            IrisPromptEvidence(
+                if (enrollmentAdvertised) PlatformIrisSupport.SUPPORTED else support,
+                enrollmentAdvertised
+            )
         }.getOrDefault(IrisPromptEvidence())
 
         private fun detectIris(context: Context): Result {

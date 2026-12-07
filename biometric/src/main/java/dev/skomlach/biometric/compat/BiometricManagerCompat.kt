@@ -32,8 +32,10 @@ import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
 import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
+import dev.skomlach.biometric.compat.impl.resolveLegacyFingerprintUi
+import dev.skomlach.biometric.compat.impl.silentAuthTypes
 import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
-import dev.skomlach.biometric.compat.utils.DevicesWithKnownBugs
+import dev.skomlach.biometric.compat.utils.CheckBiometricUI
 import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
@@ -161,13 +163,16 @@ object BiometricManagerCompat {
                         ).readyForEnroll
             }
         }
-        val list = allAvailableTypes.filter {
-            !((it == BiometricType.BIOMETRIC_FINGERPRINT || it == BiometricType.BIOMETRIC_ANY)
-                    && DevicesWithKnownBugs.hasUnderDisplayFingerprint)
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        if (fingerprint !in allAvailableTypes) return allAvailableTypes.isNotEmpty()
+        val module = LegacyBiometric.getSelectedBiometricModule(fingerprint, biometricAuthRequest.provider, enroll = false)
+        val ui = module?.let {
+            val hostMode = resolveFrameworkFingerprintWindowMode(AndroidContext.activity)
+            val provider = CheckBiometricUI.provider(AndroidContext.appContext)
+            resolveLegacyFingerprintUi(it, provider.availabilityWithoutPromptLayout.confirmedUnavailable,
+                verifiedFrameworkOwner = FrameworkFingerprintUiProfile.readVerifiedOwners().ownerFor(hostMode)).decision
         }
-
-        return list.isNotEmpty()
-
+        return silentAuthTypes(allAvailableTypes, biometricAuthRequest.confirmation, ui).isNotEmpty()
     }
 
 
