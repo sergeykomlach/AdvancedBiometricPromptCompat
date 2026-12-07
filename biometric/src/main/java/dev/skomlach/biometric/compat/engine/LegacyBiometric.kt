@@ -142,11 +142,12 @@ object LegacyBiometric {
         maintainSoftwareModules { it.resetPermanentLockOut() }
     }
 
-    internal fun resetSoftwarePermanentLockOutForDevice(onlyIfDiscovered: Boolean): Boolean =
+    internal fun resetSoftwarePermanentLockOutForDevice(onlyIfDiscovered: Boolean, isActive: () -> Boolean): Boolean =
         synchronized(softwareMaintenanceLock) {
+            if (!isActive()) return@synchronized false
             SoftwareBiometricPromptRegistry.maintain(AndroidContext.appContext, onlyIfDiscovered) {
-                it.resetPermanentLockOutDurably()
-            }
+                if (isActive()) it.resetPermanentLockOutDurably(isActive)
+            } && isActive()
         }
 
     fun resetSoftwareLockOut() {
@@ -374,8 +375,13 @@ object LegacyBiometric {
     }
 
     fun updateBiometricEnrollChanged() {
+        updateBiometricEnrollChanged { true }
+    }
+
+    internal fun updateBiometricEnrollChanged(isActive: () -> Boolean) {
+        if (!isActive()) return
         selectedModules().forEach { module ->
-            (module as? AbstractBiometricModule)?.updateBiometricEnrollChanged()
+            (module as? AbstractBiometricModule)?.updateBiometricEnrollChanged(isActive)
         }
     }
 

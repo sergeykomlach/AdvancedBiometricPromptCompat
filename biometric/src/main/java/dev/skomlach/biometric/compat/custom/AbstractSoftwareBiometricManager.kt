@@ -66,7 +66,7 @@ abstract class AbstractSoftwareBiometricManager {
         private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
         private const val KEY_LOCKOUT_END_TIMESTAMP = "lockout_end_timestamp"
         private const val KEY_PERMANENT_LOCKOUT_COUNT = "permanent_lockout_count"
-        private val durableReset = ThreadLocal<Boolean>()
+        private val durableReset = ThreadLocal<() -> Boolean>()
     }
 
     open val priority: Int = PRIORITY_BELOW_SYSTEM_HARDWARE
@@ -105,9 +105,9 @@ abstract class AbstractSoftwareBiometricManager {
     abstract fun resetLockOut()
     abstract fun resetPermanentLockOut()
 
-    internal fun resetPermanentLockOutDurably() {
+    internal fun resetPermanentLockOutDurably(isActive: () -> Boolean) {
         val previous = durableReset.get()
-        durableReset.set(true)
+        durableReset.set(isActive)
         try {
             resetPermanentLockOut()
         } finally {
@@ -137,8 +137,10 @@ abstract class AbstractSoftwareBiometricManager {
     }
 
     protected fun resetPermanentLockoutState(prefs: SharedPreferences): Unit = synchronized(prefs) {
+        val credentialReset = durableReset.get()
+        if (credentialReset?.invoke() == false) return@synchronized
         runProtectedStorageMaintenance({
-            if (durableReset.get() == true) throw it
+            if (credentialReset != null) throw it
             LogCat.logException(it)
         }) {
             prefs.editProtected {

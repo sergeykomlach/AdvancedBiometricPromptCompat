@@ -36,6 +36,10 @@ The existing behavior-first UI presentation is retained. After supplemental beha
 
 ANY/ALL operate on selected routes for the requested modalities, not on every SDK registered in the process. Priority selects among admissible candidates; priority never establishes trust. Software metadata is declared by the provider and is not independent attestation.
 
+For `ALL` authentication, `AUTO` prefers an eligible sensor-specific hardware adapter when one is
+available. If a required factor can only use the platform prompt, authentication fails with
+`UNSUPPORTED_AUTHENTICATION_TYPE` because the platform result carries no sensor identity.
+
 ## Explicit behavior authorization
 
 For a deliberately lower-assurance operation, both the role and floor must permit behavior:

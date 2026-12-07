@@ -469,19 +469,14 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         if (requiresSensorSpecificRoute(
             builder.getBiometricAuthRequest().type,
             builder.getPrimaryAvailableTypes().any { builder.selectedRoute(it)?.usesBiometricPromptHardware == true }
+        ) || softwareEnrollTargetsAtStart.isEmpty() && !canConfirmSystemModalities(
+            builder.getBiometricAuthRequest().confirmation, nativePrimaryTypes
         )) {
             callback?.onFailed(setOf(AuthenticationResult(
                 builder.getBiometricAuthRequest().type,
                 reason = AuthenticationFailureReason.UNSUPPORTED_AUTHENTICATION_TYPE,
                 description = builder.getContext().getString(R.string.biometriccompat_modality_unverifiable)
             )))
-            return
-        }
-        if (softwareEnrollTargetsAtStart.isEmpty() && !canConfirmSystemModalities(builder.getBiometricAuthRequest().confirmation, builder.getPrimaryAvailableTypes())) {
-            callback?.onFailed(builder.getPrimaryAvailableTypes().map {
-                AuthenticationResult(it, reason = AuthenticationFailureReason.INTERNAL_ERROR,
-                    description = biometricStartAuthenticationDescription())
-            }.toSet())
             return
         }
         val activity = builder.getActivity()

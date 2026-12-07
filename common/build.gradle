@@ -57,6 +57,16 @@ dependencies {
     testImplementation libs.junit
     testImplementation libs.robolectric
 }
+// Keep bundled catalogues within BoundedWebResponse's runtime read limit.
+def deviceAssetMaxBytes = 10 * 1024 * 1024
+def replaceDeviceAsset = { File source, File target ->
+    try {
+        Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+        Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
 //https://github.com/allendavis-official/gsmarena-scraper
 ext.gsmarenaScrapeAndCopy = { ->
     File projectRoot = project.projectDir
@@ -80,8 +90,8 @@ ext.gsmarenaScrapeAndCopy = { ->
     // ---- copy result ----
     File result = new File(projectRoot, "gsmarena_specifications.json")
 
-    if (!result.exists())
-        throw new GradleException("gsmarena_specifications.json not generated")
+    if (!result.isFile() || result.length() > deviceAssetMaxBytes)
+        throw new GradleException("Missing or oversized GSMArena specifications")
 
     File assetsDir = file("${project.projectDir}/src/main/assets/devices")
 
@@ -103,11 +113,7 @@ ext.gsmarenaScrapeAndCopy = { ->
     def temporary = Files.createTempFile(assetsDir.toPath(), "specifications-", ".tmp")
     try {
         Files.copy(result.toPath(), temporary, StandardCopyOption.REPLACE_EXISTING)
-        try {
-            Files.move(temporary, outFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
-            Files.move(temporary, outFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
+        replaceDeviceAsset(temporary.toFile(), outFile)
     } finally {
         Files.deleteIfExists(temporary)
     }
@@ -178,9 +184,8 @@ ext.downloadToAssetsByUrl = { String urlStr, String expectedSha256 = null ->
         fileName = path.tokenize("/").last()
     }
 
-    // Basic sanity: if still empty or looks like a directory
-    if (!fileName || fileName.trim().isEmpty()) {
-        throw new GradleException("Could not extract file name from URL: ${urlStr}")
+    if (!(fileName ==~ /[A-Za-z0-9_-]+\.json/)) {
+        throw new GradleException("Invalid device asset file name")
     }
 
     File assetsDir = file("${project.projectDir}/src/main/assets/devices")
@@ -191,11 +196,6 @@ ext.downloadToAssetsByUrl = { String urlStr, String expectedSha256 = null ->
         throw new GradleException("Failed to create assets dir: ${assetsDir.absolutePath}")
     }
 
-    // Delete old file if exists
-    if (outFile.exists() && !outFile.delete()) {
-        throw new GradleException("Failed to delete existing file: ${outFile.absolutePath}")
-    }
-
     println("Downloading: ${urlStr}")
     println("To: ${outFile.absolutePath}")
 
@@ -204,43 +204,43 @@ ext.downloadToAssetsByUrl = { String urlStr, String expectedSha256 = null ->
     conn.readTimeout = 60_000
     conn.setRequestProperty("User-Agent", "Gradle")
 
+    def temporary = Files.createTempFile(assetsDir.toPath(), "device-dataset-", ".tmp")
     try {
         conn.inputStream.withCloseable { input ->
-            Files.copy(input, outFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            byte[] bytes = input.readNBytes(deviceAssetMaxBytes + 1)
+            if (bytes.length > deviceAssetMaxBytes) {
+                throw new GradleException("Device dataset exceeds runtime size limit: ${fileName}")
+            }
+            Files.write(temporary, bytes)
         }
-    } catch (Exception e) {
-        throw new GradleException("Download failed: ${urlStr} -> ${outFile.absolutePath}", e)
-    }
-
-    if (!outFile.exists() || outFile.length() == 0) {
-        throw new GradleException("Downloaded file is missing or empty: ${outFile.absolutePath}")
-    }
-    if (expectedSha256) {
-        String actualSha256 = sha256Hex(outFile)
-        if (!actualSha256.equalsIgnoreCase(expectedSha256)) {
-            outFile.delete()
-            throw new GradleException(
-                    "SHA-256 mismatch for ${urlStr}: expected ${expectedSha256}, got ${actualSha256}"
-            )
+        if (expectedSha256 && !sha256Hex(temporary.toFile()).equalsIgnoreCase(expectedSha256)) {
+            throw new GradleException("SHA-256 mismatch for ${urlStr}")
         }
+        def data = new groovy.json.JsonSlurper().parse(temporary.toFile())
+        def isNamed = { row -> row instanceof Map && row.name instanceof String && !row.name.isBlank() }
+        boolean valid = fileName == "by_model.json"
+                ? data instanceof Map && data.any { model, entries ->
+                    !model.isBlank() && entries instanceof List && entries.any(isNamed)
+                }
+                : data instanceof List && data.any { isNamed(it) && it.brand && it.specs instanceof Map }
+        if (!valid) {
+            throw new GradleException("Invalid device dataset: ${fileName}")
+        }
+        replaceDeviceAsset(temporary.toFile(), outFile)
+    } finally {
+        Files.deleteIfExists(temporary)
     }
 
     return outFile
 }
 
-afterEvaluate {
-    boolean refreshDeviceAssets = (findProperty("refreshDeviceAssets") ?: "false").toString().toBoolean()
-    if (refreshDeviceAssets) {
-        android.libraryVariants.configureEach { v ->
-            if (v.buildType.name == "release") {
-                v.assemble.doFirst {
-                    //Devices list refresh is explicit to keep release builds reproducible.
-                    downloadToAssetsByUrl("https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true")
-                    downloadToAssetsByUrl("https://github.com/nowrom/devices/blob/main/devices.json?raw=true")
-                    gsmarenaScrapeAndCopy()
-                }
-            }
-        }
+tasks.register("refreshDeviceAssets") {
+    group = "maintenance"
+    description = "Refreshes the checked-in device catalogues and GSMArena specifications."
+    doLast {
+        downloadToAssetsByUrl("https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true")
+        downloadToAssetsByUrl("https://github.com/nowrom/devices/blob/main/devices.json?raw=true")
+        gsmarenaScrapeAndCopy()
     }
 }
 // Publishing

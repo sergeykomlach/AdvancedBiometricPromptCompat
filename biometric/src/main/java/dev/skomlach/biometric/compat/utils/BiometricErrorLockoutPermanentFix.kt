@@ -19,7 +19,6 @@
 
 package dev.skomlach.biometric.compat.utils
 
-import android.content.SharedPreferences
 import android.os.SystemClock
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
@@ -30,9 +29,7 @@ import kotlin.concurrent.withLock
 object BiometricErrorLockoutPermanentFix {
     private const val TS_PREF = "user_unlock_device"
     private const val PENDING_RESET = "pending_provider_reset"
-    private val sharedPreferences: SharedPreferences =
-        getPreferences("BiometricCompat_ErrorLockoutPermanentFix")
-    private val lock = ReentrantLock()
+    private val store = BiometricLockoutPreferences(getPreferences("BiometricCompat_ErrorLockoutPermanentFix"))
     private val resetLock = ReentrantLock()
 
     fun setBiometricSensorPermanentlyLocked(type: BiometricType) {
@@ -40,73 +37,70 @@ object BiometricErrorLockoutPermanentFix {
     }
 
     internal fun setBiometricSensorPermanentlyLocked(type: BiometricType, isActive: () -> Boolean) {
-        lock.withLock {
-            if (!isActive()) return
-            sharedPreferences.edit()
-                .putBoolean(TS_PREF + "-" + type.name, false)
-                .putLong(TS_PREF + "-" + type.name + "-uptime", SystemClock.uptimeMillis())
-                .apply()
+        val key = TS_PREF + "-" + type.name
+        val uptimeKey = "$key-uptime"
+        store.record(key, uptimeKey, isActive = isActive) {
+            putBoolean(key, false)
+            putLong(uptimeKey, SystemClock.uptimeMillis())
         }
     }
 
-    fun isRebootDetected(): Boolean = lock.withLock { isRebootDetectedLocked() }
-
-    private fun isRebootDetectedLocked(): Boolean {
+    fun isRebootDetected(): Boolean {
         val uptime = SystemClock.uptimeMillis()
-        return sharedPreferences.all.any { (key, value) ->
-            key.endsWith("-uptime") && value is Long && uptime < value
+        return store.read {
+            all.any { (key, value) -> key.endsWith("-uptime") && value is Long && uptime < value }
         }
     }
 
-    fun resetBiometricSensorPermanentlyLocked() {
+    fun resetBiometricSensorPermanentlyLocked() = resetLock.withLock {
+        resetLocked(onlyIfDiscovered = false) { true }
+    }
+
+    internal fun resetBiometricSensorPermanentlyLocked(isActive: () -> Boolean) {
         resetLock.withLock {
-            persistResetLocked()
-            finishResetLocked(onlyIfDiscovered = false)
+            resetLocked(onlyIfDiscovered = false, persistPendingReset = false, isActive)
         }
     }
 
     // BOOT_COMPLETED may cold-start only our receiver, before the providers have been discovered.
     internal fun resetAfterBoot() = resetLock.withLock {
-        persistResetLocked()
-        finishResetLocked(onlyIfDiscovered = true)
+        resetLocked(onlyIfDiscovered = true) { true }
     }
 
     internal fun resetIfRebooted(): Boolean = resetLock.withLock {
-        val needsReset = lock.withLock {
-            sharedPreferences.getBoolean(PENDING_RESET, false) || isRebootDetectedLocked()
-        }
+        val needsReset = store.read { getBoolean(PENDING_RESET, false) } || isRebootDetected()
         if (!needsReset) return false
-        persistResetLocked()
-        finishResetLocked(onlyIfDiscovered = true)
+        resetLocked(onlyIfDiscovered = true) { true }
         true
     }
 
-    private fun persistResetLocked() = lock.withLock {
-        check(sharedPreferences.edit().putBoolean(PENDING_RESET, true).commit()) {
-            "Could not persist biometric lockout reset"
+    private fun resetLocked(
+        onlyIfDiscovered: Boolean,
+        persistPendingReset: Boolean = true,
+        isActive: () -> Boolean
+    ) {
+        if (!isActive()) return
+        val temporaryBefore = BiometricLockoutFix.snapshotDeviceLockout()
+        val permanentBefore = store.snapshot().toMutableMap()
+        // Boot recovery is durable. A prompt-owned reset must not leave a new retry marker after cancellation.
+        if (persistPendingReset) {
+            if (!store.record(PENDING_RESET, isActive = isActive, durable = true) { putBoolean(PENDING_RESET, true) }) return
+            permanentBefore[PENDING_RESET] = store.snapshot()[PENDING_RESET]
         }
-    }
-
-    private fun finishResetLocked(onlyIfDiscovered: Boolean) {
-        val before = lock.withLock { sharedPreferences.all }
-        if (!LegacyBiometric.resetSoftwarePermanentLockOutForDevice(onlyIfDiscovered)) return
-        BiometricLockoutFix.clearDeviceLockout()
-        lock.withLock {
-            val current = sharedPreferences.all
-            val editor = sharedPreferences.edit()
-            before.forEach { (key, value) -> if (current[key] == value) editor.remove(key) }
-            if (!editor.commit()) {
-                // SharedPreferences can publish failed writes in-memory. Retain a retry marker
-                // in this process as well as the persisted reset request.
-                sharedPreferences.edit().putBoolean(PENDING_RESET, true).apply()
-                error("Could not complete biometric lockout reset")
+        if (!LegacyBiometric.resetSoftwarePermanentLockOutForDevice(onlyIfDiscovered, isActive)) return
+        BiometricLockoutFix.clearDeviceLockout(temporaryBefore, isActive)
+        try {
+            store.clear(permanentBefore, isActive, durable = true)
+        } catch (error: IllegalStateException) {
+            // Retain a retry marker even if the failed commit already cleared it in memory.
+            if (PENDING_RESET in permanentBefore) {
+                store.record(PENDING_RESET, isActive = { true }) { putBoolean(PENDING_RESET, true) }
             }
+            throw error
         }
     }
 
-    fun isBiometricSensorPermanentlyLocked(type: BiometricType): Boolean {
-        return lock.withLock {
-            !sharedPreferences.getBoolean(TS_PREF + "-" + type.name, true)
-        }
+    fun isBiometricSensorPermanentlyLocked(type: BiometricType): Boolean = store.read {
+        !getBoolean(TS_PREF + "-" + type.name, true)
     }
 }

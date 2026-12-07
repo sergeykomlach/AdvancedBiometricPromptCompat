@@ -140,15 +140,20 @@ class LegacyHardware(authRequest: BiometricAuthRequest) : AbstractHardware(authR
         }
 
     override fun updateBiometricEnrollChanged() {
+        updateBiometricEnrollChanged { true }
+    }
+
+    internal fun updateBiometricEnrollChanged(isActive: () -> Boolean) {
+        if (!isActive()) return
         if (biometricAuthRequest.type == BiometricType.BIOMETRIC_ANY) {
-            LegacyBiometric.updateBiometricEnrollChanged()
+            LegacyBiometric.updateBiometricEnrollChanged(isActive)
             return
         }
         LegacyBiometric.getAvailableBiometricModules(
             biometricAuthRequest.type,
             biometricAuthRequest.provider
         ).forEach {
-            (it as? AbstractBiometricModule)?.updateBiometricEnrollChanged()
+            (it as? AbstractBiometricModule)?.updateBiometricEnrollChanged(isActive)
         }
     }
 

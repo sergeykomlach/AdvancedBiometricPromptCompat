@@ -34,7 +34,9 @@ import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
 import dev.skomlach.biometric.compat.engine.internal.EnrollmentSnapshot
 import dev.skomlach.biometric.compat.engine.internal.FingerprintEnrollmentReader
+import dev.skomlach.biometric.compat.impl.awaitNativePromptLockout
 import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
+import dev.skomlach.biometric.compat.utils.BiometricLockoutFix
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.misc.ExecutorHelper
@@ -213,17 +215,20 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)
         private var selfCanceled = false
+        private var lockoutPending = false
 
         @Deprecated("Deprecated in Java")
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
             if (!isAuthenticationCurrent(listener)) return
+            val code = if (errMsgId < 1000) errMsgId else errMsgId % 1000
+            if (lockoutPending && code != FingerprintManager.FINGERPRINT_ERROR_USER_CANCELED) return
             d("$name.onAuthenticationError: $errMsgId-$errString")
             val tmp = System.currentTimeMillis()
-            if (tmp - errorTs <= skipTimeout)
+            if (!lockoutPending && tmp - errorTs <= skipTimeout)
                 return
             errorTs = tmp
             var failureReason = AuthenticationFailureReason.UNKNOWN
-            when (if (errMsgId < 1000) errMsgId else errMsgId % 1000) {
+            when (code) {
                 FingerprintManager.FINGERPRINT_ERROR_NO_FINGERPRINTS -> failureReason =
                     AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED
 
@@ -234,10 +239,10 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
                     AuthenticationFailureReason.HARDWARE_UNAVAILABLE
 
                 FingerprintManager.FINGERPRINT_ERROR_LOCKOUT_PERMANENT -> {
-                    BiometricErrorLockoutPermanentFix.setBiometricSensorPermanentlyLocked(
-                        biometricMethod.biometricType
-                    )
-                    failureReason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE
+                    recordLockout(permanent = true) {
+                        handleFailure(AuthenticationFailureReason.HARDWARE_UNAVAILABLE, errMsgId, errString)
+                    }
+                    return
                 }
 
                 FingerprintManager.FINGERPRINT_ERROR_UNABLE_TO_PROCESS -> failureReason =
@@ -250,9 +255,10 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
                     AuthenticationFailureReason.TIMEOUT
 
                 FingerprintManager.FINGERPRINT_ERROR_LOCKOUT -> {
-                    if (!isAuthenticationCurrent(listener)) return
-                    lockout()
-                    failureReason = AuthenticationFailureReason.LOCKED_OUT
+                    recordLockout(permanent = false) {
+                        handleFailure(AuthenticationFailureReason.LOCKED_OUT, errMsgId, errString)
+                    }
+                    return
                 }
 
                 FingerprintManager.FINGERPRINT_ERROR_USER_CANCELED -> {
@@ -294,6 +300,32 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
                     return
                 }
             }
+            handleFailure(failureReason, errMsgId, errString)
+        }
+
+        private fun recordLockout(permanent: Boolean, onSettled: () -> Unit) {
+            lockoutPending = true
+            awaitNativePromptLockout(
+                keepHandoffOpen = {},
+                ownsAttempt = { isAuthenticationActive(listener) && cancellationSignal?.isCanceled != true },
+                record = { canRecord ->
+                    if (permanent) {
+                        BiometricErrorLockoutPermanentFix.setBiometricSensorPermanentlyLocked(
+                            biometricMethod.biometricType, canRecord
+                        )
+                    } else if (!isLockOut) {
+                        BiometricLockoutFix.lockout(biometricMethod.biometricType, canRecord)
+                    }
+                }
+            ) { result ->
+                lockoutPending = false
+                result.onFailure { e(it) }
+                onSettled()
+            }
+        }
+
+        private fun handleFailure(failureReason: AuthenticationFailureReason, errMsgId: Int, errString: CharSequence?) {
+            if (!isAuthenticationCurrent(listener)) return
             if (restartCauseTimeout(failureReason)) {
                 selfCanceled = true
                 cancellationSignal?.cancel()
@@ -313,29 +345,32 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
                         authenticateInternal(biometricCryptoObject, listener, restartPredicate)
                     }, skipTimeout.toLong())
                 } else {
-                    if (mutableListOf(
-                            AuthenticationFailureReason.SENSOR_FAILED,
-                            AuthenticationFailureReason.AUTHENTICATION_FAILED
-                        ).contains(failureReason)
-                    ) {
-                        if (!isAuthenticationCurrent(listener)) return
-                        lockout()
-                        failureReason = AuthenticationFailureReason.LOCKED_OUT
-                    }
-                    listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                    if (!isAuthenticationCurrent(listener)) return
-                    postCancelTask(listener) {
-                        if (cancellationSignal?.isCanceled == false) {
-                            selfCanceled = true
-                            listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                            cancelAuthentication(listener)
+                    when (failureReason) {
+                        AuthenticationFailureReason.SENSOR_FAILED,
+                        AuthenticationFailureReason.AUTHENTICATION_FAILED -> recordLockout(permanent = false) {
+                            reportTerminalFailure(AuthenticationFailureReason.LOCKED_OUT, errMsgId, errString)
                         }
+                        else -> reportTerminalFailure(failureReason, errMsgId, errString)
                     }
                 }
         }
 
+        private fun reportTerminalFailure(reason: AuthenticationFailureReason, errorCode: Int, message: CharSequence?) {
+            if (!isAuthenticationCurrent(listener)) return
+            listener?.onFailure(tag(), reason, message ?: authenticationErrorWithCodeDescription(errorCode))
+            if (!isAuthenticationCurrent(listener)) return
+            postCancelTask(listener) {
+                if (cancellationSignal?.isCanceled == false) {
+                    selfCanceled = true
+                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
+                    cancelAuthentication(listener)
+                }
+            }
+        }
+
         @Deprecated("Deprecated in Java")
         override fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?) {
+            if (lockoutPending) return
             if (helpString.isNullOrBlank()) return
             d("$name.onAuthenticationHelp: $helpMsgId-$helpString")
             listener?.onHelp(helpString)
@@ -343,6 +378,7 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
 
         @Deprecated("Deprecated in Java")
         override fun onAuthenticationSucceeded(result: FingerprintManager.AuthenticationResult?) {
+            if (lockoutPending || !isAuthenticationActive(listener)) return
             d("$name.onAuthenticationSucceeded: $result; Crypto=${result?.cryptoObject}")
             val tmp = System.currentTimeMillis()
             if (tmp - errorTs <= skipTimeout || tmp - authCallTimestamp.get() <= skipTimeout)
@@ -360,6 +396,7 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
 
         @Deprecated("Deprecated in Java")
         override fun onAuthenticationFailed() {
+            if (lockoutPending) return
             d("$name.onAuthenticationFailed: ")
             listener?.onFailure(tag(), AuthenticationFailureReason.AUTHENTICATION_FAILED, null)
         }

@@ -55,6 +55,7 @@ import dev.skomlach.biometric.compat.engine.internal.EnrollmentRollbackSession
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
 import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
 import dev.skomlach.biometric.compat.impl.AuthenticationUiBackend
+import dev.skomlach.biometric.compat.impl.canConfirmSystemModalities
 import dev.skomlach.biometric.compat.impl.BiometricPromptApi28Impl
 import dev.skomlach.biometric.compat.impl.BiometricPromptGenericImpl
 import dev.skomlach.biometric.compat.impl.BehaviorFirstBiometricPromptImpl
@@ -107,8 +108,8 @@ import dev.skomlach.common.protection.HookDetection
 import dev.skomlach.common.storage.SharedPreferenceProvider
 import dev.skomlach.common.statusbar.StatusBarTools
 import dev.skomlach.common.translate.LocalizationHelper
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import java.nio.charset.Charset
 import java.util.Collections
 import java.util.concurrent.TimeUnit
@@ -121,6 +122,7 @@ import java.util.concurrent.atomic.AtomicLong
 class BiometricPromptCompat private constructor(private val builder: Builder) {
     companion object {
         private const val PREFLIGHT_STATUS_TIMEOUT_MS = 5_000L
+        private const val TERMINAL_STATUS_TIMEOUT_MS = 5_000L
         private const val EXTRA_VOICE_SAMPLE_RATE = "voice.sample_rate"
         private const val EXTRA_VOICE_PCM_FLOAT = "voice.pcm_float"
         private const val EXTRA_VOICE_EMBEDDING = "voice.embedding"
@@ -775,7 +777,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         timeoutMillis: Long? = if (activeCompletion == null) PREFLIGHT_STATUS_TIMEOUT_MS else null,
         onSuccess: (T) -> Unit
     ) {
-        val ownsFlow = { isCurrentAuthFlow(authFlowId) }
+        val ownsFlow = authFlowOwner(authFlowId)
         val deliver: (Result<T>) -> Unit = { result ->
             result.fold(onSuccess) { error ->
                 BiometricLoggerImpl.e(error)
@@ -882,6 +884,11 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             val types = builder.prepareRoutes()
             val request = builder.getBiometricAuthRequest()
             val blocker = when {
+                !builder.enroll && request.confirmation == BiometricConfirmation.ALL &&
+                    !canConfirmSystemModalities(request.confirmation,
+                        builder.getAuthenticationExecutionTypes().filter {
+                            builder.selectedRoute(it)?.usesBiometricPromptHardware == true
+                        }) -> AuthenticationFailureReason.UNSUPPORTED_AUTHENTICATION_TYPE
                 request.api == BiometricApi.LEGACY_API &&
                     request.type == BiometricType.BIOMETRIC_FACE &&
                     request.provider == BiometricProviderType.COMBINED &&
@@ -1114,14 +1121,13 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 var activityViewWatcher = createActivityViewWatcher()
 
                 var hadUi = false
-                var enrollmentSucceeded = false
+                var authenticationSucceeded = false
                 val setupFlow = builder.enroll
                 val enrollmentPublication = if (setupFlow) EnrollmentPublication() else null
-                var enrollmentCommitted = false
-                var enrollmentCommitFailed = false
+                val enrollmentCommitted = AtomicBoolean(false)
+                val cleanupTimedOut = AtomicBoolean(false)
                 var successCredentialGeneration: Long? = null
                 var successfulSoftwareRoutes = emptySet<SoftwareBiometricModule>()
-                var credentialReset: Job? = null
                 val lastKnownOrientation = AtomicInteger(0)
                 val orientationLocked = AtomicBoolean(false)
                 val completion = AuthFlowCompletion(
@@ -1158,41 +1164,51 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                             }
                         }
                     },
-                    release = { finishAuthFlow(authFlowId) },
+                    release = {
+                        enrollmentPublication?.stopObserving()
+                        finishAuthFlow(authFlowId)
+                    },
                     onClosed = { if (hadUi) callbackOuter.onUIClosed() },
                     enrollmentPublication = enrollmentPublication,
+                    scheduleCleanupDeadline = { ExecutorHelper.postDelayed(it, TERMINAL_STATUS_TIMEOUT_MS) },
+                    removeCleanupDeadline = ExecutorHelper::removeCallbacks,
+                    onCleanupTimeout = { cleanupTimedOut.set(true) },
                     afterCleanup = { complete ->
+                        val enrollments = if (setupFlow) builder.detachEnrollmentSession() else null
+                        val ownsFlow = authFlowOwner(authFlowId)
+                        val acceptedRoutes = successfulSoftwareRoutes
+                        val acceptedCredential = successCredentialGeneration
                         val stillOwned = {
-                            isCurrentAuthFlow(authFlowId) && builder.hasLiveAuthHost() &&
-                                successfulSoftwareRoutes.none { it.runtime?.isRetired == true } &&
-                                isCredentialAccessibilityCurrent(successCredentialGeneration, A11yDetection.settingsGeneration)
+                            !cleanupTimedOut.get() && ownsFlow() &&
+                                credentialHost.get()?.let { !it.isFinishing && !it.isDestroyed } == true &&
+                                enrollmentPublication?.isCanceled != true &&
+                                acceptedRoutes.none { it.runtime?.isRetired == true } &&
+                                isCredentialAccessibilityCurrent(acceptedCredential, A11yDetection.settingsGeneration)
                         }
-                        val succeeded = enrollmentSucceeded && stillOwned()
-                        val pendingReset = credentialReset
-                        if (pendingReset != null || succeeded || builder.hasTrackedEnrollments()) {
+                        val succeeded = authenticationSucceeded && stillOwned()
+                        if (succeeded || enrollments?.hasTrackedProviders() == true) {
+                            val request = builder.getBiometricAuthRequest()
                             ExecutorHelper.scope.launch {
                                 try {
-                                    // Cancellation must keep this generation reserved while its reset runs.
-                                    pendingReset?.join()
-                                    enrollmentCommitted = try {
-                                        builder.finishEnrollSession(succeeded) {
-                                            stillOwned() && enrollmentPublication?.claim() != false
-                                        }
-                                    } catch (error: Exception) {
-                                        enrollmentCommitFailed = true
-                                        BiometricLoggerImpl.e(error, "Software biometric enrollment commit failed")
-                                        false
-                                    }
-                                    if (enrollmentCommitted || (!setupFlow && succeeded)) {
+                                    enrollments?.let { session ->
                                         runCatching {
-                                            val request = builder.getBiometricAuthRequest()
-                                            if (request.api != BiometricApi.AUTO) {
-                                                HardwareAccessImpl.getInstance(request).updateBiometricEnrollChanged()
-                                            } else {
-                                                HardwareAccessImpl.getInstance(request.withApi(BiometricApi.BIOMETRIC_API))
-                                                    .updateBiometricEnrollChanged()
-                                                HardwareAccessImpl.getInstance(request.withApi(BiometricApi.LEGACY_API))
-                                                    .updateBiometricEnrollChanged()
+                                            session.finish(
+                                                succeeded = succeeded && stillOwned(),
+                                                stillOwned = { stillOwned() && enrollmentPublication?.claim() != false },
+                                                onPublished = { enrollmentCommitted.set(true) }
+                                            )
+                                        }.onFailure { error ->
+                                            BiometricLoggerImpl.e(error, "Software biometric enrollment commit failed")
+                                        }
+                                    }
+                                    if (stillOwned() && (enrollmentCommitted.get() || (!setupFlow && succeeded))) {
+                                        runCatching {
+                                            val apis = if (request.api == BiometricApi.AUTO) {
+                                                listOf(BiometricApi.BIOMETRIC_API, BiometricApi.LEGACY_API)
+                                            } else listOf(request.api)
+                                            apis.forEach { api ->
+                                                if (stillOwned()) HardwareAccessImpl.getInstance(request.withApi(api))
+                                                    .updateBiometricEnrollChanged(stillOwned)
                                             }
                                         }.onFailure { BiometricLoggerImpl.e(it) }
                                     }
@@ -1201,7 +1217,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                 }
                             }
                         } else {
-                            builder.finishEnrollSession(succeeded)
+                            enrollments?.finish(succeeded = false)
                             complete()
                         }
                     }
@@ -1297,41 +1313,37 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                             // The credential stage is closing while the protected reset runs.
                             activityViewWatcher?.resetListeners()
                             activityViewWatcher = null
-                            credentialReset = ExecutorHelper.scope.launch {
-                                var retryBiometrics = false
-                                try {
-                                    if (isCurrentAuthFlow(authFlowId)) {
-                                        runCatching {
-                                            BiometricErrorLockoutPermanentFix.resetBiometricSensorPermanentlyLocked()
-                                        }.onFailure { BiometricLoggerImpl.e(it) }
-                                    if (!credentialOnly && !userSelectedDeviceCredential && isCurrentAuthFlow(authFlowId)) {
-                                            retryBiometrics = checkHardware() == AuthenticationFailureReason.UNKNOWN
-                                        }
+                            val tryBiometrics = !credentialOnly && !userSelectedDeviceCredential
+                            val promptOwner = WeakReference(this@BiometricPromptCompat)
+                            val ownsFlow = authFlowOwner(authFlowId)
+                            readFlowStatus(authFlowId, callbackOuter, read = {
+                                val canReset = {
+                                    ownsFlow() && promptOwner.get()?.activeCompletion?.isFinishing() == false &&
+                                        isCredentialAccessibilityCurrent(credentialGeneration, A11yDetection.settingsGeneration)
+                                }
+                                runCatching {
+                                    BiometricErrorLockoutPermanentFix.resetBiometricSensorPermanentlyLocked(canReset)
+                                }.onFailure { BiometricLoggerImpl.e(it) }
+                                tryBiometrics && canReset() && runCatching {
+                                    promptOwner.get()?.checkHardware() == AuthenticationFailureReason.UNKNOWN
+                                }.onFailure { BiometricLoggerImpl.e(it) }.getOrDefault(false)
+                            }, timeoutMillis = TERMINAL_STATUS_TIMEOUT_MS) { retryBiometrics ->
+                                restarting = false
+                                if (credentialGeneration != A11yDetection.settingsGeneration) {
+                                    onCanceled(untrustedAccessibilityResults())
+                                } else if (activeCredentialHost() == null) {
+                                    cancelCurrentFlow()
+                                } else if (retryBiometrics || builder.allowsCredentialOnlyCompletion()) {
+                                    finishSuccess(result, retryBiometrics, credentialGeneration)
+                                } else {
+                                    val description = builder.getContext().getString(
+                                        R.string.biometriccompat_authentication_trust_required
+                                    )
+                                    val failure = builder.availableTypesForCancellation().mapTo(LinkedHashSet()) {
+                                        AuthenticationResult(it, reason = AuthenticationFailureReason.INSUFFICIENT_TRUST,
+                                            description = description)
                                     }
-                                } catch (e: Exception) {
-                                    BiometricLoggerImpl.e(e)
-                                } finally {
-                                    postWhileActive {
-                                        restarting = false
-                                        if (credentialGeneration != A11yDetection.settingsGeneration) {
-                                            onCanceled(untrustedAccessibilityResults())
-                                        } else if (activeCredentialHost() != null) {
-                                            if (retryBiometrics || builder.allowsCredentialOnlyCompletion()) {
-                                                finishSuccess(result, retryBiometrics, credentialGeneration)
-                                            } else {
-                                                val description = builder.getContext().getString(
-                                                    R.string.biometriccompat_authentication_trust_required
-                                                )
-                                                val failure = builder.availableTypesForCancellation().mapTo(LinkedHashSet()) {
-                                                    AuthenticationResult(it, reason = AuthenticationFailureReason.INSUFFICIENT_TRUST,
-                                                        description = description)
-                                                }
-                                                completion.finish { callbackOuter.onFailed(failure) }
-                                            }
-                                        } else {
-                                            cancelCurrentFlow()
-                                        }
-                                    }
+                                    completion.finish { callbackOuter.onFailed(failure) }
                                 }
                             }
                         } else {
@@ -1375,7 +1387,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                         it.cryptoSecurityLevel == CryptoSecurityLevel.HARDWARE_BACKED
                                     }
                                 ) != null
-                            }) { verified ->
+                            }, timeoutMillis = TERMINAL_STATUS_TIMEOUT_MS) { verified ->
                                 restarting = false
                                 if (verified) {
                                     deliverSuccess(confirmed.mapTo(LinkedHashSet()) { AuthenticationResult(it.type) },
@@ -1398,27 +1410,34 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
                     private fun deliverSuccess(delivered: Set<AuthenticationResult>, credentialGeneration: Long?) {
                         val host = builder.getActivity()
-                        if (host == null || successfulSoftwareRoutes.any { it.runtime?.isRetired == true }) {
+                        if (host == null || !host.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+                            successfulSoftwareRoutes.any { it.runtime?.isRetired == true }) {
                             cancelCurrentFlow()
                             return
                         }
-                        enrollmentSucceeded = true
+                        enrollmentPublication?.observeHost(host)
+                        authenticationSucceeded = true
                         successCredentialGeneration = credentialGeneration
                         val accessibilityCancellation = credentialGeneration?.let { untrustedAccessibilityResults() }
+                        val weakHost = WeakReference(host)
                         completion.finish {
-                            if (setupFlow && enrollmentCommitFailed && enrollmentPublication?.isCanceled != true) {
-                                callbackOuter.onFailed(delivered.mapTo(LinkedHashSet()) {
-                                    AuthenticationResult(it.type, reason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE)
-                                })
-                            } else if (!isCredentialAccessibilityCurrent(credentialGeneration, A11yDetection.settingsGeneration)) {
+                            val owner = weakHost.get()
+                            if (!isCredentialAccessibilityCurrent(credentialGeneration, A11yDetection.settingsGeneration)) {
                                 callbackOuter.onCanceled(accessibilityCancellation.orEmpty())
-                            } else if (host.isDestroyed || host.isFinishing ||
-                                successfulSoftwareRoutes.any { it.runtime?.isRetired == true } ||
-                                (setupFlow && !enrollmentCommitted)
+                            } else if (owner == null || owner.isDestroyed || owner.isFinishing ||
+                                !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+                                enrollmentPublication?.isCanceled == true ||
+                                successfulSoftwareRoutes.any { it.runtime?.isRetired == true }
                             ) {
                                 callbackOuter.onCanceled(emptyEffectiveBiometricCancellationResults(
                                     delivered.mapNotNullTo(LinkedHashSet()) { it.type }
                                 ))
+                            } else if (setupFlow && !enrollmentCommitted.get()) {
+                                val reason = if (cleanupTimedOut.get()) AuthenticationFailureReason.TIMEOUT
+                                    else AuthenticationFailureReason.HARDWARE_UNAVAILABLE
+                                callbackOuter.onFailed(delivered.mapTo(LinkedHashSet()) {
+                                    AuthenticationResult(it.type, reason = reason)
+                                })
                             } else {
                                 callbackOuter.onSucceeded(delivered)
                             }
@@ -2231,6 +2250,19 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             inProgress = authFlowInProgress.get(),
             canceled = canceledAuthFlowGeneration.get() == authFlowId
         )
+    }
+
+    private fun authFlowOwner(authFlowId: Long): () -> Boolean {
+        val owner = ownedAuthFlowGeneration
+        val canceled = canceledAuthFlowGeneration
+        return {
+            owner.get() == authFlowId && isAuthFlowActive(
+                expectedGeneration = authFlowId,
+                currentGeneration = authFlowGeneration.get(),
+                inProgress = authFlowInProgress.get(),
+                canceled = canceled.get() == authFlowId
+            )
+        }
     }
 
     private fun finishAuthFlow(authFlowId: Long): Boolean {
@@ -3096,13 +3128,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             softwareEnrollments.track(module)
         }
 
-        internal fun hasTrackedEnrollments(): Boolean = softwareEnrollments.hasTrackedProviders()
-
-        internal fun finishEnrollSession(succeeded: Boolean, stillOwned: () -> Boolean = { true }): Boolean {
-            // Persistence can precede success delivery in every UI path, including staged
-            // and silent setup. Commit only when the entire outer setup succeeds.
-            return softwareEnrollments.finish(succeeded, stillOwned)
-        }
+        internal fun detachEnrollmentSession(): EnrollmentRollbackSession<SoftwareBiometricModule> =
+            softwareEnrollments.also { softwareEnrollments = newEnrollmentSession() }
 
         internal fun getEnrolledHardwareScopeTypes(): Set<BiometricType> {
             return getEnrollScopeTypes().filterTo(LinkedHashSet()) { type ->
@@ -3520,7 +3547,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 biometricPromptRoute = biometricPromptRoute,
                 legacyHardwareRoute = legacyHardwareRoute,
                 fallbackRoute = fallbackRoute,
-                requestType = biometricAuthRequest.type
+                requestType = biometricAuthRequest.type,
+                confirmation = if (enroll) BiometricConfirmation.ANY else biometricAuthRequest.confirmation
             )
         }
 
@@ -3622,9 +3650,6 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             if (trustPolicyFlowId != -1L) return authHost?.takeIf { !authHostDestroyed && verifyActivity(it) }
             return resolveActivity()
         }
-
-        internal fun hasLiveAuthHost(): Boolean =
-            !authHostDestroyed && authHost?.let { !it.isDestroyed && !it.isFinishing } == true
 
         fun getContext(): Context {
             return AndroidContext.appContext

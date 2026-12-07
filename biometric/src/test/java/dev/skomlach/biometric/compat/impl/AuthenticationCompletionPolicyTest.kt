@@ -35,9 +35,10 @@ class AuthenticationCompletionPolicyTest {
         assertEquals(AuthenticationCompletion.FAILED, resolveAuthenticationCompletion(BiometricConfirmation.ALL, emptyList(), emptyMap()))
     }
 
-    @Test fun oneSystemResultCannotConfirmMultipleModalities() {
+    @Test fun allRejectsAnUnattributedSystemResultEvenWithOneDetectedModality() {
         assertFalse(canConfirmSystemModalities(BiometricConfirmation.ALL, required))
-        assertTrue(canConfirmSystemModalities(BiometricConfirmation.ALL, listOf(finger)))
+        assertFalse(canConfirmSystemModalities(BiometricConfirmation.ALL, listOf(finger)))
+        assertTrue(canConfirmSystemModalities(BiometricConfirmation.ALL, emptyList()))
         assertTrue(canConfirmSystemModalities(BiometricConfirmation.ANY, required))
     }
 }

@@ -71,6 +71,13 @@ class HardwareAccessImpl private constructor(val biometricAuthRequest: Biometric
         hardwareInfo?.updateBiometricEnrollChanged()
     }
 
+    internal fun updateBiometricEnrollChanged(isActive: () -> Boolean) {
+        when (val hardware = hardwareInfo) {
+            is BiometricPromptHardware -> hardware.updateBiometricEnrollChanged(isActive)
+            is LegacyHardware -> hardware.updateBiometricEnrollChanged(isActive)
+        }
+    }
+
     private var hardwareInfo: HardwareInfo? = null
     val isNewBiometricApi: Boolean
         get() = hardwareInfo !is LegacyHardware

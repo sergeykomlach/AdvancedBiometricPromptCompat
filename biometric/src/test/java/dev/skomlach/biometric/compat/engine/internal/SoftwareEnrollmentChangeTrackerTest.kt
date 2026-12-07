@@ -42,6 +42,20 @@ class SoftwareEnrollmentChangeTrackerTest {
         assertNull(f.legacy)
     }
 
+    @Test fun revokedAcknowledgementDoesNotReplaceTheBaselineAfterAStalledRead() {
+        var active = true
+        val saved = setOf(aliceHash)
+        val tracker = EnrollmentChangeTracker(
+            readSnapshot = { active = false; EnrollmentSnapshot.Available(setOf("bob")) },
+            readBaseline = { saved },
+            readLegacyBaseline = { null },
+            writeBaseline = { fail("A canceled authentication replaced the baseline") },
+            onError = { throw it }
+        )
+
+        assertEquals(EnrollmentChange.UNAVAILABLE, tracker.acknowledge { active })
+    }
+
     @Test fun orderAndDuplicateIdsDoNotReportAChange() {
         val f = Fixture(listOf("alice", "bob"))
         f.tracker.check()

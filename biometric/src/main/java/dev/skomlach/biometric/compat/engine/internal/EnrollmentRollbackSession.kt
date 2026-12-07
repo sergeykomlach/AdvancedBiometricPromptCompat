@@ -20,7 +20,11 @@ internal class EnrollmentRollbackSession<K>(
         return scopes.getOrPut(owner) { start(owner) }
     }
 
-    fun finish(succeeded: Boolean, stillOwned: () -> Boolean = { true }): Boolean {
+    fun finish(
+        succeeded: Boolean,
+        stillOwned: () -> Boolean = { true },
+        onPublished: () -> Unit = {}
+    ): Boolean {
         val pending = synchronized(this) {
             if (finished) return false
             finished = true
@@ -31,12 +35,16 @@ internal class EnrollmentRollbackSession<K>(
             accepted = succeeded && (transaction?.publish(
                 pending.values.mapNotNullTo(LinkedHashSet()) { it.freezeApprovedId() }, stillOwned
             ) ?: stillOwned())
+            if (accepted) {
+                transaction?.close()
+                onPublished()
+            }
             return accepted
         } finally {
             try {
                 pending.forEach { (owner, scope) -> finish(owner, scope, accepted) }
             } finally {
-                transaction?.close()
+                if (!accepted) transaction?.close()
             }
         }
     }

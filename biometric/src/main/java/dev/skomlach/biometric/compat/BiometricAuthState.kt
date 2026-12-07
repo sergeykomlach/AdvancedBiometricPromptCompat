@@ -182,7 +182,8 @@ internal fun pickSelectedBiometricRoute(
     biometricPromptRoute: SelectedBiometricRoute?,
     legacyHardwareRoute: SelectedBiometricRoute?,
     fallbackRoute: SelectedBiometricRoute?,
-    requestType: BiometricType = BiometricType.BIOMETRIC_ANY
+    requestType: BiometricType = BiometricType.BIOMETRIC_ANY,
+    confirmation: BiometricConfirmation = BiometricConfirmation.ANY
 ): SelectedBiometricRoute? {
     val highPrioritySoftwareRoute = fallbackRoute?.takeIf {
         preferHighPrioritySoftware && !preferSystemFaceHardware && it.provider == BiometricProviderType.SOFTWARE
@@ -192,9 +193,9 @@ internal fun pickSelectedBiometricRoute(
         BiometricApi.LEGACY_API -> highPrioritySoftwareRoute ?: legacyHardwareRoute ?: fallbackRoute
         BiometricApi.AUTO -> when {
             highPrioritySoftwareRoute != null -> highPrioritySoftwareRoute
-            // A typed hardware request still needs a sensor-specific backend, but only
-            // after honoring an above-system provider such as ZKFinger.
-            requestType != BiometricType.BIOMETRIC_ANY && legacyHardwareRoute != null -> legacyHardwareRoute
+            legacyHardwareRoute != null &&
+                    (requestType != BiometricType.BIOMETRIC_ANY || confirmation == BiometricConfirmation.ALL) ->
+                legacyHardwareRoute
             else -> biometricPromptRoute ?: legacyHardwareRoute ?: fallbackRoute
         }
     }

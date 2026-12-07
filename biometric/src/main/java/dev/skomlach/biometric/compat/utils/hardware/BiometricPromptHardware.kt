@@ -508,7 +508,11 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
 
     override
     fun updateBiometricEnrollChanged() {
-        EnrollCheckHelper.acknowledge()
+        updateBiometricEnrollChanged { true }
+    }
+
+    internal fun updateBiometricEnrollChanged(isActive: () -> Boolean) {
+        if (isActive()) EnrollCheckHelper.acknowledge(isActive)
     }
 
     private object EnrollCheckHelper {
@@ -555,14 +559,17 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             }
         }
 
-        fun acknowledge() {
+        fun acknowledge(isActive: () -> Boolean) {
             try {
                 val prefs = SharedPreferenceProvider.getPreferences("BiometricPromptHardware")
                 if (!prefs.getBoolean("isBiometricEnrollChanged", false)) return
                 lock.withLock {
-                    if (prefs.getBoolean("isBiometricEnrollChanged", false)) {
+                    if (isActive() && prefs.getBoolean("isBiometricEnrollChanged", false)) {
                         keyStore.load(null)
-                        if (keyStore.containsAlias(KEY_NAME)) keyStore.deleteEntry(KEY_NAME)
+                        val hasKey = keyStore.containsAlias(KEY_NAME)
+                        if (!isActive()) return@withLock
+                        if (hasKey) keyStore.deleteEntry(KEY_NAME)
+                        if (!isActive()) return@withLock
                         prefs.edit { clear() }
                         keyStoreBiometricUnavailableUntil = 0L
                     }

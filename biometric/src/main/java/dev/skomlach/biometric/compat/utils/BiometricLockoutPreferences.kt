@@ -1,0 +1,41 @@
+package dev.skomlach.biometric.compat.utils
+
+import android.content.SharedPreferences
+
+internal class BiometricLockoutPreferences(private val preferences: SharedPreferences) {
+    private val lock = Any()
+    private val revisions = mutableMapOf<String, Any>()
+
+    fun <T> read(block: SharedPreferences.() -> T): T = synchronized(lock) { preferences.block() }
+
+    fun record(
+        vararg keys: String,
+        isActive: () -> Boolean,
+        durable: Boolean = false,
+        write: SharedPreferences.Editor.() -> Unit
+    ): Boolean =
+        synchronized(lock) {
+            if (!isActive()) return@synchronized false
+            val editor = preferences.edit().also(write)
+            val revision = Any()
+            keys.forEach { revisions[it] = revision }
+            if (durable) check(editor.commit()) { "Could not persist biometric lockout" } else editor.apply()
+            true
+        }
+
+    fun snapshot(): Map<String, Any?> = synchronized(lock) {
+        preferences.all.keys.associateWith { revisions[it] }
+    }
+
+    fun clear(snapshot: Map<String, Any?>, isActive: () -> Boolean = { true }, durable: Boolean = false) = synchronized(lock) {
+        if (!isActive()) return@synchronized
+        val editor = preferences.edit()
+        for ((key, revision) in snapshot) {
+            if (revisions[key] === revision) {
+                editor.remove(key)
+                revisions.remove(key)
+            }
+        }
+        if (durable) check(editor.commit()) { "Could not persist biometric lockout reset" } else editor.apply()
+    }
+}

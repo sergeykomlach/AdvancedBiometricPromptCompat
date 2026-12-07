@@ -107,8 +107,9 @@ Offline verification from the repository root:
 python -X utf8 -m unittest discover -s common/tests -p test_gsmarena.py
 ```
 
-The Gradle refresh remains explicitly gated by `refreshDeviceAssets`; normal builds do not
-contact GSMArena. Tests use fixture HTML and mocked HTTP responses, with no live scraping.
+Run `.\gradlew.bat :common:refreshDeviceAssets --console=plain` from the repository root
+to update the bundled catalogues and GSMArena specifications. Run the release build separately
+after the refresh succeeds. Tests use fixture HTML and mocked HTTP responses.
 
 References: [Requests sessions](https://requests.readthedocs.io/en/latest/user/advanced/#session-objects),
 [HTTP Retry-After semantics](https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after).

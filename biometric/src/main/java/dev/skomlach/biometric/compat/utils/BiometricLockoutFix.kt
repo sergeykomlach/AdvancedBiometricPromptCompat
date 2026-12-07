@@ -19,32 +19,28 @@
 
 package dev.skomlach.biometric.compat.utils
 
-import android.content.SharedPreferences
-import androidx.core.content.edit
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
-import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.storage.SharedPreferenceProvider
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
 
 object BiometricLockoutFix {
     //LockOut behavior emulated, because for example Meizu API allow to enroll fingerprint unlimited times
     private const val TS_PREF = "timestamp_"
     private val timeout = TimeUnit.SECONDS.toMillis(31)
-    private val preferences: SharedPreferences =
+    private val store = BiometricLockoutPreferences(
         SharedPreferenceProvider.getPreferences("BiometricCompat_Storage")
-    private val lock = ReentrantLock()
+    )
+
     fun reset() {
-        lock.withLock {
-            preferences.edit { clear() }
-        }
+        store.clear(store.snapshot())
         LegacyBiometric.resetSoftwareLockOut()
     }
 
-    internal fun clearDeviceLockout() = lock.withLock {
-        check(preferences.edit().clear().commit()) { "Could not persist device lockout reset" }
+    internal fun snapshotDeviceLockout(): Map<String, Any?> = store.snapshot()
+
+    internal fun clearDeviceLockout(snapshot: Map<String, Any?>, isActive: () -> Boolean) {
+        store.clear(snapshot, isActive, durable = true)
     }
 
     fun lockout(biometricType: BiometricType) {
@@ -52,35 +48,19 @@ object BiometricLockoutFix {
     }
 
     internal fun lockout(biometricType: BiometricType, isActive: () -> Boolean) {
-        lock.withLock {
-            if (!isActive()) return
-            BiometricLoggerImpl.d("BiometricLockoutFix.setLockout for " + biometricType.name)
-            preferences.edit().putLong(
-                TS_PREF + "-" + biometricType.name,
-                System.currentTimeMillis()
-            ).apply()
+        val key = TS_PREF + "-" + biometricType.name
+        store.record(key, isActive = isActive) {
+            putLong(key, System.currentTimeMillis())
         }
     }
 
-
-    fun isLockOut(biometricType: BiometricType): Boolean {
-        return lock.withLock {
-            val ts = preferences.getLong(TS_PREF + "-" + biometricType.name, 0)
-            if (ts > 0) {
-                if (System.currentTimeMillis() - ts >= timeout) {
-                    preferences.edit()
-                        .putLong(TS_PREF + "-" + biometricType.name, 0).apply()
-                    BiometricLoggerImpl.d("BiometricLockoutFix.lockout is FALSE(1) for " + biometricType.name)
-                    false
-                } else {
-                    BiometricLoggerImpl.d("BiometricLockoutFix.lockout is TRUE for " + biometricType.name)
-                    true
-                }
-            } else {
-                BiometricLoggerImpl.d("BiometricLockoutFix.lockout is FALSE(2) for " + biometricType.name)
-                false
-            }
-        }
+    fun isLockOut(biometricType: BiometricType): Boolean = store.read {
+        val key = TS_PREF + "-" + biometricType.name
+        val timestamp = getLong(key, 0L)
+        if (timestamp <= 0) return@read false
+        if (System.currentTimeMillis() - timestamp < timeout) return@read true
+        store.record(key, isActive = { true }) { putLong(key, 0L) }
+        false
     }
 
 }

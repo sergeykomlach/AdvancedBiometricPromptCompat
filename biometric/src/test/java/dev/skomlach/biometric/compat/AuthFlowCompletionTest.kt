@@ -1,5 +1,8 @@
 package dev.skomlach.biometric.compat
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentCommits
 import dev.skomlach.biometric.compat.engine.internal.EnrollmentRollbackScope
 import dev.skomlach.biometric.compat.engine.internal.EnrollmentRollbackSession
@@ -21,12 +24,44 @@ class AuthFlowCompletionTest {
         assertEnrollmentPublication(canceledBeforeCommit = false)
     }
 
-    private fun assertEnrollmentPublication(canceledBeforeCommit: Boolean) {
+    @Test fun stoppingTheHostRevokesPublicationEvenIfItRestartsBeforeTheWrite() {
+        val host = TestHost()
+        assertEnrollmentPublication(canceledBeforeCommit = true) { _, publication ->
+            publication.observeHost(host)
+            host.lifecycle.currentState = Lifecycle.State.CREATED
+            host.lifecycle.currentState = Lifecycle.State.STARTED
+            assertTrue(publication.isCanceled)
+        }
+    }
+
+    @Test fun aVisiblePausedHostCanStillPublishEnrollment() {
+        val host = TestHost()
+        assertEnrollmentPublication(canceledBeforeCommit = false) { _, publication ->
+            publication.observeHost(host)
+            host.lifecycle.currentState = Lifecycle.State.STARTED
+            assertFalse(publication.isCanceled)
+        }
+    }
+
+    private class TestHost : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry.createUnsafe(this).apply {
+            currentState = Lifecycle.State.RESUMED
+        }
+    }
+
+    private fun assertEnrollmentPublication(
+        canceledBeforeCommit: Boolean,
+        interrupt: ((AuthFlowCompletion, EnrollmentPublication) -> Unit)? = null
+    ) {
         val commits = SoftwareEnrollmentCommits { temporary.root }
         val transaction = commits.newTransaction()
+        var committed = false
         val session = EnrollmentRollbackSession(
             start = { _: String -> EnrollmentRollbackScope(transaction) },
-            finish = { _, scope, succeeded -> scope.finish(succeeded) },
+            finish = { _, scope, succeeded ->
+                if (succeeded) assertTrue(committed)
+                scope.finish(succeeded)
+            },
             transaction = transaction
         )
         val scope = session.track("face")
@@ -38,14 +73,16 @@ class AuthFlowCompletionTest {
         val publication = EnrollmentPublication()
         val queue = ArrayDeque<() -> Unit>()
         val events = mutableListOf<String>()
-        var committed = false
         val completion = AuthFlowCompletion(
             post = queue::addLast, ownsFlow = { true }, cleanup = {},
-            release = { true }, onClosed = { events += "closed" },
+            release = { publication.stopObserving(); true }, onClosed = { events += "closed" },
             enrollmentPublication = publication,
             afterCleanup = { complete ->
                 queue.addLast {
-                    committed = session.finish(succeeded = true, stillOwned = publication::claim)
+                    session.finish(succeeded = true, stillOwned = publication::claim, onPublished = {
+                        assertEquals(SoftwareEnrollmentCommits.Status.VISIBLE, commits.status(id))
+                        committed = true
+                    })
                     queue.addLast(complete)
                 }
             }
@@ -54,7 +91,8 @@ class AuthFlowCompletionTest {
         queue.removeFirst().invoke()
         assertEquals(SoftwareEnrollmentCommits.Status.PENDING, commits.status(id))
 
-        if (canceledBeforeCommit) assertTrue(completion.cancelPendingEnrollment())
+        interrupt?.invoke(completion, publication)
+        if (interrupt == null && canceledBeforeCommit) assertTrue(completion.cancelPendingEnrollment())
         queue.removeFirst().invoke()
         if (!canceledBeforeCommit) assertFalse(completion.cancelPendingEnrollment())
         queue.removeFirst().invoke()
@@ -68,6 +106,38 @@ class AuthFlowCompletionTest {
             assertEquals(SoftwareEnrollmentCommits.Status.VISIBLE, commits.status(id))
             assertEquals(listOf("success", "closed"), events)
         }
+    }
+
+    @Test fun stalledCleanupReleasesTheSlotAndRevokesLatePublication() {
+        val ui = ArrayDeque<() -> Unit>()
+        val deadlines = ArrayDeque<Runnable>()
+        val events = mutableListOf<String>()
+        val publication = EnrollmentPublication()
+        val gate = AtomicBoolean(true)
+        lateinit var completeWork: () -> Unit
+        val completion = AuthFlowCompletion(
+            post = ui::addLast,
+            ownsFlow = gate::get,
+            cleanup = { events += "cleanup" },
+            release = { gate.compareAndSet(true, false) },
+            onClosed = { events += "closed" },
+            enrollmentPublication = publication,
+            afterCleanup = { completeWork = it },
+            scheduleCleanupDeadline = deadlines::addLast,
+            removeCleanupDeadline = { deadlines.remove(it) },
+            onCleanupTimeout = { events += "timeout" }
+        )
+
+        completion.finish { events += "terminal" }
+        ui.removeFirst().invoke()
+        deadlines.removeFirst().run()
+
+        assertTrue(gate.tryStartAuthFlow())
+        assertFalse(publication.claim())
+        completeWork()
+
+        assertEquals(listOf("cleanup", "timeout", "terminal", "closed"), events)
+        assertTrue(gate.get())
     }
 
     @Test fun stalledCredentialStatusClosesTheOwnedFlowAndDropsItsLateResult() {

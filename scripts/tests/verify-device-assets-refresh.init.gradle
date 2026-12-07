@@ -1,0 +1,16 @@
+gradle.taskGraph.whenReady { graph ->
+    def common = gradle.rootProject.project(':common')
+    def refresh = common.tasks.named('refreshDeviceAssets').get()
+    def assemble = common.tasks.named('assembleRelease').get()
+    def bundle = common.tasks.named('bundleReleaseAar').get()
+    if (!graph.hasTask(assemble) || !graph.hasTask(bundle)) {
+        throw new GradleException('Run this check with :common:assembleRelease --dry-run.')
+    }
+    if (graph.hasTask(refresh) || !assemble.actions.isEmpty()) {
+        throw new GradleException('Release assembly must use checked-in device assets.')
+    }
+    if (!refresh.taskDependencies.getDependencies(refresh).isEmpty()) {
+        throw new GradleException('Device asset refresh must run independently of Android build tasks.')
+    }
+    println 'Release assembly and device asset refresh are independent.'
+}

@@ -67,12 +67,15 @@ internal class EnrollmentChangeTracker(
     }
 
     @Synchronized
-    fun acknowledge(): EnrollmentChange = safely {
+    fun acknowledge(isActive: () -> Boolean = { true }): EnrollmentChange = safely {
+        if (!isActive()) return@safely EnrollmentChange.UNAVAILABLE
         when (val snapshot = readSnapshot()) {
             EnrollmentSnapshot.Unsupported -> EnrollmentChange.UNSUPPORTED
             is EnrollmentSnapshot.Unavailable -> EnrollmentChange.UNAVAILABLE
             is EnrollmentSnapshot.Available -> {
-                persist(hashes(snapshot.ids))
+                val baseline = hashes(snapshot.ids)
+                if (!isActive()) return@safely EnrollmentChange.UNAVAILABLE
+                persist(baseline)
                 confirmed(false)
             }
         }

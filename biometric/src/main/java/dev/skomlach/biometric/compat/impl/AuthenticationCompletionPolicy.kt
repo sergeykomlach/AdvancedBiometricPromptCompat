@@ -47,11 +47,11 @@ internal fun resolveApi28Completion(
     ) AuthenticationCompletion.PENDING else completion
 }
 
-// A system prompt reports no individual modality. One success cannot prove both face and finger.
+// Platform availability is an estimate. Even one detected modality cannot identify a system result.
 internal fun canConfirmSystemModalities(
     confirmation: BiometricConfirmation,
     primaryTypes: Collection<BiometricType>
-): Boolean = confirmation != BiometricConfirmation.ALL || primaryTypes.distinct().size <= 1
+): Boolean = confirmation != BiometricConfirmation.ALL || primaryTypes.isEmpty()
 
 internal fun resolveAuthenticationCompletion(
     confirmation: BiometricConfirmation,

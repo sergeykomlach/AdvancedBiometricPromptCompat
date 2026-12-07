@@ -146,9 +146,9 @@ class SoftwareBiometricModule internal constructor(
             EnrollmentChange.UNSUPPORTED -> super.isBiometricEnrollChanged
         }
 
-    override fun updateBiometricEnrollChanged() {
-        if (enrollmentTracker.acknowledge() == EnrollmentChange.UNSUPPORTED) {
-            super.updateBiometricEnrollChanged()
+    override fun updateBiometricEnrollChanged(isActive: () -> Boolean) {
+        if (enrollmentTracker.acknowledge(isActive) == EnrollmentChange.UNSUPPORTED) {
+            super.updateBiometricEnrollChanged(isActive)
         }
     }
 
@@ -158,14 +158,14 @@ class SoftwareBiometricModule internal constructor(
     private var activeSessionToken: SoftwareBiometricSessionToken? = null
     private var requestTrustContext: Bundle? = null
     private var enrollBundle: Bundle? = null
-    private var enrollmentRollbackScope: EnrollmentRollbackScope? = null
+    private val enrollmentRollbackScope = java.util.concurrent.atomic.AtomicReference<EnrollmentRollbackScope?>()
 
     internal fun trackEnrollmentRollback(transaction: SoftwareEnrollmentCommits.Transaction): EnrollmentRollbackScope =
         EnrollmentRollbackScope(transaction.takeIf { manager?.supportsStagedEnrollment == true })
-            .also { enrollmentRollbackScope = it }
+            .also(enrollmentRollbackScope::set)
 
     internal fun finishEnrollmentRollback(scope: EnrollmentRollbackScope, succeeded: Boolean) {
-        if (enrollmentRollbackScope === scope) enrollmentRollbackScope = null
+        enrollmentRollbackScope.compareAndSet(scope, null)
         scope.finish(succeeded)
     }
     private var timeoutRunnable = Runnable {}
@@ -414,7 +414,7 @@ class SoftwareBiometricModule internal constructor(
                         ?: throw IllegalArgumentException("CancellationSignal can't be null")
                 // Recheck after preparation: unavailable templates must never reach the provider.
                 readable.getOrThrow()
-                val scope = enrollmentRollbackScope
+                val scope = enrollmentRollbackScope.get()
                 val enrollmentId = if (bundle?.getBoolean(BundleBuilder.ENROLL, false) == true) {
                     scope?.nextId() ?: provisionalEnrollment { name -> name }
                 } else null

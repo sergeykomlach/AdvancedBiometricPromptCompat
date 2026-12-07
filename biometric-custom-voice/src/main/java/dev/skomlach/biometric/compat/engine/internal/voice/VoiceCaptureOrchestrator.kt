@@ -6,8 +6,10 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Process
 import android.os.SystemClock
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import dev.skomlach.biometric.compat.custom.newSoftwareBiometricWorker
 import dev.skomlach.common.misc.ExecutorHelper
+import java.util.concurrent.Executor
 import kotlin.math.max
 
 internal sealed interface VoiceCaptureOutcome {
@@ -29,10 +31,16 @@ internal class VoiceCaptureOrchestrator(
     private val isPromptActive: () -> Boolean,
     private val onOutcome: (VoiceCaptureOutcome) -> Unit,
     private val streamChunkSize: Int = DEFAULT_STREAM_CHUNK_SIZE,
-    private val maxCaptureWindowMs: Long = DEFAULT_MAX_CAPTURE_WINDOW_MS
+    private val maxCaptureWindowMs: Long = DEFAULT_MAX_CAPTURE_WINDOW_MS,
+    private val worker: Executor = recorderWorker
 ) {
+    private class Capture {
+        val work = SoftwareBiometricWorkSession()
+        lateinit var deadline: Runnable
+    }
+
     @Volatile
-    private var activeCapture: Any? = null
+    private var activeCapture: Capture? = null
     private var recordingLifetime: VoiceRecordingLifetime? = null
 
     @Synchronized
@@ -40,17 +48,21 @@ internal class VoiceCaptureOrchestrator(
         if (activeCapture != null || !isPromptActive()) {
             return
         }
-        val capture = Any().also { activeCapture = it }
-        recorderWorker.execute {
+        val capture = Capture().also { activeCapture = it }
+        capture.deadline = Runnable { finish(capture, VoiceCaptureOutcome.Timeout, stopRecording = true) }
+        // Leave time for the final audio chunk and recorder cleanup on the normal path.
+        mainHandler.postDelayed(capture.deadline, maxCaptureWindowMs + CAPTURE_CLEANUP_GRACE_MS)
+        val queued = capture.work.enqueueCapture(worker) {
             try {
                 record(capture)
             } catch (_: Exception) {
                 dispatch(capture, recorderFailureOutcome())
             }
         }
+        if (!queued) dispatch(capture, recorderFailureOutcome())
     }
 
-    private fun record(capture: Any) {
+    private fun record(capture: Capture) {
         if (activeCapture !== capture) return
         if (!isPromptActive()) {
             dispatch(capture, recorderFailureOutcome())
@@ -144,23 +156,23 @@ internal class VoiceCaptureOrchestrator(
     }
 
     fun cancel() {
+        activeCapture?.let { finish(it, outcome = null, stopRecording = true) }
+    }
+
+    private fun finish(capture: Capture, outcome: VoiceCaptureOutcome?, stopRecording: Boolean) {
         val lifetime = synchronized(this) {
+            if (activeCapture !== capture) return
             activeCapture = null
             recordingLifetime.also { recordingLifetime = null }
         }
-        if (lifetime != null) ExecutorHelper.startOnBackground { lifetime.cancel() }
+        mainHandler.removeCallbacks(capture.deadline)
+        capture.work.cancel()
+        if (stopRecording && lifetime != null) ExecutorHelper.startOnBackground { lifetime.cancel() }
+        if (outcome != null && isPromptActive()) onOutcome(outcome)
     }
 
-    private fun dispatch(capture: Any, outcome: VoiceCaptureOutcome) {
-        mainHandler.post {
-            synchronized(this) {
-                if (activeCapture !== capture) return@post
-                activeCapture = null
-                recordingLifetime = null
-                if (!isPromptActive()) return@post
-                onOutcome(outcome)
-            }
-        }
+    private fun dispatch(capture: Capture, outcome: VoiceCaptureOutcome) {
+        if (activeCapture === capture) mainHandler.post { finish(capture, outcome, stopRecording = false) }
     }
 
     private fun VoiceCaptureDecision.toOutcome(): VoiceCaptureOutcome {
@@ -189,6 +201,7 @@ internal class VoiceCaptureOrchestrator(
         val recorderWorker = newSoftwareBiometricWorker("VoiceCaptureRecorder")
         const val DEFAULT_STREAM_CHUNK_SIZE = 320
         const val DEFAULT_MAX_CAPTURE_WINDOW_MS = 8_000L
+        const val CAPTURE_CLEANUP_GRACE_MS = 1_000L
         const val PCM_SCALE = 32768f
     }
 }

@@ -245,6 +245,23 @@ class SelectedBiometricRouteResolverTest {
     }
 
     @Test
+    fun allPrefersAnAttributableBackendAndKeepsAnUnverifiableFactorForRejection() {
+        val legacy = fingerprintRoute(BiometricProviderType.HARDWARE)
+        val systemPrompt = legacy.copy(usesBiometricPromptHardware = true)
+        for (legacyRoute in listOf(legacy, null)) {
+            assertEquals(legacyRoute ?: systemPrompt, pickSelectedBiometricRoute(
+                requestApi = BiometricApi.AUTO,
+                preferSystemFaceHardware = false,
+                preferHighPrioritySoftware = false,
+                biometricPromptRoute = systemPrompt,
+                legacyHardwareRoute = legacyRoute,
+                fallbackRoute = null,
+                confirmation = BiometricConfirmation.ALL
+            ))
+        }
+    }
+
+    @Test
     fun explicitBiometricApiKeepsSystemPromptDespiteAboveSystemProvider() {
         val systemPrompt = fingerprintRoute(BiometricProviderType.HARDWARE)
             .copy(usesBiometricPromptHardware = true)

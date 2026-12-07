@@ -176,7 +176,11 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
         }
 
     open fun updateBiometricEnrollChanged() {
-        enrollmentTracker.acknowledge()
+        updateBiometricEnrollChanged { true }
+    }
+
+    internal open fun updateBiometricEnrollChanged(isActive: () -> Boolean) {
+        enrollmentTracker.acknowledge(isActive)
     }
 
     protected fun restartCauseTimeout(reason: AuthenticationFailureReason?): Boolean {
