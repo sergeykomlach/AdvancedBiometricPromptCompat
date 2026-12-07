@@ -234,12 +234,12 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                         cancelAuth()
                         return@Runnable
                     }
-                    if (deferredPreparation?.isPending == true || deferredUserActionTypes.isNotEmpty()) {
-                        builder.waitingForAuthWithoutPromptFragment = true
-                    }
                     // Native errors are terminal. Retrying only UI leaves a dead prompt pending;
                     // vendor errors must still allow the independent legacy ANY branch to finish.
                     val report = {
+                        if (deferredPreparation?.isPending == true || deferredUserActionTypes.isNotEmpty()) {
+                            builder.waitingForAuthWithoutPromptFragment = true
+                        }
                         builder.nativeErrorReceivedAt = receivedAt
                         try {
                             checkAuthResult(AuthResult.AuthResultState.FATAL_ERROR, AuthenticationResult(
@@ -254,16 +254,18 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                     val code = if (errorCode < 1000) errorCode else errorCode % 1000
                     val lockedTypes = nativePromptLockoutTypes(code, nativePrimaryTypes)
                     if (lockedTypes.isNotEmpty()) {
-                        readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post,
-                            ::ownsAttempt, {
+                        awaitNativePromptLockout(
+                            keepHandoffOpen = { builder.waitingForAuthWithoutPromptFragment = true },
+                            ownsAttempt = ::ownsAttempt,
+                            record = { canRecord ->
                                 for (type in lockedTypes) {
-                                    if (!ownsAttempt()) break
+                                    if (!canRecord()) break
                                     if (code == BiometricPrompt.ERROR_LOCKOUT) {
                                         if (!BiometricLockoutFix.isLockOut(type)) {
-                                            BiometricLockoutFix.lockout(type, ::ownsAttempt)
+                                            BiometricLockoutFix.lockout(type, canRecord)
                                         }
                                     } else {
-                                        BiometricErrorLockoutPermanentFix.setBiometricSensorPermanentlyLocked(type)
+                                        BiometricErrorLockoutPermanentFix.setBiometricSensorPermanentlyLocked(type, canRecord)
                                     }
                                 }
                             }

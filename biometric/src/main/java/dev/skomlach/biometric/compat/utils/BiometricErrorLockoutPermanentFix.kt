@@ -36,7 +36,12 @@ object BiometricErrorLockoutPermanentFix {
     private val resetLock = ReentrantLock()
 
     fun setBiometricSensorPermanentlyLocked(type: BiometricType) {
+        setBiometricSensorPermanentlyLocked(type) { true }
+    }
+
+    internal fun setBiometricSensorPermanentlyLocked(type: BiometricType, isActive: () -> Boolean) {
         lock.withLock {
+            if (!isActive()) return
             sharedPreferences.edit()
                 .putBoolean(TS_PREF + "-" + type.name, false)
                 .putLong(TS_PREF + "-" + type.name + "-uptime", SystemClock.uptimeMillis())

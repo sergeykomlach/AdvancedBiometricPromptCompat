@@ -192,7 +192,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
 
     internal fun requestDismiss() {
         if (cancelSystemSheetExit()) {
-            if (isAdded && !parentFragmentManager.isStateSaved) dismissNow() else dismissAllowingStateLoss()
+            dismissWithoutAnimation()
             return
         }
         if (isShowing) dismiss() else dismissRequested = true
@@ -200,6 +200,10 @@ class BiometricPromptCompatDialog : DialogFragment() {
 
     internal fun dismissForStageHandoff() {
         dismissingForStageHandoff = true
+        dismissWithoutAnimation()
+    }
+
+    internal fun dismissWithoutAnimation() {
         if (!isAdded) {
             dismissRequested = true
         } else if (parentFragmentManager.isStateSaved) {
@@ -218,7 +222,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
         val finishSelection = {
             if (isAdded && dialog === closingDialog) {
                 onDismissed()
-                if (isAdded && dialog === closingDialog) dismissNow()
+                if (isAdded && dialog === closingDialog) dismissWithoutAnimation()
             }
         }
         if (!animateSystemSheetAway(finishSelection)) finishSelection()

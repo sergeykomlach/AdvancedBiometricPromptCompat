@@ -62,6 +62,7 @@ import dev.skomlach.biometric.compat.impl.BiometricPromptSilentImpl
 import dev.skomlach.biometric.compat.impl.IBiometricPromptImpl
 import dev.skomlach.biometric.compat.impl.InitialSoftwarePreparationWait
 import dev.skomlach.biometric.compat.impl.LegacyFingerprintUi
+import dev.skomlach.biometric.compat.impl.NATIVE_LOCKOUT_STATUS_TIMEOUT_MS
 import dev.skomlach.biometric.compat.impl.canPrepareSoftwareAlongsideNative
 import dev.skomlach.biometric.compat.impl.resolveAuthenticationUiOwner
 import dev.skomlach.biometric.compat.impl.resolveLegacyFingerprintUi
@@ -1458,21 +1459,23 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                             activityViewWatcher?.resetListeners()
                             activityViewWatcher = null
                             val previousLockout = builder.wasPermanentlyLocked()
-                            ExecutorHelper.startOnBackground {
-                                if (!isCurrentAuthFlow(authFlowId)) return@startOnBackground
-                                val retryWithCredential = runCatching {
+                            readOwnedAuthStatusWithDeadline(
+                                ExecutorHelper::startOnBackground, ExecutorHelper::post,
+                                { ExecutorHelper.postDelayed(it, NATIVE_LOCKOUT_STATUS_TIMEOUT_MS) },
+                                ExecutorHelper::removeCallbacks,
+                                { isCurrentAuthFlow(authFlowId) && !completion.isFinishing() },
+                                {
                                     previousLockout != BiometricManagerCompat.isBiometricSensorPermanentlyLocked(
                                         builder.getBiometricAuthRequest()
                                     )
-                                }.onFailure { BiometricLoggerImpl.e(it) }.getOrDefault(false)
-                                postWhileActive {
-                                    detector.resumeFragmentDismiss()
-                                    if (retryWithCredential) {
-                                        builder.setCredentialStage(force = true)
-                                        restartWithCurrentFlow()
-                                    } else {
-                                        completion.finish { callbackOuter.onFailed(canceled) }
-                                    }
+                                }
+                            ) { status ->
+                                detector.resumeFragmentDismiss()
+                                if (status.onFailure { BiometricLoggerImpl.e(it) }.getOrDefault(false)) {
+                                    builder.setCredentialStage(force = true)
+                                    restartWithCurrentFlow()
+                                } else {
+                                    completion.finish { callbackOuter.onFailed(canceled) }
                                 }
                             }
                             return

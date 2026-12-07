@@ -344,7 +344,7 @@ class BiometricPromptCompatDialogImpl(
         if (onFallbackSelected?.invoke(action) != true) return
         if (dialog.isBiometricPageActive) pauseBiometricPage()
         // Release this window/tag before a terminal callback can open a replacement prompt.
-        dialog.dismissNow()
+        dialog.dismissWithoutAnimation()
     }
 
     private val primaryPreparedLegacyModule
