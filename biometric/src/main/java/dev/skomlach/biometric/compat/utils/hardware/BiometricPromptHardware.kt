@@ -64,30 +64,117 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import kotlin.concurrent.withLock
 
-internal enum class SystemFaceEnrollment { ENROLLED, NOT_ENROLLED, UNKNOWN }
+internal enum class PlatformFaceSupport { SUPPORTED, UNSUPPORTED, UNKNOWN }
+
+internal enum class PlatformIrisSupport { SUPPORTED, UNSUPPORTED, UNKNOWN }
+
+private const val FEATURE_SAMSUNG_IRIS = "com.samsung.android.camera.iris"
+
+private fun hasDistinctFrameworkBiometricLabels(
+    faceLabel: String?,
+    fingerprintLabel: String?,
+    biometricLabel: String?
+): Boolean = !faceLabel.isNullOrBlank() && !fingerprintLabel.isNullOrBlank() &&
+        !biometricLabel.isNullOrBlank() && setOf(faceLabel, fingerprintLabel, biometricLabel).size == 3
+
+internal enum class SystemFaceEnrollment {
+    ENROLLED, NOT_ENROLLED, UNAVAILABLE_TO_APPS, UNKNOWN;
+
+    val allowsSoftwareFallback: Boolean
+        get() = this == NOT_ENROLLED || this == UNAVAILABLE_TO_APPS
+}
+
+internal fun resolvePlatformFaceSupport(
+    settingName: String?,
+    faceLabel: String?,
+    fingerprintLabel: String?,
+    biometricLabel: String?,
+    faceIsOnlyPossibleOtherModality: Boolean,
+    strongSettingName: () -> String? = { null },
+    weakAuthStatus: () -> Int? = { null }
+): PlatformFaceSupport {
+    if (hasDistinctFrameworkBiometricLabels(faceLabel, fingerprintLabel, biometricLabel)) {
+        fun supportsFace(label: String?): Boolean =
+            label == faceLabel || (label == biometricLabel && faceIsOnlyPossibleOtherModality)
+
+        if (supportsFace(settingName)) return PlatformFaceSupport.SUPPORTED
+        if (settingName == fingerprintLabel) return PlatformFaceSupport.UNSUPPORTED
+        // A positive STRONG label can disambiguate WEAK. A STRONG exclusion still allows Class 2.
+        if (supportsFace(strongSettingName())) return PlatformFaceSupport.SUPPORTED
+    }
+    return if (settingName == null && weakAuthStatus() == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE) {
+        PlatformFaceSupport.UNSUPPORTED
+    } else PlatformFaceSupport.UNKNOWN
+}
+
+internal fun resolvePlatformIrisSupport(
+    settingName: String?,
+    faceLabel: String?,
+    fingerprintLabel: String?,
+    biometricLabel: String?,
+    hasIrisSensor: Boolean,
+    hasFaceAndFingerprint: Boolean,
+    strongSettingName: () -> String? = { null },
+    weakAuthStatus: () -> Int? = { null }
+): PlatformIrisSupport {
+    if (hasDistinctFrameworkBiometricLabels(faceLabel, fingerprintLabel, biometricLabel)) {
+        if (settingName == faceLabel || settingName == fingerprintLabel) {
+            return PlatformIrisSupport.UNSUPPORTED
+        }
+        // AOSP also uses the generic label for the Face + fingerprint combination.
+        if (hasIrisSensor && !hasFaceAndFingerprint &&
+            (settingName == biometricLabel || strongSettingName() == biometricLabel)
+        ) {
+            return PlatformIrisSupport.SUPPORTED
+        }
+    }
+    return if (settingName == null && weakAuthStatus() == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE) {
+        PlatformIrisSupport.UNSUPPORTED
+    } else PlatformIrisSupport.UNKNOWN
+}
+
+internal fun isIrisEnrollmentAdvertised(
+    appSupport: PlatformIrisSupport,
+    buttonLabel: String?,
+    biometricLabel: String?,
+    authStatus: () -> Int
+): Boolean = appSupport == PlatformIrisSupport.SUPPORTED &&
+        !biometricLabel.isNullOrBlank() && buttonLabel == biometricLabel &&
+        authStatus() == BiometricManager.BIOMETRIC_SUCCESS
 
 internal fun resolvePlatformFaceEnrollment(
     hasFaceSensorSignal: Boolean,
-    faceAuthenticationAdvertised: Boolean
+    faceAuthenticationAdvertised: Boolean,
+    appSupport: PlatformFaceSupport = PlatformFaceSupport.UNKNOWN
 ): SystemFaceEnrollment = when {
     faceAuthenticationAdvertised -> SystemFaceEnrollment.ENROLLED
-    hasFaceSensorSignal -> SystemFaceEnrollment.UNKNOWN
+    appSupport == PlatformFaceSupport.UNSUPPORTED -> SystemFaceEnrollment.UNAVAILABLE_TO_APPS
+    hasFaceSensorSignal || appSupport == PlatformFaceSupport.SUPPORTED -> SystemFaceEnrollment.UNKNOWN
     else -> SystemFaceEnrollment.NOT_ENROLLED
 }
 
-internal fun shouldTrustSystemFaceHardwareSignal(
-    model: String?,
-    hasFaceSensorHint: Boolean,
-    modalityResult: BiometricPromptHardware.BiometricModalityDetector.Result
-): Boolean {
-    val systemConfirmed = modalityResult.hardwarePresent &&
-            modalityResult.confidence != BiometricPromptHardware.BiometricModalityDetector.Confidence.NONE
-    if (systemConfirmed) {
-        return true
-    }
-    return isSamsungDeviceModel(model) &&
-            hasFaceSensorHint &&
-            modalityResult.enrolledLikely
+internal inline fun isPlatformFaceHardwareAvailable(
+    appSupport: PlatformFaceSupport,
+    supportsAppBiometricStrings: Boolean,
+    hasLegacyPlatformFaceEvidence: () -> Boolean,
+    hasLegacySamsungFaceAndIris: () -> Boolean
+): Boolean = when (appSupport) {
+    PlatformFaceSupport.SUPPORTED -> true
+    PlatformFaceSupport.UNSUPPORTED -> false
+    PlatformFaceSupport.UNKNOWN -> (!supportsAppBiometricStrings && hasLegacyPlatformFaceEvidence()) ||
+            hasLegacySamsungFaceAndIris()
+}
+
+internal inline fun isPlatformIrisHardwareAvailable(
+    appSupport: PlatformIrisSupport,
+    supportsAppBiometricStrings: Boolean,
+    hasLegacyPlatformIrisEvidence: () -> Boolean,
+    hasLegacySamsungFaceAndIris: () -> Boolean
+): Boolean = when (appSupport) {
+    PlatformIrisSupport.SUPPORTED -> true
+    PlatformIrisSupport.UNSUPPORTED -> false
+    PlatformIrisSupport.UNKNOWN -> (!supportsAppBiometricStrings && hasLegacyPlatformIrisEvidence()) ||
+            hasLegacySamsungFaceAndIris()
 }
 
 @TargetApi(Build.VERSION_CODES.P)
@@ -260,17 +347,26 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
         )
     }
 
+    internal fun readPlatformFaceSupport(): PlatformFaceSupport =
+        modalityResult(BiometricType.BIOMETRIC_FACE).faceSupport
+
     internal fun readPlatformFaceEnrollment(): SystemFaceEnrollment {
         val result = modalityResult(BiometricType.BIOMETRIC_FACE)
-        val deviceFaceHint = BiometricPromptCompat.deviceInfo?.let {
-            it.hasFaceID() || PixelModelChecker.isPixel8OrNewer(it.model)
-        } == true
+        val deviceFaceHint = BiometricPromptCompat.deviceInfo?.hasFaceID() == true
         // Aggregate prompt status describes eligible app authenticators and cannot establish
         // absence of an OEM face enrollment used only for device unlock.
         return resolvePlatformFaceEnrollment(
             hasFaceSensorSignal = result.hardwarePresent || deviceFaceHint,
-            faceAuthenticationAdvertised = result.enrolledLikely
+            faceAuthenticationAdvertised = result.enrolledLikely,
+            appSupport = result.faceSupport
         )
+    }
+
+    internal fun hasUnattributedPlatformIrisEnrollment(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val result = modalityResult(BiometricType.BIOMETRIC_IRIS)
+        return result.hardwarePresent && result.irisSupport != PlatformIrisSupport.UNSUPPORTED &&
+                !result.enrolledLikely
     }
 
     //OK to check in this way
@@ -288,37 +384,42 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
         type: BiometricType,
         modalityResult: BiometricModalityDetector.Result
     ): Boolean {
+        if (type == BiometricType.BIOMETRIC_FACE) {
+            val device = BiometricPromptCompat.deviceInfo
+            val hasDeviceSensorInfo = device != null && device.sensors.isNotEmpty()
+            val isSamsung = isSamsungDeviceModel(device?.model)
+            return isPlatformFaceHardwareAvailable(
+                appSupport = modalityResult.faceSupport,
+                supportsAppBiometricStrings = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                hasLegacyPlatformFaceEvidence = {
+                    checkDeviceFeature(type, modalityResult) &&
+                        (!hasDeviceSensorInfo || isSamsung || device?.hasFaceID() == true)
+                },
+                hasLegacySamsungFaceAndIris = {
+                    hasDeviceSensorInfo && isSamsung &&
+                        SamsungLegacyBiometricDevices.hasSamsungFaceAndIris(device?.model)
+                }
+            )
+        }
+        if (type == BiometricType.BIOMETRIC_IRIS) {
+            val device = BiometricPromptCompat.deviceInfo
+            val hasDeviceSensorInfo = device != null && device.sensors.isNotEmpty()
+            return isPlatformIrisHardwareAvailable(
+                appSupport = modalityResult.irisSupport,
+                supportsAppBiometricStrings = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                hasLegacyPlatformIrisEvidence = {
+                    checkDeviceFeature(type, modalityResult) &&
+                        (!hasDeviceSensorInfo || device?.hasIrisScanner() == true)
+                },
+                hasLegacySamsungFaceAndIris = {
+                    hasDeviceSensorInfo && isSamsungDeviceModel(device?.model) &&
+                        SamsungLegacyBiometricDevices.hasSamsungFaceAndIris(device?.model)
+                }
+            )
+        }
         BiometricPromptCompat.deviceInfo?.let {
             if (it.sensors.isNotEmpty()) {
                 return when (type) {
-                    BiometricType.BIOMETRIC_FACE -> {
-                        if (isSamsungDeviceModel(it.model)) {
-                            shouldTrustSystemFaceHardwareSignal(
-                                model = it.model,
-                                hasFaceSensorHint = it.hasFaceID(),
-                                modalityResult = modalityResult
-                            ) ||
-                                    SamsungLegacyBiometricDevices.hasSamsungFaceAndIris(
-                                        it.model
-                                    )
-                        } else if (it.model.startsWith("Google Pixel", ignoreCase = true)) {
-                            (it.hasFaceID() && checkDeviceFeature(type, modalityResult)) || PixelModelChecker.isPixel8OrNewer(
-                                it.model
-                            )
-                        } else
-                            it.hasFaceID() && checkDeviceFeature(type, modalityResult)
-                    }
-
-                    BiometricType.BIOMETRIC_IRIS -> {
-                        if (isSamsungDeviceModel(it.model)) {
-                            (it.hasIrisScanner() && checkDeviceFeature(type, modalityResult)) ||
-                                    SamsungLegacyBiometricDevices.hasSamsungFaceAndIris(
-                                        it.model
-                                    )
-                        } else
-                            it.hasIrisScanner() && checkDeviceFeature(type, modalityResult)
-                    }
-
                     BiometricType.BIOMETRIC_VOICE -> it.hasVoiceID() && checkDeviceFeature(type, modalityResult)
                     BiometricType.BIOMETRIC_HEARTRATE -> it.hasHeartrateID() && checkDeviceFeature(
                         type,
@@ -376,33 +477,16 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
     private fun isBiometricEnrolledForType(
         type: BiometricType,
         result: BiometricModalityDetector.Result
-    ): Boolean {
-        if (type == BiometricType.BIOMETRIC_FACE) {
-            return LegacyBiometric.hasEnrolledLegacyFace() || result.enrolledLikely
-        }
-        BiometricPromptCompat.deviceInfo?.let {
-            if (it.sensors.isNotEmpty()) {
-                return when (type) {
-                    BiometricType.BIOMETRIC_IRIS -> {
-                        if (isSamsungDeviceModel(it.model)) {
-                            result.enrolledLikely || isAnyBiometricEnrolled(canAuthenticate)
-                        } else
-                            result.enrolledLikely
-                    }
-
-                    else -> false
-                }
-            }
-        }
-        return when (type) {
-            BiometricType.BIOMETRIC_IRIS -> result.enrolledLikely
-
-            BiometricType.BIOMETRIC_VOICE,
-            BiometricType.BIOMETRIC_HEARTRATE,
-            BiometricType.BIOMETRIC_PALMPRINT -> false
-
-            else -> false
-        }
+    ): Boolean = when (type) {
+        BiometricType.BIOMETRIC_FACE -> LegacyBiometric.hasEnrolledLegacyFace() || result.enrolledLikely
+        BiometricType.BIOMETRIC_IRIS -> result.enrolledLikely || (
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+                BiometricPromptCompat.deviceInfo?.let {
+                    it.sensors.isNotEmpty() && isSamsungDeviceModel(it.model)
+                } == true &&
+                isAnyBiometricEnrolled(canAuthenticate)
+            )
+        else -> false
     }
 
     override val isBiometricEnrollChanged: Boolean
@@ -607,7 +691,9 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             val confidence: Confidence,
             val hardwarePresent: Boolean,
             val enrolledLikely: Boolean,
-            val reasons: List<String> = emptyList()
+            val reasons: List<String> = emptyList(),
+            val faceSupport: PlatformFaceSupport = PlatformFaceSupport.UNKNOWN,
+            val irisSupport: PlatformIrisSupport = PlatformIrisSupport.UNKNOWN
         )
 
         fun detect(context: Context, type: BiometricType): Result {
@@ -728,6 +814,8 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
 
             // Settings labels describe supported hardware even with no face enrolled.
             val enrolledLikely = hasFaceAuthenticationButton(context)
+            val faceSupport = if (enrolledLikely) PlatformFaceSupport.SUPPORTED
+                else readFaceSupport(context, officialFeature)
 
             val confidence = when {
                 officialFeature && faceScore >= 3 -> Confidence.CONFIRMED
@@ -742,15 +830,43 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
                 confidence = confidence,
                 hardwarePresent = hardwarePresent,
                 enrolledLikely = enrolledLikely,
-                reasons = reasons
+                reasons = reasons,
+                faceSupport = faceSupport
             )
         }
+
+        private fun readFaceSupport(context: Context, officialFaceFeature: Boolean): PlatformFaceSupport =
+            runCatching {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@runCatching PlatformFaceSupport.UNKNOWN
+                val manager = BiometricManager.from(context)
+                val weak = BiometricManager.Authenticators.BIOMETRIC_WEAK
+                val settingName = manager.getStrings(weak)?.settingName?.toString()
+
+                // AOSP uses a generic setting name for iris or for multiple modalities.
+                val pm = context.packageManager
+                val faceIsOnlyPossibleOtherModality = officialFaceFeature &&
+                        pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) &&
+                        !pm.hasSystemFeature(PackageManager.FEATURE_IRIS) &&
+                        !pm.hasSystemFeature(FEATURE_SAMSUNG_IRIS) &&
+                        findRelatedSystemFeatures(pm, "iris", emptyList()).isEmpty()
+                resolvePlatformFaceSupport(
+                    settingName,
+                    frameworkBiometricLabel(context, "face_app_setting_name"),
+                    frameworkBiometricLabel(context, "fingerprint_app_setting_name"),
+                    frameworkBiometricLabel(context, "biometric_app_setting_name"),
+                    faceIsOnlyPossibleOtherModality,
+                    strongSettingName = {
+                        manager.getStrings(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                            ?.settingName?.toString()
+                    },
+                    weakAuthStatus = { manager.canAuthenticate(weak) }
+                )
+            }.getOrDefault(PlatformFaceSupport.UNKNOWN)
 
         private fun hasFaceAuthenticationButton(context: Context): Boolean = runCatching {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@runCatching false
             val manager = BiometricManager.from(context)
-            val faceLabel = context.resources.getIdentifier("face_app_setting_name", "string", "android")
-                .takeIf { it != 0 }?.let(context::getText)?.toString()
+            val faceLabel = frameworkBiometricLabel(context, "face_app_setting_name")
             listOf(BiometricManager.Authenticators.BIOMETRIC_WEAK,
                 BiometricManager.Authenticators.BIOMETRIC_STRONG).any { authenticators ->
                 val label = manager.getStrings(authenticators)?.buttonLabel?.toString()
@@ -764,6 +880,52 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             }
         }.getOrDefault(false)
 
+        private fun frameworkBiometricLabel(context: Context, name: String): String? =
+            context.resources.getIdentifier(name, "string", "android")
+                .takeIf { it != 0 }?.let(context::getText)?.toString()
+
+        private data class IrisPromptEvidence(
+            val support: PlatformIrisSupport = PlatformIrisSupport.UNKNOWN,
+            val enrollmentAdvertised: Boolean = false
+        )
+
+        private fun readIrisPromptEvidence(
+            context: Context,
+            hasIrisSensor: Boolean
+        ): IrisPromptEvidence = runCatching {
+            val manager = BiometricManager.from(context)
+            val weak = BiometricManager.Authenticators.BIOMETRIC_WEAK
+            val strong = BiometricManager.Authenticators.BIOMETRIC_STRONG
+            val weakStrings = manager.getStrings(weak)
+            val strongStrings by lazy(LazyThreadSafetyMode.NONE) { manager.getStrings(strong) }
+            val weakAuthStatus by lazy(LazyThreadSafetyMode.NONE) { manager.canAuthenticate(weak) }
+            val biometricLabel = frameworkBiometricLabel(context, "biometric_app_setting_name")
+            val pm = context.packageManager
+            val hasFaceAndFingerprint = hasIrisSensor &&
+                    (pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) ||
+                        findRelatedSystemFeatures(pm, "fingerprint", emptyList()).isNotEmpty()) &&
+                    (pm.hasSystemFeature(PackageManager.FEATURE_FACE) ||
+                        findRelatedSystemFeatures(pm, "face", emptyList()).isNotEmpty())
+            val support = resolvePlatformIrisSupport(
+                settingName = weakStrings?.settingName?.toString(),
+                faceLabel = frameworkBiometricLabel(context, "face_app_setting_name"),
+                fingerprintLabel = frameworkBiometricLabel(context, "fingerprint_app_setting_name"),
+                biometricLabel = biometricLabel,
+                hasIrisSensor = hasIrisSensor,
+                hasFaceAndFingerprint = hasFaceAndFingerprint,
+                strongSettingName = { strongStrings?.settingName?.toString() },
+                weakAuthStatus = { weakAuthStatus }
+            )
+            val enrollmentAdvertised = support == PlatformIrisSupport.SUPPORTED && runCatching {
+                isIrisEnrollmentAdvertised(support, weakStrings?.buttonLabel?.toString(), biometricLabel) {
+                    weakAuthStatus
+                } || isIrisEnrollmentAdvertised(support, strongStrings?.buttonLabel?.toString(), biometricLabel) {
+                    manager.canAuthenticate(strong)
+                }
+            }.getOrDefault(false)
+            IrisPromptEvidence(support, enrollmentAdvertised)
+        }.getOrDefault(IrisPromptEvidence())
+
         private fun detectIris(context: Context): Result {
             val pm = context.packageManager
             val reasons = mutableListOf<String>()
@@ -775,17 +937,6 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             }
             if (officialFeature) reasons += "feature:android.hardware.biometrics.iris"
 
-            val auth = authState(context)
-            val strings = biometricStrings(context)
-            val (irisScore, irisTokens) = scoreLocalizedStrings(
-                strings = strings,
-                type = BiometricType.BIOMETRIC_IRIS
-            )
-
-            if (irisScore >= 3) {
-                reasons += "strings:iris(score=$irisScore,tokens=${irisTokens.joinToString()})"
-            }
-
             val vendorIrisFeature = findRelatedSystemFeatures(
                 pm, "iris", listOf(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -794,23 +945,29 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
                         "android.hardware.biometrics.iris"
                     }
                 )
-            )
+            ) + listOfNotNull(FEATURE_SAMSUNG_IRIS.takeIf { pm.safeHasSystemFeature(it) })
             if (vendorIrisFeature.isNotEmpty()) {
                 reasons += vendorIrisFeature.map { "vendorFeature:$it" }
             }
 
             val hardwarePresent = officialFeature || vendorIrisFeature.isNotEmpty()
-
-            val enrolledLikely = when {
-                irisScore >= 3 && (auth.weakSuccess || auth.strongSuccess) -> true
-                auth.noneEnrolled -> false
-                else -> false
+            val evidence = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                readIrisPromptEvidence(context, hardwarePresent)
+            } else {
+                val (irisScore, irisTokens) =
+                    scoreLocalizedStrings(biometricStrings(context), BiometricType.BIOMETRIC_IRIS)
+                if (irisScore >= 3) {
+                    reasons += "strings:iris(score=$irisScore,tokens=${irisTokens.joinToString()})"
+                }
+                IrisPromptEvidence(
+                    enrollmentAdvertised = irisScore >= 3 &&
+                        authState(context).let { it.weakSuccess || it.strongSuccess }
+                )
             }
 
             val confidence = when {
-                officialFeature && irisScore >= 3 -> Confidence.CONFIRMED
+                evidence.support == PlatformIrisSupport.SUPPORTED -> Confidence.CONFIRMED
                 officialFeature -> Confidence.LIKELY
-                vendorIrisFeature.isNotEmpty() && irisScore >= 3 -> Confidence.LIKELY
                 vendorIrisFeature.isNotEmpty() -> Confidence.HEURISTIC
                 else -> Confidence.NONE
             }
@@ -819,8 +976,9 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
                 type = BiometricType.BIOMETRIC_IRIS,
                 confidence = confidence,
                 hardwarePresent = hardwarePresent,
-                enrolledLikely = enrolledLikely,
-                reasons = reasons
+                enrolledLikely = evidence.enrollmentAdvertised,
+                reasons = reasons,
+                irisSupport = evidence.support
             )
         }
 

@@ -80,8 +80,7 @@ import dev.skomlach.biometric.compat.utils.activityView.ForegroundFeedbackSessio
 import dev.skomlach.biometric.compat.custom.BiometricFeedbackOptions
 import dev.skomlach.biometric.compat.utils.activityView.IconStateHelper
 import dev.skomlach.biometric.compat.utils.appstate.AppBackgroundDetector
-import dev.skomlach.biometric.compat.utils.hardware.BiometricPromptHardware
-import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
+import dev.skomlach.biometric.compat.utils.hardware.PlatformFaceSupport
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.biometric.compat.utils.notification.BiometricNotificationManager
 import dev.skomlach.biometric.compat.utils.themes.DarkLightThemes
@@ -201,8 +200,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     BiometricManagerCompat.getAuthSnapshot(request.withApi(BiometricApi.BIOMETRIC_API)
                         .withProvider(BiometricProviderType.HARDWARE)).state.hardwareDetected
                 val preferSystemFace = request.type == BiometricType.BIOMETRIC_FACE &&
-                    deviceInfo?.model?.let { isSamsungDeviceModel(it) ||
-                        BiometricPromptHardware.PixelModelChecker.isPixel8OrNewer(it) } == true
+                    LegacyBiometric.platformFaceSupport() == PlatformFaceSupport.SUPPORTED
                 isAuthRequestRouteSupported(
                     request, systemHardware, hardware != null, fallback != null,
                     preferSystemFace, (fallback?.priority ?: Int.MIN_VALUE) > BiometricModule.PRIORITY_SYSTEM_HARDWARE
@@ -879,7 +877,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     request.provider == BiometricProviderType.COMBINED &&
                     builder.selectedRoute(request.type) == null &&
                     !LegacyBiometric.hasEnrolledLegacyFace() &&
-                    LegacyBiometric.systemFaceEnrollment() != SystemFaceEnrollment.NOT_ENROLLED ->
+                    !LegacyBiometric.systemFaceEnrollment().allowsSoftwareFallback ->
                     AuthenticationFailureReason.UNSUPPORTED_AUTHENTICATION_TYPE
                 types.isEmpty() -> checkHardware().takeUnless {
                     it == AuthenticationFailureReason.UNKNOWN ||
@@ -2373,7 +2371,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     }
                 }
                 if (!enroll && types.isEmpty() && isNewBiometric &&
-                    BiometricManagerCompat.untypedSystemFaceRoute(biometricAuthRequest) != null
+                    BiometricManagerCompat.untypedSystemBiometricRoute(biometricAuthRequest) != null
                 ) types.add(BiometricType.BIOMETRIC_ANY)
             } else {
                 if (enroll) {
@@ -3528,14 +3526,9 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             return module.priority > BiometricModule.PRIORITY_SYSTEM_HARDWARE
         }
 
-        private fun shouldPreferSystemHardwareFace(type: BiometricType): Boolean {
-            if (type != BiometricType.BIOMETRIC_FACE) {
-                return false
-            }
-            val model = deviceInfo?.model ?: return false
-            return isSamsungDeviceModel(model) ||
-                    BiometricPromptHardware.PixelModelChecker.isPixel8OrNewer(model)
-        }
+        private fun shouldPreferSystemHardwareFace(type: BiometricType): Boolean =
+            type == BiometricType.BIOMETRIC_FACE &&
+                    LegacyBiometric.platformFaceSupport() == PlatformFaceSupport.SUPPORTED
 
         private fun verifyActivity(activity: FragmentActivity): Boolean =
             !activity.isDestroyed && !activity.isFinishing && !activity.supportFragmentManager.isStateSaved

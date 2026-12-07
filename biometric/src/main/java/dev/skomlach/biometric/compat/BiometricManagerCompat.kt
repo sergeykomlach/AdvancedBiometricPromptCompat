@@ -36,6 +36,7 @@ import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
 import dev.skomlach.biometric.compat.utils.DevicesWithKnownBugs
 import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
+import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.storage.SharedPreferenceProvider
@@ -328,7 +329,7 @@ object BiometricManagerCompat {
             val routes = typedSnapshots.flatMap { it.routes }
             val untypedSystemRoute = if (routes.none {
                     it.source == BiometricAuthRouteSource.BIOMETRIC_PROMPT && it.state.available
-                }) untypedSystemFaceRoute(api) else null
+                }) untypedSystemBiometricRoute(api) else null
             return BiometricAuthSnapshot(
                 request = api,
                 routes = routes + listOfNotNull(untypedSystemRoute),
@@ -338,15 +339,19 @@ object BiometricManagerCompat {
         return autoTypedAuthSnapshot(api)
     }
 
-    /** A system success is usable for ANY even when the face enrollment cannot be attributed. */
-    internal fun untypedSystemFaceRoute(request: BiometricAuthRequest): BiometricAuthRouteState? {
+    /** A system success is usable for ANY when enrollment cannot be attributed to a modality. */
+    internal fun untypedSystemBiometricRoute(request: BiometricAuthRequest): BiometricAuthRouteState? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || request.type != BiometricType.BIOMETRIC_ANY ||
             request.confirmation != BiometricConfirmation.ANY || request.api == BiometricApi.LEGACY_API ||
-            request.provider == BiometricProviderType.SOFTWARE ||
-            LegacyBiometric.systemFaceEnrollment() != dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment.UNKNOWN
+            request.provider == BiometricProviderType.SOFTWARE
         ) return null
-        return directAuthRouteState(request.withApi(BiometricApi.BIOMETRIC_API).withProvider(BiometricProviderType.HARDWARE))
-            .takeIf { it.state.available }
+        val systemRequest = request.withApi(BiometricApi.BIOMETRIC_API).withProvider(BiometricProviderType.HARDWARE)
+        val hasUnattributedFace = LegacyBiometric.systemFaceEnrollment() == SystemFaceEnrollment.UNKNOWN
+        if (!hasUnattributedFace &&
+            !HardwareAccessImpl.getInstance(systemRequest.withType(BiometricType.BIOMETRIC_IRIS))
+                .hasUnattributedPlatformIrisEnrollment()
+        ) return null
+        return directAuthRouteState(systemRequest).takeIf { it.state.available }
     }
 
     private fun autoTypedAuthSnapshot(api: BiometricAuthRequest): BiometricAuthSnapshot {

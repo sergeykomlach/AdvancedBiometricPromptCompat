@@ -10,10 +10,11 @@ internal fun isAuthRequestRouteSupported(
     highPriorityFallback: Boolean
 ): Boolean {
     if (request.type == BiometricType.BIOMETRIC_ANY) return true
+    if (request.type == BiometricType.BIOMETRIC_FACE && preferSystemFace) return false
     return when (request.api) {
         BiometricApi.BIOMETRIC_API -> false
         BiometricApi.LEGACY_API -> hasLegacyHardware || hasFallbackModule
         BiometricApi.AUTO -> hasLegacyHardware ||
-            (hasFallbackModule && (!hasSystemHardware || (highPriorityFallback && !preferSystemFace)))
+            (hasFallbackModule && (!hasSystemHardware || highPriorityFallback))
     }
 }

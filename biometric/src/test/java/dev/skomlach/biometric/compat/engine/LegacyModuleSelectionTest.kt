@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine
 
+import androidx.biometric.BiometricManager
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.BiometricProviderType
@@ -9,7 +10,9 @@ import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModuleState
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
+import dev.skomlach.biometric.compat.utils.hardware.PlatformFaceSupport
 import dev.skomlach.biometric.compat.utils.hardware.resolvePlatformFaceEnrollment
+import dev.skomlach.biometric.compat.utils.hardware.resolvePlatformFaceSupport
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -102,6 +105,91 @@ class LegacyModuleSelectionTest {
         assertSame(SystemFaceEnrollment.NOT_ENROLLED, resolvePlatformFaceEnrollment(
             hasFaceSensorSignal = false, faceAuthenticationAdvertised = false
         ))
+    }
+
+    @Test
+    fun `fingerprint-only app setting permits FaceTF even with a device face sensor`() {
+        val support = resolvePlatformFaceSupport("Use fingerprint", "Use face", "Use fingerprint", "Use biometrics", true)
+        assertSame(PlatformFaceSupport.UNSUPPORTED, support)
+        val platform = resolvePlatformFaceEnrollment(true, false, support)
+        assertSame(SystemFaceEnrollment.UNAVAILABLE_TO_APPS, platform)
+        val noOemFace = resolveSystemFaceEnrollment(platform, hasLegacyHardware = false) { false }
+        assertFalse(shouldSuppressSoftwareFaceFallback(
+            BiometricType.BIOMETRIC_FACE,
+            BiometricProviderType.COMBINED,
+            BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE
+        ) { noOemFace })
+        assertSame(SystemFaceEnrollment.UNKNOWN, resolveSystemFaceEnrollment(platform, hasLegacyHardware = true) { false })
+    }
+
+    @Test
+    fun `face remains system-owned without an enrollment-specific button label`() {
+        val face = resolvePlatformFaceSupport("Use face", "Use face", "Use fingerprint", "Use biometrics", false)
+        val faceAndFingerprint = resolvePlatformFaceSupport(
+            "Use biometrics", "Use face", "Use fingerprint", "Use biometrics", true
+        )
+        for (support in listOf(face, faceAndFingerprint)) {
+            assertSame(PlatformFaceSupport.SUPPORTED, support)
+            val enrollment = resolvePlatformFaceEnrollment(false, false, support)
+            assertSame(SystemFaceEnrollment.UNKNOWN, enrollment)
+            assertTrue(shouldSuppressSoftwareFaceFallback(
+                BiometricType.BIOMETRIC_FACE,
+                BiometricProviderType.COMBINED,
+                BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE
+            ) { enrollment })
+        }
+    }
+
+    @Test
+    fun `missing or ambiguous framework labels do not establish app face support`() {
+        for (settingName in listOf(null, "Use biometrics", "Unlock the phone")) {
+            assertSame(PlatformFaceSupport.UNKNOWN, resolvePlatformFaceSupport(
+                settingName, "Use face", "Use fingerprint", "Use biometrics", false
+            ))
+        }
+        assertSame(PlatformFaceSupport.UNKNOWN, resolvePlatformFaceSupport(
+            "Use biometrics", "Use face", "Use biometrics", "Use biometrics", true
+        ))
+    }
+
+    @Test
+    fun `strong Face disambiguates a mixed weak label while weak Face is sufficient on its own`() {
+        assertSame(PlatformFaceSupport.SUPPORTED, resolvePlatformFaceSupport(
+            "Use biometrics", "Use face", "Use fingerprint", "Use biometrics", false,
+            strongSettingName = { "Use face" }
+        ))
+        assertSame(PlatformFaceSupport.SUPPORTED, resolvePlatformFaceSupport(
+            "Use face", "Use face", "Use fingerprint", "Use biometrics", false,
+            strongSettingName = { error("Weak Face already establishes app capability") }
+        ))
+        assertSame(PlatformFaceSupport.UNKNOWN, resolvePlatformFaceSupport(
+            "Use biometrics", "Use face", "Use fingerprint", "Use biometrics", false,
+            strongSettingName = { "Use fingerprint" }
+        ))
+    }
+
+    @Test
+    fun `a device with no hardware at the weak threshold can fall back even without fingerprint`() {
+        val support = resolvePlatformFaceSupport(
+            null, "Use face", "Use fingerprint", "Use biometrics", false,
+            weakAuthStatus = { BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE }
+        )
+        assertSame(PlatformFaceSupport.UNSUPPORTED, support)
+        val platform = resolvePlatformFaceEnrollment(true, false, support)
+        assertTrue(resolveSystemFaceEnrollment(platform, hasLegacyHardware = false) { false }.allowsSoftwareFallback)
+
+        for (status in listOf(
+            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE,
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED,
+            BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED
+        )) {
+            val uncertain = resolvePlatformFaceSupport(
+                null, "Use face", "Use fingerprint", "Use biometrics", false,
+                weakAuthStatus = { status }
+            )
+            assertSame(PlatformFaceSupport.UNKNOWN, uncertain)
+            assertFalse(resolvePlatformFaceEnrollment(true, false, uncertain).allowsSoftwareFallback)
+        }
     }
 
     @Test

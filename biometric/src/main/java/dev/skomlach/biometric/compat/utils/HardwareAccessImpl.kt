@@ -26,6 +26,7 @@ import dev.skomlach.biometric.compat.BiometricAuthState
 import dev.skomlach.biometric.compat.utils.hardware.BiometricPromptHardware
 import dev.skomlach.biometric.compat.utils.hardware.HardwareInfo
 import dev.skomlach.biometric.compat.utils.hardware.LegacyHardware
+import dev.skomlach.biometric.compat.utils.hardware.PlatformFaceSupport
 import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
 
 
@@ -89,6 +90,12 @@ class HardwareAccessImpl private constructor(val biometricAuthRequest: Biometric
 
     internal fun readPlatformFaceEnrollment(): SystemFaceEnrollment =
         (hardwareInfo as? BiometricPromptHardware)?.readPlatformFaceEnrollment() ?: SystemFaceEnrollment.NOT_ENROLLED
+
+    internal fun readPlatformFaceSupport(): PlatformFaceSupport =
+        (hardwareInfo as? BiometricPromptHardware)?.readPlatformFaceSupport() ?: PlatformFaceSupport.UNKNOWN
+
+    internal fun hasUnattributedPlatformIrisEnrollment(): Boolean =
+        (hardwareInfo as? BiometricPromptHardware)?.hasUnattributedPlatformIrisEnrollment() == true
 
     init {
         hardwareInfo = synchronized(cache) {

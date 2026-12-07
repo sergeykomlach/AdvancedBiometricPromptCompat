@@ -1,7 +1,7 @@
 package dev.skomlach.biometric.compat
 
-import dev.skomlach.biometric.compat.utils.hardware.BiometricPromptHardware
-import dev.skomlach.biometric.compat.utils.hardware.shouldTrustSystemFaceHardwareSignal
+import dev.skomlach.biometric.compat.utils.hardware.PlatformFaceSupport
+import dev.skomlach.biometric.compat.utils.hardware.isPlatformFaceHardwareAvailable
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,38 +17,52 @@ class SamsungFaceHardwareRoutingTest {
     }
 
     @Test
-    fun `system confirmed samsung face signal survives missing face sensor hint`() {
-        val result = BiometricPromptHardware.BiometricModalityDetector.Result(
-            type = BiometricType.BIOMETRIC_FACE,
-            confidence = BiometricPromptHardware.BiometricModalityDetector.Confidence.LIKELY,
-            hardwarePresent = true,
-            enrolledLikely = true,
-            reasons = listOf("feature:android.hardware.biometrics.face")
-        )
-
+    fun `confirmed app face is available without legacy or model evidence`() {
         assertTrue(
-            shouldTrustSystemFaceHardwareSignal(
-                model = "SM-S928B",
-                hasFaceSensorHint = false,
-                modalityResult = result
+            isPlatformFaceHardwareAvailable(
+                PlatformFaceSupport.SUPPORTED, supportsAppBiometricStrings = true,
+                hasLegacyPlatformFaceEvidence = { error("Unexpected legacy probe") },
+                hasLegacySamsungFaceAndIris = { error("Unexpected model probe") }
             )
         )
     }
 
     @Test
-    fun `non samsung face hint alone does not fabricate system hardware face`() {
-        val result = BiometricPromptHardware.BiometricModalityDetector.Result(
-            type = BiometricType.BIOMETRIC_FACE,
-            confidence = BiometricPromptHardware.BiometricModalityDetector.Confidence.NONE,
-            hardwarePresent = false,
-            enrolledLikely = true
-        )
-
+    fun `framework exclusion overrides legacy Samsung evidence`() {
         assertFalse(
-            shouldTrustSystemFaceHardwareSignal(
-                model = "Pixel 7a",
-                hasFaceSensorHint = true,
-                modalityResult = result
+            isPlatformFaceHardwareAvailable(
+                PlatformFaceSupport.UNSUPPORTED, supportsAppBiometricStrings = true,
+                hasLegacyPlatformFaceEvidence = { true },
+                hasLegacySamsungFaceAndIris = { true }
+            )
+        )
+    }
+
+    @Test
+    fun `unknown app face uses legacy feature evidence only before Android twelve`() {
+        assertTrue(
+            isPlatformFaceHardwareAvailable(
+                PlatformFaceSupport.UNKNOWN, supportsAppBiometricStrings = false,
+                hasLegacyPlatformFaceEvidence = { true },
+                hasLegacySamsungFaceAndIris = { false }
+            )
+        )
+        assertFalse(
+            isPlatformFaceHardwareAvailable(
+                PlatformFaceSupport.UNKNOWN, supportsAppBiometricStrings = true,
+                hasLegacyPlatformFaceEvidence = { true },
+                hasLegacySamsungFaceAndIris = { false }
+            )
+        )
+    }
+
+    @Test
+    fun `known legacy Samsung face and iris remain available without class evidence`() {
+        assertTrue(
+            isPlatformFaceHardwareAvailable(
+                PlatformFaceSupport.UNKNOWN, supportsAppBiometricStrings = false,
+                hasLegacyPlatformFaceEvidence = { false },
+                hasLegacySamsungFaceAndIris = { true }
             )
         )
     }

@@ -65,6 +65,7 @@ import dev.skomlach.biometric.compat.engine.internal.fingerprint.SoterFingerprin
 import dev.skomlach.biometric.compat.engine.internal.iris.android.AndroidIrisUnlockModule
 import dev.skomlach.biometric.compat.engine.internal.iris.samsung.SamsungIrisUnlockModule
 import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
+import dev.skomlach.biometric.compat.utils.hardware.PlatformFaceSupport
 import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
@@ -83,6 +84,11 @@ private const val INIT_AUTH_RETRY_DELAY_MS = 50L
 private const val FEATURE_SAMSUNG_FACE = "com.samsung.android.bio.face"
 
 object LegacyBiometric {
+    private val platformFaceRequest = BiometricAuthRequest.default()
+        .withApi(BiometricApi.BIOMETRIC_API)
+        .withType(BiometricType.BIOMETRIC_FACE)
+        .withProvider(BiometricProviderType.HARDWARE)
+
     private const val INIT_AUTH_TIMEOUT_MS = 5_000L
     private const val SOFTWARE_PREPARATION_TIMEOUT_MS = 5_000L
     private val moduleHashMap =
@@ -896,7 +902,7 @@ object LegacyBiometric {
         excludedModuleTags: Set<Int> = emptySet()
     ): BiometricModule? {
         val modules = getAvailableBiometricModules(biometricType, provider)
-            .filterNot { excludedModuleTags.contains(it.tag()) }
+            .filterNot { excludedModuleTags.contains(it.tag()) || isUnavailablePlatformFace(it) }
             .map { it to it.getModuleState() }
             .filter { (_, state) -> state.managerAccessible && state.hardwarePresent && !state.permanentlyLocked }
         return selectPreferredBiometricModule(modules, enroll)?.takeUnless { selected ->
@@ -908,7 +914,19 @@ object LegacyBiometric {
     // An excluded or temporarily unavailable OEM module can still have an enrolled face.
     private fun legacyFaceStates() =
         getAvailableBiometricModules(BiometricType.BIOMETRIC_FACE, BiometricProviderType.HARDWARE)
-            .asSequence().map { it.getModuleState() }.filter { it.hardwarePresent }
+            .asSequence()
+            .filterNot(::isUnavailablePlatformFace)
+            .map { it.getModuleState() }
+            .filter { it.hardwarePresent }
+
+    private fun isUnavailablePlatformFace(module: BiometricModule): Boolean =
+        module.tag() == BiometricMethod.FACE_ANDROIDAPI.id &&
+                platformFaceSupport() == PlatformFaceSupport.UNSUPPORTED
+
+    internal fun platformFaceSupport(): PlatformFaceSupport =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            HardwareAccessImpl.getInstance(platformFaceRequest).readPlatformFaceSupport()
+        } else PlatformFaceSupport.UNKNOWN
 
     internal fun hasEnrolledLegacyFace(): Boolean = legacyFaceStates().any { it.enrolled }
 
@@ -919,11 +937,7 @@ object LegacyBiometric {
             hasLegacyHardware = true
         }
         val platform = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val request = BiometricAuthRequest.default()
-                .withApi(BiometricApi.BIOMETRIC_API)
-                .withType(BiometricType.BIOMETRIC_FACE)
-                .withProvider(BiometricProviderType.HARDWARE)
-            HardwareAccessImpl.getInstance(request).readPlatformFaceEnrollment()
+            HardwareAccessImpl.getInstance(platformFaceRequest).readPlatformFaceEnrollment()
         } else SystemFaceEnrollment.NOT_ENROLLED
         return resolveSystemFaceEnrollment(platform, hasLegacyHardware) { feature ->
             AndroidContext.appContext.packageManager.hasSystemFeature(feature)
@@ -989,7 +1003,7 @@ internal fun resolveSystemFaceEnrollment(
     hasLegacyHardware: Boolean,
     hasSystemFeature: (String) -> Boolean
 ): SystemFaceEnrollment {
-    if (platform != SystemFaceEnrollment.NOT_ENROLLED) return platform
+    if (!platform.allowsSoftwareFallback) return platform
     // The OEM feature is available even when the face manager cannot be queried.
     val legacyFaceAbsent = !hasLegacyHardware &&
             runCatching { hasSystemFeature(FEATURE_SAMSUNG_FACE) }.getOrNull() == false
@@ -1004,4 +1018,4 @@ internal fun shouldSuppressSoftwareFaceFallback(
 ): Boolean = type == BiometricType.BIOMETRIC_FACE &&
     provider == BiometricProviderType.COMBINED &&
     priority <= BiometricModule.PRIORITY_SYSTEM_HARDWARE &&
-    systemFaceEnrollment() != SystemFaceEnrollment.NOT_ENROLLED
+    !systemFaceEnrollment().allowsSoftwareFallback
