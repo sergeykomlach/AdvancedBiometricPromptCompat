@@ -34,8 +34,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.DialogFragment
-import dev.skomlach.biometric.app.utils.startBiometric
 import dev.skomlach.biometric.app.utils.bindDeviceCredentials
+import dev.skomlach.biometric.app.utils.startBiometric
 import dev.skomlach.common.blur.BlurUtil
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.device.DeviceInfo

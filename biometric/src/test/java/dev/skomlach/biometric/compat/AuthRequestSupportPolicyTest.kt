@@ -21,7 +21,6 @@ class AuthRequestSupportPolicyTest {
         assertTrue(isAuthRequestRouteSupported(
             BiometricAuthRequest.default(), true, false, false, true, false
         ))
-        assertTrue(isAuthRequestRouteSupported(request(BiometricApi.AUTO, BiometricType.BIOMETRIC_FINGERPRINT), true, true, true, false, false))
     }
     @Test fun anyRetainsSystemFaceCapability() {
         assertTrue(isAuthRequestRouteSupported(BiometricAuthRequest.default(), true, false, false, true, false))
@@ -41,5 +40,13 @@ class AuthRequestSupportPolicyTest {
     @Test fun priorityDoesNotOverridePreferredNativeFace() {
         assertFalse(isAuthRequestRouteSupported(request(BiometricApi.AUTO, BiometricType.BIOMETRIC_FACE), true, false, true, true, true))
         assertTrue(isAuthRequestRouteSupported(request(BiometricApi.AUTO, BiometricType.BIOMETRIC_VOICE), true, false, true, false, true))
+    }
+
+    @Test fun externalFingerprintKeepsTypedRoutesWhenSystemFingerprintIsAvailable() {
+        for (api in listOf(BiometricApi.AUTO, BiometricApi.LEGACY_API)) {
+            assertTrue(isAuthRequestRouteSupported(
+                request(api, BiometricType.BIOMETRIC_FINGERPRINT), true, false, true, false, true
+            ))
+        }
     }
 }

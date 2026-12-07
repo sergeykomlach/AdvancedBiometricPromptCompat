@@ -2,9 +2,12 @@ package dev.skomlach.biometric.compat.engine
 
 import androidx.biometric.BiometricManager
 import androidx.core.os.CancellationSignal
+import dev.skomlach.biometric.compat.BiometricConfirmation
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.BiometricProviderType
 import dev.skomlach.biometric.compat.BiometricType
+import dev.skomlach.biometric.compat.SelectedBiometricRoute
+import dev.skomlach.biometric.compat.preferExternalFingerprintForAnyAuthentication
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModuleState
@@ -13,6 +16,7 @@ import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
 import dev.skomlach.biometric.compat.utils.hardware.PlatformFaceSupport
 import dev.skomlach.biometric.compat.utils.hardware.resolvePlatformFaceEnrollment
 import dev.skomlach.biometric.compat.utils.hardware.resolvePlatformFaceSupport
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -42,6 +46,73 @@ class LegacyModuleSelectionTest {
         val systemModule = FakeModule(priority = BiometricModule.PRIORITY_SYSTEM_HARDWARE, tag = 2)
         assertSame(zkModule, selectPreferredBiometricModule(
             listOf(zkModule to moduleState(true), systemModule to moduleState(true)), enroll = false
+        ))
+    }
+
+    @Test
+    fun `only a selected above-system software route can replace the system fingerprint`() {
+        val route = SelectedBiometricRoute(
+            type = BiometricType.BIOMETRIC_FINGERPRINT,
+            provider = BiometricProviderType.SOFTWARE,
+            usesBiometricPromptHardware = false,
+            permissions = emptyList(),
+            module = FakeModule(priority = BiometricModule.PRIORITY_ABOVE_SYSTEM_HARDWARE, tag = 1)
+        )
+        assertTrue(route.hasAboveSystemSoftwarePriority)
+        assertFalse(route.copy(provider = BiometricProviderType.HARDWARE).hasAboveSystemSoftwarePriority)
+        assertFalse(route.copy(module = null).hasAboveSystemSoftwarePriority)
+        assertFalse(route.copy(
+            module = FakeModule(priority = BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE, tag = 3)
+        ).hasAboveSystemSoftwarePriority)
+    }
+
+    @Test
+    fun `external fingerprint preempts system face only when both can satisfy an any request`() {
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val face = BiometricType.BIOMETRIC_FACE
+        val external = SelectedBiometricRoute(fingerprint, BiometricProviderType.SOFTWARE, false, emptyList(),
+            module = FakeModule(priority = BiometricModule.PRIORITY_ABOVE_SYSTEM_HARDWARE, tag = 1))
+        val systemFace = SelectedBiometricRoute(face, BiometricProviderType.HARDWARE, true, emptyList())
+        val eligible = setOf(fingerprint, face)
+        val routes = mapOf(fingerprint to external, face to systemFace)
+        assertEquals(setOf(fingerprint), preferExternalFingerprintForAnyAuthentication(
+            eligible, BiometricConfirmation.ANY, null, routes::get
+        ))
+        assertEquals(eligible, preferExternalFingerprintForAnyAuthentication(
+            eligible, BiometricConfirmation.ALL, null, routes::get
+        ))
+        assertEquals(eligible, preferExternalFingerprintForAnyAuthentication(
+            eligible, BiometricConfirmation.ANY, setOf(face), routes::get
+        ))
+        assertEquals(eligible, preferExternalFingerprintForAnyAuthentication(
+            eligible, BiometricConfirmation.ANY, null,
+            mapOf(fingerprint to external, face to systemFace.copy(usesBiometricPromptHardware = false))::get
+        ))
+        assertEquals(eligible, preferExternalFingerprintForAnyAuthentication(
+            eligible, BiometricConfirmation.ANY, null, mapOf(face to systemFace)::get
+        ))
+    }
+
+    @Test
+    fun externalFingerprintOnlyPreemptsRoutesThatUseTheSystemPrompt() {
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val iris = BiometricType.BIOMETRIC_IRIS
+        val voice = BiometricType.BIOMETRIC_VOICE
+        val external = SelectedBiometricRoute(fingerprint, BiometricProviderType.SOFTWARE, false, emptyList(),
+            module = FakeModule(priority = BiometricModule.PRIORITY_ABOVE_SYSTEM_HARDWARE, tag = 1))
+        val systemIris = SelectedBiometricRoute(iris, BiometricProviderType.HARDWARE, true, emptyList())
+        val legacyVoice = SelectedBiometricRoute(voice, BiometricProviderType.SOFTWARE, false, emptyList())
+        val types = setOf(fingerprint, iris, voice)
+        val routes = mapOf(fingerprint to external, iris to systemIris, voice to legacyVoice)
+
+        assertEquals(setOf(fingerprint, voice), preferExternalFingerprintForAnyAuthentication(
+            types, BiometricConfirmation.ANY, null, routes::get
+        ))
+        assertEquals(setOf(iris, voice), preferExternalFingerprintForAnyAuthentication(
+            types - fingerprint, BiometricConfirmation.ANY, null, routes::get
+        ))
+        assertEquals(types, preferExternalFingerprintForAnyAuthentication(
+            types, BiometricConfirmation.ALL, null, routes::get
         ))
     }
 

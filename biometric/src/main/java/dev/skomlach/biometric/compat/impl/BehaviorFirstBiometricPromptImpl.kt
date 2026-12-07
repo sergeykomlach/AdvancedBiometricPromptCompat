@@ -36,8 +36,11 @@ internal class BehaviorFirstBiometricPromptImpl(
                             BiometricPromptSilentImpl(builder) else BiometricPromptGenericImpl(builder)
                     } else createBackend()).also { current = it }
                     builder.systemPromptOwnsUi = when (backend) {
-                        is BiometricPromptApi28Impl -> !builder.isSystemBiometricUiMissing()
-                        is BiometricPromptGenericImpl -> backend.systemPromptOwnsUi
+                        is BiometricPromptApi28Impl -> builder.systemPromptUiOwner() == AuthenticationUiOwner.SYSTEM
+                        is BiometricPromptGenericImpl -> {
+                            backend.prepareUiSession()
+                            backend.systemPromptOwnsUi
+                        }
                         else -> false
                     }
                     fun active() = generation == flow && stageGeneration == stage

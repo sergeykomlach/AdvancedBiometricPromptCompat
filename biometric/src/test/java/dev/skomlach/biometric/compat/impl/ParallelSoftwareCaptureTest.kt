@@ -17,6 +17,18 @@ class ParallelSoftwareCaptureTest {
         assertEquals(setOf(voice, fingerprint), capture.types)
     }
 
+    @Test fun postSystemDialogCanStartAnIndependentRouteWithoutRebindingBackgroundCapture() {
+        val voice = BiometricType.BIOMETRIC_VOICE
+        val face = BiometricType.BIOMETRIC_FACE
+        val capture = ParallelSoftwareCapture(setOf(voice))
+        val pending = setOf(voice, face)
+
+        assertEquals(setOf(face), capture.unclaimed(pending))
+        assertTrue(capture.complete(voice))
+        // Readiness transfers work to the background auth attempt; the dialog still cannot take it.
+        assertEquals(setOf(face), capture.unclaimed(pending))
+    }
+
     @Test fun failedOrSilentProviderDoesNotHoldOtherProviders() {
         val voice = BiometricType.BIOMETRIC_VOICE
         val face = BiometricType.BIOMETRIC_FACE

@@ -77,6 +77,12 @@ class BiometricPromptCompatDialogImpl(
     @Volatile private var feedbackClosed = false
     @Volatile private var feedbackGeneration = 0L
     private val foregroundFeedback = compatBuilder.foregroundFeedback
+    internal var hideWhenWindowUnfocused: Boolean
+        get() = dialog.hideWhenWindowUnfocused
+        set(value) {
+            dialog.hideWhenWindowUnfocused = value
+        }
+    internal var legacyUiTypes: Set<BiometricType>? = null
     private var feedbackDialogView: View? = null
     private val fallbackActions = compatBuilder.getCompatFallbackActions()
     private val onFallbackSelected = compatBuilder.onCompatFallbackSelected
@@ -343,7 +349,7 @@ class BiometricPromptCompatDialogImpl(
 
     private val primaryPreparedLegacyModule
         get() = compatBuilder.preferredPreparedLegacyModule(
-            compatBuilder.getAuthenticationExecutionTypes().filterNot { authFinishedCopy.containsKey(it) }
+            (legacyUiTypes ?: compatBuilder.getAuthenticationExecutionTypes()).filterNot { authFinishedCopy.containsKey(it) }
         )
 
     private val primaryBiometricType: BiometricType

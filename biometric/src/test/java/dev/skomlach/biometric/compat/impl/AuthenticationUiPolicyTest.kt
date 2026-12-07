@@ -24,6 +24,7 @@ class AuthenticationUiPolicyTest {
 
     @Test fun sideSensorDoesNotProveSystemUi() {
         assertEquals(AuthenticationUiOwner.UNKNOWN, decision().owner)
+        assertTrue(decision().hideCompatWhenUnfocused)
     }
 
     @Test fun verifiedFrameworkOverrideChoosesSystemUi() {
@@ -35,14 +36,10 @@ class AuthenticationUiPolicyTest {
             decision(backend = AuthenticationUiBackend.SOFTWARE, override = AuthenticationUiOwner.SYSTEM).owner)
     }
 
-    @Test fun frameworkOverrideCannotHideMixedRequestUi() {
-        val result = resolveAuthenticationUiOwner(
-            AuthenticationUiBackend.FRAMEWORK_FINGERPRINT,
-            missingSystemUi = false,
-            frameworkOverride = AuthenticationUiOwner.SYSTEM,
-            singleFingerprint = false
-        )
-        assertEquals(AuthenticationUiOwner.COMPAT, result.owner)
+    @Test fun verifiedSystemFingerprintWaitsWhileNativeUiIsActive() {
+        val types = listOf(fingerprint, voice)
+        assertEquals(listOf(voice), legacyTypesDuringSystemPrompt(types, AuthenticationUiOwner.SYSTEM))
+        assertEquals(types, legacyTypesDuringSystemPrompt(types, AuthenticationUiOwner.COMPAT))
     }
 
     @Test fun frameworkOverrideDoesNotApplyToOemBackend() {
@@ -54,6 +51,7 @@ class AuthenticationUiPolicyTest {
         val result = decision(missing = true,
             placement = FingerprintSensorPlacement.UNDER_DISPLAY, override = AuthenticationUiOwner.SYSTEM)
         assertEquals(AuthenticationUiOwner.COMPAT, result.owner)
+        assertFalse(result.hideCompatWhenUnfocused)
     }
 
     @Test fun existingUdfpsCompatibilityIsPreserved() {
@@ -65,18 +63,27 @@ class AuthenticationUiPolicyTest {
         val result = decision(backend = AuthenticationUiBackend.OTHER_LEGACY,
             placement = FingerprintSensorPlacement.UNDER_DISPLAY)
         assertEquals(AuthenticationUiOwner.UNKNOWN, result.owner)
+        assertFalse(result.hideCompatWhenUnfocused)
     }
 
     @Test fun explicitCompatCanDisableFrameworkUdfpsCompatibility() {
         val result = decision(placement = FingerprintSensorPlacement.UNDER_DISPLAY,
             override = AuthenticationUiOwner.COMPAT)
         assertEquals(AuthenticationUiOwner.COMPAT, result.owner)
+        assertFalse(result.hideCompatWhenUnfocused)
     }
 
     @Test fun nextSoftwareStageDoesNotInheritSystemOwnership() {
         assertEquals(AuthenticationUiOwner.SYSTEM, decision(override = AuthenticationUiOwner.SYSTEM).owner)
         assertEquals(AuthenticationUiOwner.COMPAT, decision(backend = AuthenticationUiBackend.SOFTWARE,
             override = AuthenticationUiOwner.SYSTEM).owner)
+    }
+
+    @Test fun directPromptOwnershipDoesNotDependOnLegacyProfile() {
+        assertEquals(AuthenticationUiOwner.SYSTEM, decision(backend = AuthenticationUiBackend.SYSTEM_PROMPT,
+            override = AuthenticationUiOwner.COMPAT).owner)
+        assertEquals(AuthenticationUiOwner.COMPAT,
+            decision(backend = AuthenticationUiBackend.SYSTEM_PROMPT, missing = true).owner)
     }
 
     @Test fun silentFingerprintRequiresConfirmedCompatOwnership() {
@@ -136,5 +143,17 @@ class AuthenticationUiPolicyTest {
         val ui = decision(override = AuthenticationUiOwner.SYSTEM)
         assertEquals(setOf(voice), silentAuthTypes(types, BiometricConfirmation.ANY, ui))
         assertTrue(silentAuthTypes(types, BiometricConfirmation.ALL, ui).isEmpty())
+    }
+
+    @Test fun directFingerprintPromptCannotRunSilentWithACompatFallback() {
+        val ui = decision(backend = AuthenticationUiBackend.SYSTEM_PROMPT, missing = true)
+        assertEquals(AuthenticationUiOwner.COMPAT, ui.owner)
+        assertTrue(silentAuthTypes(setOf(fingerprint), BiometricConfirmation.ANY, ui).isEmpty())
+    }
+
+    @Test fun unverifiedLegacyBackendKeepsItsExistingParallelStart() {
+        val types = listOf(fingerprint, voice)
+        assertEquals(types, legacyTypesDuringSystemPrompt(types, AuthenticationUiOwner.UNKNOWN))
+        assertEquals(types, legacyTypesDuringSystemPrompt(types, null))
     }
 }

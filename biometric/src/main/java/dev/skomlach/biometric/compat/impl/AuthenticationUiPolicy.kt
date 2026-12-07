@@ -12,13 +12,17 @@ import dev.skomlach.biometric.compat.utils.DevicesWithKnownBugs
 import dev.skomlach.biometric.compat.utils.FingerprintSensorEvidence
 import dev.skomlach.biometric.compat.utils.FingerprintSensorPlacement
 
-internal enum class AuthenticationUiBackend { FRAMEWORK_FINGERPRINT, SOFTWARE, OTHER_LEGACY }
+internal enum class AuthenticationUiBackend { SYSTEM_PROMPT, FRAMEWORK_FINGERPRINT, SOFTWARE, OTHER_LEGACY }
 
 internal data class AuthenticationUiDecision(
     val owner: AuthenticationUiOwner,
-    val evidence: String
+    val evidence: String,
+    val backend: AuthenticationUiBackend
 ) {
-    val allowsSilentFingerprint: Boolean get() = owner == AuthenticationUiOwner.COMPAT
+    val hideCompatWhenUnfocused: Boolean get() = owner == AuthenticationUiOwner.UNKNOWN &&
+            backend == AuthenticationUiBackend.FRAMEWORK_FINGERPRINT
+    val allowsSilentFingerprint: Boolean get() = owner == AuthenticationUiOwner.COMPAT &&
+            backend != AuthenticationUiBackend.SYSTEM_PROMPT
 }
 
 internal fun resolveAuthenticationUiOwner(
@@ -27,33 +31,33 @@ internal fun resolveAuthenticationUiOwner(
     placement: FingerprintSensorPlacement = FingerprintSensorPlacement.UNKNOWN,
     frameworkOverride: AuthenticationUiOwner = AuthenticationUiOwner.UNKNOWN,
     verifiedFrameworkOwner: AuthenticationUiOwner = AuthenticationUiOwner.UNKNOWN,
-    supportsSystemPrompt: Boolean = true,
-    singleFingerprint: Boolean = true
+    supportsSystemPrompt: Boolean = true
 ): AuthenticationUiDecision {
-    if (!singleFingerprint) {
-        return AuthenticationUiDecision(AuthenticationUiOwner.COMPAT, "compat-required-for-mixed-request")
-    }
+    fun decision(owner: AuthenticationUiOwner, evidence: String) = AuthenticationUiDecision(owner, evidence, backend)
     if (backend == AuthenticationUiBackend.SOFTWARE) {
-        return AuthenticationUiDecision(AuthenticationUiOwner.COMPAT, "software-backend")
+        return decision(AuthenticationUiOwner.COMPAT, "software-backend")
     }
     if (missingSystemUi && backend != AuthenticationUiBackend.OTHER_LEGACY) {
-        return AuthenticationUiDecision(AuthenticationUiOwner.COMPAT, "system-ui-unavailable")
+        return decision(AuthenticationUiOwner.COMPAT, "system-ui-unavailable")
+    }
+    if (backend == AuthenticationUiBackend.SYSTEM_PROMPT) {
+        return decision(AuthenticationUiOwner.SYSTEM, "system-biometric-prompt")
     }
     if (backend == AuthenticationUiBackend.FRAMEWORK_FINGERPRINT) {
         if (frameworkOverride != AuthenticationUiOwner.UNKNOWN) {
-            return AuthenticationUiDecision(frameworkOverride, "integration-framework-override")
+            return decision(frameworkOverride, "integration-framework-override")
         }
         if (verifiedFrameworkOwner != AuthenticationUiOwner.UNKNOWN) {
-            return AuthenticationUiDecision(verifiedFrameworkOwner, "verified-local-runtime-profile")
+            return decision(verifiedFrameworkOwner, "verified-local-runtime-profile")
         }
         if (placement == FingerprintSensorPlacement.UNDER_DISPLAY) {
-            return AuthenticationUiDecision(AuthenticationUiOwner.SYSTEM, "legacy-udfps-compatibility")
+            return decision(AuthenticationUiOwner.SYSTEM, "legacy-udfps-compatibility")
         }
         if (!supportsSystemPrompt) {
-            return AuthenticationUiDecision(AuthenticationUiOwner.COMPAT, "pre-biometric-prompt-framework-fingerprint")
+            return decision(AuthenticationUiOwner.COMPAT, "pre-biometric-prompt-framework-fingerprint")
         }
     }
-    return AuthenticationUiDecision(AuthenticationUiOwner.UNKNOWN, "no-verified-backend-ui-contract")
+    return decision(AuthenticationUiOwner.UNKNOWN, "no-verified-backend-ui-contract")
 }
 
 internal data class LegacyFingerprintUi(
@@ -70,7 +74,7 @@ internal fun resolveLegacyFingerprintUi(
     missingSystemUi: Boolean,
     frameworkOverride: AuthenticationUiOwner = AuthenticationUiOwner.UNKNOWN,
     verifiedFrameworkOwner: AuthenticationUiOwner = AuthenticationUiOwner.UNKNOWN,
-    singleFingerprint: Boolean = true
+    readSensor: () -> FingerprintSensorEvidence? = { DevicesWithKnownBugs.fingerprintSensor }
 ): LegacyFingerprintUi {
     val backend = when {
         module is SoftwareBiometricModule -> AuthenticationUiBackend.SOFTWARE
@@ -78,12 +82,11 @@ internal fun resolveLegacyFingerprintUi(
             AuthenticationUiBackend.FRAMEWORK_FINGERPRINT
         else -> AuthenticationUiBackend.OTHER_LEGACY
     }
-    val sensor = if (backend == AuthenticationUiBackend.SOFTWARE) null else DevicesWithKnownBugs.fingerprintSensor
+    val sensor = if (backend == AuthenticationUiBackend.SOFTWARE) null else readSensor()
     val decision = resolveAuthenticationUiOwner(
         backend, missingSystemUi, sensor?.placement ?: FingerprintSensorPlacement.UNKNOWN,
         frameworkOverride, verifiedFrameworkOwner,
-        supportsSystemPrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P,
-        singleFingerprint = singleFingerprint
+        supportsSystemPrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
     )
     return LegacyFingerprintUi(module, sensor, decision)
 }
@@ -96,3 +99,10 @@ internal fun silentAuthTypes(
     if (BiometricType.BIOMETRIC_FINGERPRINT !in types || fingerprintUi?.allowsSilentFingerprint == true) return types
     return if (confirmation == BiometricConfirmation.ALL) emptySet() else types - BiometricType.BIOMETRIC_FINGERPRINT
 }
+
+internal fun legacyTypesDuringSystemPrompt(
+    types: List<BiometricType>,
+    fingerprintOwner: AuthenticationUiOwner?
+): List<BiometricType> = if (fingerprintOwner == AuthenticationUiOwner.SYSTEM) {
+    types - BiometricType.BIOMETRIC_FINGERPRINT
+} else types

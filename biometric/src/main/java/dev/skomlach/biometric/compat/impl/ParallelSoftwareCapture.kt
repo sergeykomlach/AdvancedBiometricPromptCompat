@@ -13,5 +13,7 @@ internal class ParallelSoftwareCapture(types: Set<BiometricType>) {
     @Synchronized fun add(types: List<BiometricType>): List<BiometricType> =
         types.filter { started.add(it) }.also { pending.addAll(it) }
 
+    @Synchronized fun unclaimed(types: Set<BiometricType>): Set<BiometricType> = types - started
+
     @Synchronized fun complete(type: BiometricType): Boolean = pending.remove(type)
 }

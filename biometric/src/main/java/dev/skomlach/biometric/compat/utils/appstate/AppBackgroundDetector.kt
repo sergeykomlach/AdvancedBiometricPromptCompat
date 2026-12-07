@@ -72,7 +72,10 @@ class AppBackgroundDetector(val impl: IBiometricPromptImpl, callback: () -> Unit
             atomicBoolean.set(0)
         }
         private val dismissTask = Runnable {
-            if (atomicBoolean.get() <= 0 && !impl.builder.waitingForSoftwareAfterNativePrompt) {
+            if (shouldDismissForMissingPromptFragment(
+                    atomicBoolean.get(), impl.builder.waitingForAuthWithoutPromptFragment
+                )
+            ) {
                 BiometricLoggerImpl.e("fragmentLifecycleCallbacks.AppBackgroundDetector.dismissTask")
                 if (stopWatcher != null)
                     callback.invoke()
@@ -209,3 +212,6 @@ internal fun shouldCancelPendingLifecycleDismiss(event: Lifecycle.Event): Boolea
 
 internal fun shouldDismissForHostLifecycle(event: Lifecycle.Event): Boolean =
     event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_DESTROY
+
+internal fun shouldDismissForMissingPromptFragment(startedPrompts: Int, waitingForAuthWithoutPromptFragment: Boolean): Boolean =
+    startedPrompts <= 0 && !waitingForAuthWithoutPromptFragment

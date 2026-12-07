@@ -41,6 +41,7 @@ import android.view.ContextThemeWrapper
 import android.view.Display
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceView
 import android.view.View
@@ -48,6 +49,7 @@ import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.view.ViewPropertyAnimator
 import android.view.ViewTreeObserver
+import android.view.Window
 import android.view.WindowManager
 import android.view.animation.Animation
 import android.view.animation.AnimationUtils
@@ -81,6 +83,7 @@ import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.biometric.compat.utils.themes.DarkLightThemes
 import dev.skomlach.common.misc.BroadcastTools
+import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.misc.Utils
 import dev.skomlach.common.multiwindow.MultiWindowSupport
 import dev.skomlach.common.statusbar.ColorUtil
@@ -135,6 +138,9 @@ class BiometricPromptCompatDialog : DialogFragment() {
     private val motionView: View?
         get() = (dialog?.window?.peekDecorView() as? ViewGroup)?.getChildAt(0)
     private var focusListener: WindowFocusChangedListener? = null
+    private var foregroundVisibility: ForegroundDialogVisibility? = null
+    private var contentAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    internal var hideWhenWindowUnfocused = false
     val isShowing: Boolean
         get() = dialog?.isShowing == true
     internal val isActive: Boolean
@@ -219,6 +225,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     }
 
     private fun animateSystemSheetAway(onEnd: () -> Unit): Boolean {
+        if (foregroundVisibility?.visible == false) return false
         val content = motionView?.takeIf { it.isAttachedToWindow && isShowing } ?: return false
         val window = dialog?.window ?: return false
         val dim = window.attributes.dimAmount
@@ -230,7 +237,9 @@ class BiometricPromptCompatDialog : DialogFragment() {
             .setDuration(SYSTEM_SHEET_EXIT_MS)
             .setInterpolator(AnimationUtils.loadInterpolator(content.context, android.R.interpolator.linear_out_slow_in))
             .setUpdateListener { animation ->
-                window.setDimAmount(dim * (1f - animation.animatedFraction))
+                if (foregroundVisibility?.visible != false) {
+                    window.setDimAmount(dim * (1f - animation.animatedFraction))
+                }
             }
             .withLayer()
             .withEndAction {
@@ -274,7 +283,9 @@ class BiometricPromptCompatDialog : DialogFragment() {
             }
             if (useSystemFallbackStyle && animateSystemSheetAway(closeAction)) return
             val animationView = motionView
-            if (animationView != null && ViewCompat.isAttachedToWindow(animationView) && isShowing) {
+            if (foregroundVisibility?.visible != false &&
+                animationView != null && ViewCompat.isAttachedToWindow(animationView) && isShowing
+            ) {
                 animationView.startAnimation(
                     AnimationUtils.loadAnimation(
                         animationView.context, R.anim.move_out
@@ -306,7 +317,16 @@ class BiometricPromptCompatDialog : DialogFragment() {
         if (dismissRequested) {
             dismissRequested = false
             dismiss()
+        } else {
+            foregroundVisibility?.onWindowFocusChanged(
+                isActive && dialog?.window?.peekDecorView()?.hasWindowFocus() == true
+            )
         }
+    }
+
+    override fun onStop() {
+        foregroundVisibility?.onWindowFocusChanged(false)
+        super.onStop()
     }
 
     fun makeVisible() {
@@ -450,6 +470,8 @@ class BiometricPromptCompatDialog : DialogFragment() {
     }
 
     override fun onDestroyView() {
+        foregroundVisibility?.onWindowFocusChanged(false)
+        foregroundVisibility = null
         cancelSystemSheetExit()
         if (useSystemFallbackStyle) motionView?.animate()?.cancel()
         onViewDestroyed?.invoke()
@@ -485,6 +507,16 @@ class BiometricPromptCompatDialog : DialogFragment() {
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         dismissStarted = false
         return object : AppCompatDialog(ContextThemeWrapper(requireContext(), theme), theme) {
+            override fun onWindowFocusChanged(hasFocus: Boolean) {
+                super.onWindowFocusChanged(hasFocus)
+                if (this@BiometricPromptCompatDialog.dialog === this) {
+                    foregroundVisibility?.onWindowFocusChanged(hasFocus && isActive)
+                }
+            }
+
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+                foregroundVisibility?.visible == false || super.dispatchTouchEvent(event)
+
             override fun cancel() {
                 // Dialog.cancel() dismisses the window before OnCancelListener is delivered.
                 this@BiometricPromptCompatDialog.onCancel(this)
@@ -513,11 +545,38 @@ class BiometricPromptCompatDialog : DialogFragment() {
             this.setCanceledOnTouchOutside(true)
             this.setOnShowListener(onShowDialogInterface)
             ScreenProtection.applyProtectionInWindow(window)
+            if (hideWhenWindowUnfocused) window?.let(::configureForegroundVisibility)
         }
+    }
+
+    private fun configureForegroundVisibility(window: Window) {
+        val decor = window.decorView
+        val originalAlpha = window.attributes.alpha
+        val originalDim = window.attributes.dimAmount
+        fun render(visible: Boolean) {
+            window.attributes = window.attributes.apply {
+                alpha = if (visible) originalAlpha else 0f
+                dimAmount = if (visible) originalDim else 0f
+            }
+            containerView?.importantForAccessibility =
+                if (visible) contentAccessibility else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        foregroundVisibility = ForegroundDialogVisibility(
+            ExecutorHelper::postDelayed,
+            ExecutorHelper::removeCallbacks,
+            canReveal = { dialog?.window === window && isActive && decor.hasWindowFocus() },
+            render = ::render
+        )
+        // Keep a focusable window and its layout attached so legacy auth and previews can start.
+        render(false)
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        if (foregroundVisibility?.visible == false) {
+            contentAccessibility = view.importantForAccessibility
+            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
         if (savedInstanceState != null && bindInitialContent == null && onShowDialogInterface == null) {
             // Auth owners/controllers are deliberately not serialized. Never resume an orphan UI.
             view.post {

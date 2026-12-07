@@ -14,4 +14,9 @@ class LegacyAuthStartDelayTest {
     fun visibleCompatDialogKeepsRenderDelayBeforeLegacyAuth() {
         assertEquals(500L, legacyAuthStartDelayMillis(hideCompatDialog = false))
     }
+
+    @Test
+    fun legacyAuthStartsBeforeTheFocusGatedWindowReveals() {
+        assertEquals(0L, legacyAuthStartDelayMillis(hideCompatDialog = false, revealsAfterWindowFocus = true))
+    }
 }

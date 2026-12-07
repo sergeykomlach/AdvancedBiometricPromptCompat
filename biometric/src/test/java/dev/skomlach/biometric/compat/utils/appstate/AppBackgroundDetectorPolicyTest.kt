@@ -18,6 +18,15 @@ class AppBackgroundDetectorPolicyTest {
         assertTrue(shouldDismissForHostLifecycle(Lifecycle.Event.ON_STOP))
         assertTrue(shouldDismissForHostLifecycle(Lifecycle.Event.ON_DESTROY))
     }
+
+    @Test
+    fun fragmentStopKeepsTheActiveLegacySystemWindow() {
+        assertFalse(shouldDismissForMissingPromptFragment(0, waitingForAuthWithoutPromptFragment = true))
+        assertFalse(shouldDismissForMissingPromptFragment(1, waitingForAuthWithoutPromptFragment = false))
+        assertTrue(shouldDismissForMissingPromptFragment(0, waitingForAuthWithoutPromptFragment = false))
+        assertTrue(shouldDismissForHostLifecycle(Lifecycle.Event.ON_STOP))
+    }
+
     @Test
     fun foregroundEventsCancelPendingLifecycleDismiss() {
         assertTrue(shouldCancelPendingLifecycleDismiss(Lifecycle.Event.ON_START))

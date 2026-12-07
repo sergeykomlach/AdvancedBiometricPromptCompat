@@ -86,7 +86,27 @@ internal data class SelectedBiometricRoute(
     val permissions: List<String>,
     val api: BiometricApi = BiometricApi.AUTO,
     val module: BiometricModule? = null
-)
+) {
+    val hasAboveSystemSoftwarePriority: Boolean
+        get() = provider == BiometricProviderType.SOFTWARE && module != null &&
+                module.priority > BiometricModule.PRIORITY_SYSTEM_HARDWARE
+}
+
+internal fun preferExternalFingerprintForAnyAuthentication(
+    types: Set<BiometricType>,
+    confirmation: BiometricConfirmation,
+    stageTypes: Set<BiometricType>?,
+    routeForType: (BiometricType) -> SelectedBiometricRoute?
+): Set<BiometricType> {
+    val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+    if (confirmation != BiometricConfirmation.ANY || fingerprint !in types ||
+        stageTypes?.contains(fingerprint) == false ||
+        routeForType(fingerprint)?.hasAboveSystemSoftwarePriority != true
+    ) return types
+
+    // BiometricPrompt can offer its built-in fingerprint regardless of the advertised modality.
+    return types.filterNotTo(LinkedHashSet()) { routeForType(it)?.usesBiometricPromptHardware == true }
+}
 
 internal fun aggregateAnyBiometricState(states: Collection<BiometricAuthState>): BiometricAuthState {
     val detectedStates = states.filter { it.hardwareDetected }
@@ -152,13 +172,13 @@ internal fun pickSelectedBiometricRoute(
     requestType: BiometricType = BiometricType.BIOMETRIC_ANY
 ): SelectedBiometricRoute? {
     val highPrioritySoftwareRoute = fallbackRoute?.takeIf {
-        preferHighPrioritySoftware && it.provider == BiometricProviderType.SOFTWARE
+        preferHighPrioritySoftware && !preferSystemFaceHardware && it.provider == BiometricProviderType.SOFTWARE
     }
     return when (requestApi) {
         BiometricApi.BIOMETRIC_API -> biometricPromptRoute
         BiometricApi.LEGACY_API -> highPrioritySoftwareRoute ?: legacyHardwareRoute ?: fallbackRoute
         BiometricApi.AUTO -> when {
-            !preferSystemFaceHardware && highPrioritySoftwareRoute != null -> highPrioritySoftwareRoute
+            highPrioritySoftwareRoute != null -> highPrioritySoftwareRoute
             // A typed hardware request still needs a sensor-specific backend, but only
             // after honoring an above-system provider such as ZKFinger.
             requestType != BiometricType.BIOMETRIC_ANY && legacyHardwareRoute != null -> legacyHardwareRoute

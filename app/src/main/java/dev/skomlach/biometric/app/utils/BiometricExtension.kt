@@ -37,6 +37,7 @@ import dev.skomlach.biometric.compat.BiometricAuthSnapshot
 import dev.skomlach.biometric.compat.BiometricCryptographyPurpose
 import dev.skomlach.biometric.compat.BiometricManagerCompat
 import dev.skomlach.biometric.compat.BiometricPromptCompat
+import dev.skomlach.biometric.compat.BiometricProviderType
 import dev.skomlach.biometric.compat.crypto.CryptographyManager
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -73,8 +74,11 @@ fun Fragment.startBiometric(
 ) {
     viewLifecycleOwner.lifecycleScope.launch {
         val (snapshot, canUseCredentials) = withContext(Dispatchers.IO) {
-            BiometricManagerCompat.getAuthSnapshot(biometricAuthRequest) to
-                    (allowCredentials && BiometricManagerCompat.isDeviceSecureAvailable())
+            val snapshot = BiometricManagerCompat.getAuthSnapshot(biometricAuthRequest)
+            val canUseCredentials = allowCredentials &&
+                    biometricAuthRequest.provider != BiometricProviderType.SOFTWARE &&
+                    BiometricManagerCompat.isDeviceSecureAvailable()
+            snapshot to canUseCredentials
         }
         if (!isResumed) return@launch
         startBiometric(biometricAuthRequest, silentAuth, crypto, canUseCredentials, isRegister, snapshot)

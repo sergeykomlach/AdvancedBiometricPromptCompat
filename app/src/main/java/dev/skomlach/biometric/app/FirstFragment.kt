@@ -31,9 +31,8 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import dev.skomlach.biometric.app.databinding.FragmentFirstBinding
-import dev.skomlach.biometric.app.utils.startBiometric
-import dev.skomlach.biometric.compat.BiometricAuthRequest
 import dev.skomlach.biometric.app.utils.bindDeviceCredentials
+import dev.skomlach.biometric.app.utils.startBiometric
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.device.DeviceInfo
 import dev.skomlach.common.device.DeviceInfoManager
@@ -195,7 +194,7 @@ class FirstFragment : Fragment() {
             button.text = "${authRequest.api}/${authRequest.type}"
             button.setOnClickListener {
                 startBiometric(
-                    BiometricAuthRequest.default().withApi(authRequest.api).withType(authRequest.type),
+                    authRequest,
                     SharedPreferenceProvider.getPreferences("app_settings")
                         .getBoolean("silent", false),
                     SharedPreferenceProvider.getPreferences("app_settings")

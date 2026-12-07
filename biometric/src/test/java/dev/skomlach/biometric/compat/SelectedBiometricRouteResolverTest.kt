@@ -91,6 +91,23 @@ class SelectedBiometricRouteResolverTest {
     }
 
     @Test
+    fun preferredSystemFaceKeepsTheLegacyHardwareRouteEvenWithHighPrioritySoftware() {
+        val face = BiometricType.BIOMETRIC_FACE
+        val hardware = SelectedBiometricRoute(face, BiometricProviderType.HARDWARE, false, emptyList())
+        val software = hardware.copy(provider = BiometricProviderType.SOFTWARE)
+
+        assertEquals(hardware, pickSelectedBiometricRoute(
+            requestApi = BiometricApi.LEGACY_API,
+            preferSystemFaceHardware = true,
+            preferHighPrioritySoftware = true,
+            biometricPromptRoute = null,
+            legacyHardwareRoute = hardware,
+            fallbackRoute = software,
+            requestType = face
+        ))
+    }
+
+    @Test
     fun `hardware face route is kept for enroll filtering`() {
         val route = SelectedBiometricRoute(
             type = BiometricType.BIOMETRIC_FACE,
