@@ -50,10 +50,10 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
     private val authSessionState = AuthSessionState<AuthenticationResult>()
     @Volatile
     private var authSessionToken = -1L
+    @Volatile
     private var fmAuthCallback: LegacyBiometricAuthenticationListener? = null
     private var callback: BiometricPromptCompat.AuthenticationCallback? = null
-    private var fingerprintUi: LegacyFingerprintUi? = null
-    private var skippedFingerprint = false
+    private var stage: SilentAuthStage? = null
     private val authFinished: MutableMap<BiometricType?, AuthResult> =
         HashMap<BiometricType?, AuthResult>()
     private var requiredEnrollmentTypes: Set<BiometricType>? = null
@@ -69,8 +69,7 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
         failureCounter.set(0)
         d("BiometricPromptSilentImpl.authenticate():")
         this.authFinished.clear()
-        fingerprintUi = null
-        skippedFingerprint = false
+        stage = null
         requiredEnrollmentTypes = if (builder.enroll &&
             builder.getBiometricAuthRequest().confirmation == BiometricConfirmation.ALL
         ) {
@@ -83,19 +82,12 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
             finishWith { it.onFailed(missing) }
             return
         }
-        val types = executionTypes()
+        val types = currentExecutionTypes()
         val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
-        if (fingerprint in types) {
-            fingerprintUi = builder.preparedLegacyModule(fingerprint)?.let {
-                builder.legacyFingerprintUi(it, forSilentAuth = true)
-            }
-            val eligible = silentAuthTypes(types, builder.getBiometricAuthRequest().confirmation, fingerprintUi?.decision)
-            if (eligible.isEmpty()) {
-                onPreAuthFailure(AuthenticationResult(fingerprint,
-                    reason = AuthenticationFailureReason.UNSUPPORTED_AUTHENTICATION_TYPE))
-                return
-            }
-            skippedFingerprint = fingerprint !in eligible
+        if (prepareStage(types).types.isEmpty() && fingerprint in types) {
+            onPreAuthFailure(AuthenticationResult(fingerprint,
+                reason = AuthenticationFailureReason.UNSUPPORTED_AUTHENTICATION_TYPE))
+            return
         }
         onUiOpened()
         startAuth()
@@ -108,8 +100,7 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
         authSessionState.invalidate()
         authSessionToken = -1L
         fmAuthCallback = null
-        fingerprintUi = null
-        skippedFingerprint = false
+        stage = null
         val closedCallback = callback
         callback = null
         authFinished.clear()
@@ -137,16 +128,17 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
         d("BiometricPromptSilentImpl.startAuth():")
         val sessionToken = authSessionToken
         val legacyCallback = fmAuthCallback ?: return
-        val fingerprint = fingerprintUi?.takeIf { it.decision.allowsSilentFingerprint }
-        val executable = executionTypes()
-        val types = silentAuthTypes(executable, builder.getBiometricAuthRequest().confirmation, fingerprint?.decision)
-        if (types.isEmpty() && BiometricType.BIOMETRIC_FINGERPRINT in executable) {
-            onPreAuthFailure(AuthenticationResult(BiometricType.BIOMETRIC_FINGERPRINT,
-                reason = AuthenticationFailureReason.UNSUPPORTED_AUTHENTICATION_TYPE))
+        val currentStage = stage ?: return
+        val types = executionTypes()
+        if (types.isEmpty()) {
+            onPreAuthFailure(AuthenticationResult(builder.getBiometricAuthRequest().type,
+                reason = AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED))
             return
         }
+        fun ownsAttempt() = authSessionState.owns(sessionToken) &&
+            fmAuthCallback === legacyCallback && builder.authFlowActive()
         pendingAuthStart.schedule(500) {
-            if (!authSessionState.owns(sessionToken)) return@schedule
+            if (!ownsAttempt()) return@schedule
             types.forEach(builder::trackSoftwareEnrollment)
             LegacyBiometric.authenticateOffMain(
                 null,
@@ -158,11 +150,11 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
                 builder.getBiometricAuthRequest().provider,
                 builder.getDisabledModuleTags(),
                 builder.isCryptoFallbackAllowed(),
-                expectedFingerprintModule = fingerprint?.module,
+                expectedFingerprintModule = currentStage.fingerprintModule,
                 onFingerprintRouteChanged = ::onPreAuthFailure,
                 appFlowDecryption = builder.getAppFlowDecryption(),
                 preparedModules = builder.preparedLegacyModules(types)
-            ) { authSessionState.owns(sessionToken) && builder.authFlowActive() }
+            ) { ownsAttempt() }
         }
     }
 
@@ -346,14 +338,23 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
         )
     }
 
-    private fun executionTypes(): Set<BiometricType> {
-        val types = if (builder.enroll) {
+    private fun currentExecutionTypes(): Set<BiometricType> =
+        if (builder.enroll) {
             builder.getPendingEnrollTypes()
         } else {
             builder.getAuthenticationExecutionTypes()
         }
-        return withoutSkippedFingerprint(types)
+
+    private fun prepareStage(types: Set<BiometricType>): SilentAuthStage {
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val ui = if (fingerprint in types) {
+            builder.preparedLegacyModule(fingerprint)?.let { builder.legacyFingerprintUi(it, forSilentAuth = true) }
+        } else null
+        return planSilentAuthStage(types, builder.getBiometricAuthRequest().confirmation, ui).also { stage = it }
     }
+
+    private fun executionTypes(): Set<BiometricType> =
+        stage?.types?.intersect(currentExecutionTypes()).orEmpty()
 
     private fun completionTypes(): Set<BiometricType> {
         val types = if (builder.enroll) {
@@ -365,7 +366,7 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
     }
 
     private fun withoutSkippedFingerprint(types: Set<BiometricType>): Set<BiometricType> =
-        if (skippedFingerprint) types - BiometricType.BIOMETRIC_FINGERPRINT else types
+        if (stage?.skipsFingerprint == true) types - BiometricType.BIOMETRIC_FINGERPRINT else types
 
     private fun seedPreSatisfiedEnrollResults() {
         if (!builder.enroll) {
@@ -450,7 +451,8 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
                 authSessionState.owns(expectedSessionToken) && fmAuthCallback == null
             }) {
                 val confirmation = builder.getBiometricAuthRequest().confirmation
-                if (!canRetryAfterPermissionFailure(confirmation, type, executionTypes(), ::completionTypes)) {
+                val retryTypes = prepareStage(currentExecutionTypes()).types
+                if (!canRetryAfterPermissionFailure(confirmation, type, retryTypes, ::completionTypes)) {
                     checkAuthResult(result, AuthResult.AuthResultState.FATAL_ERROR)
                 } else {
                     fmAuthCallback = LegacyBiometricAuthenticationCallbackImpl(expectedSessionToken)

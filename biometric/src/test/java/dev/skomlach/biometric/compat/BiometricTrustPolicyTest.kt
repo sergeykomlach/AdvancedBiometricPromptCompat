@@ -56,6 +56,33 @@ class BiometricTrustPolicyTest {
         assertTrue(policy.permitsAuthentication(face, true, null, false))
     }
 
+    @Test fun untypedPlatformEnrollmentCanSatisfyAnyAtEveryTrustFloor() {
+        val request = BiometricAuthRequest.default()
+        val platform = SelectedBiometricRoute(BiometricType.BIOMETRIC_ANY, BiometricProviderType.HARDWARE,
+            usesBiometricPromptHardware = true, permissions = emptyList(), api = BiometricApi.BIOMETRIC_API)
+        for (minimum in BiometricTrustLevel.entries) {
+            val policy = BiometricTrustPolicy(minimum)
+            assertTrue(policy.permitsSelectedAuthenticationRoute(request, platform, null, false))
+            assertTrue(policy.permitsSelectedAuthenticationRoute(request.withApi(BiometricApi.BIOMETRIC_API),
+                platform, null, false))
+            assertFalse(policy.permitsAuthentication(BiometricType.BIOMETRIC_ANY, true, null, false))
+        }
+    }
+
+    @Test fun untypedResultCannotStandInForSpecificFactorsOrNonPlatformProviders() {
+        val policy = BiometricTrustPolicy()
+        val request = BiometricAuthRequest.default()
+        val platform = SelectedBiometricRoute(BiometricType.BIOMETRIC_ANY, BiometricProviderType.HARDWARE,
+            usesBiometricPromptHardware = true, permissions = emptyList(), api = BiometricApi.BIOMETRIC_API)
+        for (restricted in listOf(request.withType(face), request.withConfirmation(BiometricConfirmation.ALL),
+            request.withApi(BiometricApi.LEGACY_API), request.withProvider(BiometricProviderType.SOFTWARE))) {
+            assertFalse(policy.permitsSelectedAuthenticationRoute(restricted, platform, null, false))
+        }
+        assertFalse(policy.permitsSelectedAuthenticationRoute(request, platform.copy(usesBiometricPromptHardware = false), null, false))
+        assertFalse(policy.permitsSelectedAuthenticationRoute(request, platform.copy(api = BiometricApi.LEGACY_API), null, false))
+        assertFalse(policy.permitsSelectedAuthenticationRoute(request, platform.copy(provider = BiometricProviderType.SOFTWARE), null, true))
+    }
+
     @Test fun invalidUnknownOrMismatchedSoftwareCannotMeetAnyFloor() {
         for (level in BiometricTrustLevel.entries) {
             val policy = BiometricTrustPolicy(level, true)

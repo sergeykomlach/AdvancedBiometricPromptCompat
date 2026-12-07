@@ -79,6 +79,19 @@ data class BiometricAuthSnapshot(
 internal fun requiresSensorSpecificRoute(type: BiometricType, usesSystemPrompt: Boolean): Boolean =
     type != BiometricType.BIOMETRIC_ANY && usesSystemPrompt
 
+internal fun BiometricAuthRequest.allowsUntypedSystemBiometric(): Boolean =
+    type == BiometricType.BIOMETRIC_ANY && confirmation == BiometricConfirmation.ANY &&
+        api != BiometricApi.LEGACY_API && provider != BiometricProviderType.SOFTWARE
+
+internal fun BiometricAuthRequest.canRetryWithUntypedSystemPrompt(
+    deniedType: BiometricType,
+    enroll: Boolean,
+    silent: Boolean,
+    hasLegacyReplacement: Boolean,
+    isSystemReady: () -> Boolean
+): Boolean = deniedType == BiometricType.BIOMETRIC_FINGERPRINT && !enroll && !silent &&
+    !hasLegacyReplacement && allowsUntypedSystemBiometric() && isSystemReady()
+
 internal data class SelectedBiometricRoute(
     val type: BiometricType,
     val provider: BiometricProviderType,

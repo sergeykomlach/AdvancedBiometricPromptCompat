@@ -69,6 +69,22 @@ internal data class LegacyFingerprintUi(
     val usesUnderDisplayLayout: Boolean get() = sensor?.placement == FingerprintSensorPlacement.UNDER_DISPLAY
 }
 
+/** A deferred backend can be considered without committing to its current window mode. */
+internal class LegacyFingerprintUiStage {
+    private var activeUi: LegacyFingerprintUi? = null
+
+    fun resolve(module: BiometricModule, readCurrentUi: () -> LegacyFingerprintUi): LegacyFingerprintUi =
+        activeUi?.takeIf { it.module === module } ?: readCurrentUi()
+
+    fun start(ui: LegacyFingerprintUi) {
+        activeUi = ui
+    }
+
+    fun finish() {
+        activeUi = null
+    }
+}
+
 internal fun resolveLegacyFingerprintUi(
     module: BiometricModule,
     missingSystemUi: Boolean,
@@ -98,6 +114,26 @@ internal fun silentAuthTypes(
 ): Set<BiometricType> {
     if (BiometricType.BIOMETRIC_FINGERPRINT !in types || fingerprintUi?.allowsSilentFingerprint == true) return types
     return if (confirmation == BiometricConfirmation.ALL) emptySet() else types - BiometricType.BIOMETRIC_FINGERPRINT
+}
+
+internal data class SilentAuthStage(
+    val types: Set<BiometricType>,
+    val fingerprintModule: BiometricModule?,
+    val skipsFingerprint: Boolean
+)
+
+internal fun planSilentAuthStage(
+    types: Set<BiometricType>,
+    confirmation: BiometricConfirmation,
+    fingerprintUi: LegacyFingerprintUi?
+): SilentAuthStage {
+    val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+    val eligible = silentAuthTypes(types, confirmation, fingerprintUi?.decision)
+    return SilentAuthStage(
+        eligible,
+        fingerprintUi?.module?.takeIf { fingerprint in eligible },
+        confirmation == BiometricConfirmation.ANY && fingerprint in types && fingerprint !in eligible
+    )
 }
 
 internal fun legacyTypesDuringSystemPrompt(

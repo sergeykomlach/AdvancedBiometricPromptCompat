@@ -42,6 +42,7 @@ import dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialogImp
 import dev.skomlach.biometric.compat.utils.Vibro
 import dev.skomlach.biometric.compat.utils.activityView.IconStateHelper
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
+import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.biometric.compat.utils.notification.BiometricNotificationManager
 import dev.skomlach.common.misc.ExecutorHelper
 import java.util.concurrent.atomic.AtomicBoolean
@@ -59,10 +60,11 @@ internal fun resumeCompatPermissionRetry(
     retryFingerprint: BiometricModule?,
     ownsRetry: () -> Boolean,
     dismiss: () -> Unit,
+    requiresNewUi: Boolean = false,
     resume: (rebuildDialog: Boolean) -> Unit
 ) {
     if (!ownsRetry()) return
-    val rebuildDialog = dialogFingerprint !== retryFingerprint
+    val rebuildDialog = requiresNewUi || dialogFingerprint !== retryFingerprint
     if (rebuildDialog) {
         dismiss()
         if (!ownsRetry()) return
@@ -81,6 +83,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
     private var foregroundFeedback: dev.skomlach.biometric.compat.utils.activityView.ForegroundFeedbackSession? = null
     private var fmAuthCallback: LegacyBiometricAuthenticationListener? = null
     private var callback: BiometricPromptCompat.AuthenticationCallback? = null
+    private var systemPermissionRetry: BiometricPromptApi28Impl? = null
     private val authFinished: MutableMap<BiometricType?, AuthResult> =
         HashMap<BiometricType?, AuthResult>()
     private var requiredEnrollmentTypes: Set<BiometricType>? = null
@@ -97,18 +100,18 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
     internal val systemPromptOwnsUi: Boolean
         get() = fingerprintUi?.owner == AuthenticationUiOwner.SYSTEM
 
-    /** Snapshot once before the host installs UI observers, never from layout/focus callbacks. */
+    /** Prepare the first stage before the host installs UI observers. */
     internal fun prepareUiSession() {
-        windowMode = builder.frameworkFingerprintWindowMode()
         remainingStageTypes = emptySet()
         prepareStage(executionTypes())
         uiSessionPrepared = true
     }
 
-    private fun prepareStage(types: Set<BiometricType>) {
+    private fun prepareStage(types: Set<BiometricType>, mode: HostMode = builder.frameworkFingerprintWindowMode()) {
+        windowMode = mode
         val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
         fingerprintUi = if (fingerprint in types) {
-            builder.preparedLegacyModule(fingerprint)?.let { builder.legacyFingerprintUi(it, windowMode) }
+            builder.preparedLegacyModule(fingerprint)?.let { builder.legacyFingerprintUi(it, mode) }
         } else null
         stageTypes = if (systemPromptOwnsUi) setOf(fingerprint) else types
         remainingStageTypes = (remainingStageTypes + types) - stageTypes
@@ -171,6 +174,8 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
         authSessionToken = -1L
         fmAuthCallback = null
         requiredEnrollmentTypes = null
+        val closingSystemRetry = systemPermissionRetry
+        systemPermissionRetry = null
         d("BiometricPromptGenericImpl.cancelAuthentication():")
         try {
             onUiClosed()
@@ -178,7 +183,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
             // Engine callbacks can outlive cancellation. Do not retain the completed UI session.
             callback = null
             try {
-                stopAuth()
+                if (closingSystemRetry == null) stopAuth() else closingSystemRetry.cancelAuthentication()
             } finally {
                 val closingDialog = dialog
                 dialog = null
@@ -536,6 +541,37 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
     private fun canceledResults(): Set<AuthenticationResult> =
         authSessionState.snapshot(authSessionToken)
 
+    private fun startSystemPermissionRetry(result: AuthenticationResult, ownsRetry: () -> Boolean) {
+        val prompt = BiometricPromptApi28Impl(builder)
+        systemPermissionRetry = prompt
+        fun ownsPrompt() = systemPermissionRetry === prompt && ownsRetry()
+        try {
+            builder.systemPromptOwnsUi = builder.systemPromptUiOwner() == AuthenticationUiOwner.SYSTEM
+            builder.prepareAutomaticCryptoVerification(systemPrompt = true)
+            prompt.authenticate(object : BiometricPromptCompat.AuthenticationCallback() {
+                override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
+                    if (ownsPrompt()) callback?.onSucceeded(confirmed)
+                }
+
+                override fun onFailed(canceled: Set<AuthenticationResult>) {
+                    if (ownsPrompt()) callback?.onFailed(canceled)
+                }
+
+                override fun onCanceled(canceled: Set<AuthenticationResult>) {
+                    if (ownsPrompt()) callback?.onCanceled(canceled)
+                }
+
+                // The compat stage already opened this public UI session.
+                override fun onUIClosed() {
+                    if (ownsPrompt()) onUiClosed()
+                }
+            })
+        } catch (error: Exception) {
+            e(error)
+            if (ownsPrompt()) onPreAuthFailure(result)
+        }
+    }
+
     private inner class LegacyBiometricAuthenticationCallbackImpl(
         private val expectedSessionToken: Long,
         private val expectedStageGeneration: Long
@@ -592,26 +628,31 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
             stopAuth()
             fun ownsRetry() = authSessionState.owns(expectedSessionToken) &&
                 stageGeneration == retryGeneration && fmAuthCallback == null && builder.authFlowActive()
-            builder.preparePermissionRetry(type, moduleTag, ::ownsRetry) {
+            builder.preparePermissionRetry(type, moduleTag, ::ownsRetry) { nativeRetry ->
                 val executable = stageTypes.intersect(executionTypes())
                 val confirmation = builder.getBiometricAuthRequest().confirmation
-                if (!canRetryAfterPermissionFailure(confirmation, type, executable, ::completionTypes)) {
+                if (!nativeRetry && !canRetryAfterPermissionFailure(confirmation, type, executable, ::completionTypes)) {
                     checkAuthResult(result, AuthResult.AuthResultState.FATAL_ERROR)
                     return@preparePermissionRetry
                 }
                 val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
                 val retryFingerprint = if (fingerprint in executable) builder.preparedLegacyModule(fingerprint) else null
+                val retryMode = if (retryFingerprint == null) windowMode else builder.frameworkFingerprintWindowMode()
                 resumeCompatPermissionRetry(fingerprintUi?.module, retryFingerprint, ::ownsRetry, dismiss = {
                     val closingDialog = dialog
                     dialog = null
                     closingDialog?.dismissForStageHandoff()
-                }) { rebuildDialog ->
+                }, requiresNewUi = nativeRetry || retryMode != windowMode) { rebuildDialog ->
                     if (rebuildDialog) {
                         if (builder.getActivity() == null) {
                             onPreAuthFailure(result)
                             return@resumeCompatPermissionRetry
                         }
-                        prepareStage(executable)
+                        if (nativeRetry) {
+                            startSystemPermissionRetry(result, ::ownsRetry)
+                            return@resumeCompatPermissionRetry
+                        }
+                        prepareStage(executable, retryMode)
                     }
                     fmAuthCallback = LegacyBiometricAuthenticationCallbackImpl(expectedSessionToken, retryGeneration)
                     if (rebuildDialog) showStageUi() else startAuth()

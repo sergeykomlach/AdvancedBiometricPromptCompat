@@ -22,7 +22,9 @@ package dev.skomlach.common.translate
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
+import android.os.Looper
 import androidx.annotation.StringRes
+import androidx.annotation.WorkerThread
 import androidx.core.os.ConfigurationCompat
 import androidx.core.os.LocaleListCompat
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -38,9 +40,9 @@ import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import android.os.Looper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 
 object LocalizationHelper {
     val agents = arrayOf(
@@ -102,10 +104,15 @@ object LocalizationHelper {
         }
     }
 
-    fun fetchFromWeb(url: String): String? {
-        if (!LibraryNetworkPolicy.networkEnabled) return null
-        return WebFetchDeadline.run { fetchFromWebWithRedirects(url, it, 0) }
+    /** Synchronous fetch for worker callers. Returns null on the main thread. */
+    @WorkerThread
+    fun fetchFromWeb(url: String): String? = WebFetchDeadline.run { deadline ->
+        if (LibraryNetworkPolicy.networkEnabled) fetchFromWebWithRedirects(url, deadline, 0) else null
     }
+
+    /** Fetches without blocking the caller and stops waiting when the caller cancels. */
+    suspend fun fetchFromWebAsync(url: String): String? =
+        runInterruptible(Dispatchers.IO) { fetchFromWeb(url) }
 
     private fun fetchFromWebWithRedirects(
         url: String,

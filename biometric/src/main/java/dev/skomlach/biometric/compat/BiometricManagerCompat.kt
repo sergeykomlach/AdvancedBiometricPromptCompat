@@ -346,10 +346,7 @@ object BiometricManagerCompat {
 
     /** A system success is usable for ANY when enrollment cannot be attributed to a modality. */
     internal fun untypedSystemBiometricRoute(request: BiometricAuthRequest): BiometricAuthRouteState? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || request.type != BiometricType.BIOMETRIC_ANY ||
-            request.confirmation != BiometricConfirmation.ANY || request.api == BiometricApi.LEGACY_API ||
-            request.provider == BiometricProviderType.SOFTWARE
-        ) return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !request.allowsUntypedSystemBiometric()) return null
         val systemRequest = request.withApi(BiometricApi.BIOMETRIC_API).withProvider(BiometricProviderType.HARDWARE)
         val hasUnattributedFace = LegacyBiometric.systemFaceEnrollment() == SystemFaceEnrollment.UNKNOWN
         if (!hasUnattributedFace &&

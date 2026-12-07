@@ -1,5 +1,6 @@
 package dev.skomlach.common.translate
 
+import android.os.Looper
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.util.concurrent.ExecutionException
@@ -54,6 +55,7 @@ internal class WebFetchDeadline private constructor() {
         )
 
         fun <T> run(fetch: (WebFetchDeadline) -> T): T? {
+            if (Looper.myLooper() == Looper.getMainLooper()) return null
             val deadline = WebFetchDeadline()
             val task = FutureTask { fetch(deadline) }
             return try {

@@ -15,6 +15,21 @@ data class BiometricTrustPolicy(
     val minimumTrust: BiometricTrustLevel = BiometricTrustLevel.TRUSTED_CAPTURE,
     val allowBehaviorOnlySuccess: Boolean = false
 ) {
+    internal fun permitsSelectedAuthenticationRoute(
+        request: BiometricAuthRequest,
+        route: SelectedBiometricRoute,
+        profile: SoftwareBiometricSecurityProfile?,
+        trustedCapture: Boolean
+    ): Boolean {
+        val hardware = route.provider == BiometricProviderType.HARDWARE
+        if (route.type == BiometricType.BIOMETRIC_ANY) {
+            // The selected platform route already passed availability. No modality is inferred.
+            return request.allowsUntypedSystemBiometric() && hardware && route.usesBiometricPromptHardware &&
+                route.api == BiometricApi.BIOMETRIC_API && route.module == null
+        }
+        return permitsAuthentication(route.type, hardware, profile, trustedCapture)
+    }
+
     internal fun permitsAuthentication(
         type: BiometricType,
         systemBiometric: Boolean,

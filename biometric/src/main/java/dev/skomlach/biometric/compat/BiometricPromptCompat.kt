@@ -35,6 +35,7 @@ import androidx.annotation.ColorInt
 import androidx.annotation.MainThread
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.biometric.BiometricManager
 import androidx.core.content.ContextCompat
 import androidx.core.os.CancellationSignal
 import androidx.fragment.app.FragmentActivity
@@ -2947,10 +2948,11 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
         internal fun getEligibleAuthenticationTypes(): Set<BiometricType> {
             val types = getEffectiveAvailableTypes().filterTo(LinkedHashSet()) { type ->
+                if (type == BiometricType.BIOMETRIC_ANY && isSilentAuthEnabled()) return@filterTo false
                 val route = selectedRoute(type) ?: return@filterTo false
                 val manager = (route.module as? SoftwareBiometricModule)?.manager
                 runCatching {
-                    getBiometricTrustPolicy().permitsAuthentication(type, route.provider == BiometricProviderType.HARDWARE,
+                    getBiometricTrustPolicy().permitsSelectedAuthenticationRoute(biometricAuthRequest, route,
                         manager?.securityProfile, manager?.trustedCaptureForAuthentication == true)
                 }.getOrDefault(false)
             }
@@ -3262,7 +3264,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             val legacy: BiometricModule? = null,
             val available: Boolean = false,
             val enrollmentState: BiometricAuthState = BiometricAuthState(false, false, false, false),
-            val eligibleForEnrollment: Boolean = false
+            val eligibleForEnrollment: Boolean = false,
+            val systemPrompt: SelectedBiometricRoute? = null
         )
 
         internal fun recordPermissionFailure(type: BiometricType, moduleTag: Int) {
@@ -3280,7 +3283,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             type: BiometricType,
             moduleTag: Int,
             ownsAttempt: () -> Boolean,
-            onPrepared: () -> Unit
+            onPrepared: (useSystemPrompt: Boolean) -> Unit
         ) {
             val flowId = trustPolicyFlowId
             val settled = AtomicBoolean(false)
@@ -3289,7 +3292,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 if (!isActive() || !settled.compareAndSet(false, true)) return
                 disabledModuleTags.add(moduleTag)
                 publishPermissionRoute(type, route)
-                onPrepared()
+                onPrepared(route.systemPrompt != null)
             }
             val timeout = Runnable { publish(PermissionRetryRoute()) }
             ExecutorHelper.postDelayed(timeout, TimeUnit.SECONDS.toMillis(5))
@@ -3307,12 +3310,31 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     } else BiometricAuthState(false, false, false, false)
                     PermissionRetryRoute(selected, legacy, available, enrollmentState,
                         enroll && enrollmentState.readyForEnroll && (selected?.hasAboveSystemSoftwarePriority == true ||
-                            shouldKeepSystemEnrollType(selected) || !hasSystemEnrollmentHardware(type)))
+                            shouldKeepSystemEnrollType(selected) || !hasSystemEnrollmentHardware(type)),
+                        systemPrompt = readPermissionRetrySystemRoute(type, legacy != null))
                 }
             ) { ready ->
                 ExecutorHelper.removeCallbacks(timeout)
                 publish(ready.getOrElse { PermissionRetryRoute() })
             }
+        }
+
+        private fun readPermissionRetrySystemRoute(
+            deniedType: BiometricType,
+            hasLegacyReplacement: Boolean
+        ): SelectedBiometricRoute? {
+            // A typed fingerprint snapshot depends on the legacy backend. Query the prompt
+            // directly and keep its result untyped when that backend cannot start.
+            val useSystem = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                biometricAuthRequest.canRetryWithUntypedSystemPrompt(deniedType, enroll,
+                    isSilentAuthEnabled(), hasLegacyReplacement) {
+                    val authenticators = if (getCryptographyPurpose() == null) {
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK
+                    } else BiometricManager.Authenticators.BIOMETRIC_STRONG
+                    runCatching { BiometricManager.from(getContext()).canAuthenticate(authenticators) }
+                        .getOrNull() == BiometricManager.BIOMETRIC_SUCCESS
+                }
+            return if (useSystem) createBiometricPromptRoute(BiometricType.BIOMETRIC_ANY) else null
         }
 
         private fun publishPermissionRoute(type: BiometricType, route: PermissionRetryRoute) {
@@ -3322,6 +3344,11 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             if (!route.available) {
                 filteredTypeCache.updatePrepared(true) { it - type }
                 filteredTypeCache.updatePrepared(false) { it - type }
+            }
+            route.systemPrompt?.let { prompt ->
+                selectedRouteCache.setPrepared(prompt.type, prompt)
+                filteredTypeCache.setPrepared(true, readEnabledTypes(primary = true) + prompt.type)
+                authenticationStageTypes = authenticationStageTypes?.plus(prompt.type)
             }
             if (enroll) {
                 enrollmentStateCache.setPrepared(type, route.enrollmentState)
@@ -3494,10 +3521,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             )
         }
 
-        private fun biometricPromptRoute(type: BiometricType): SelectedBiometricRoute? {
-            if (!hasBiometricPromptHardwareType(type)) {
-                return null
-            }
+        private fun biometricPromptRoute(type: BiometricType): SelectedBiometricRoute? =
+            if (hasBiometricPromptHardwareType(type)) createBiometricPromptRoute(type) else null
+
+        private fun createBiometricPromptRoute(type: BiometricType): SelectedBiometricRoute {
             val request = biometricAuthRequest
                 .withApi(BiometricApi.BIOMETRIC_API)
                 .withType(type)

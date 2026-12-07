@@ -3,16 +3,29 @@ package dev.skomlach.biometric.compat.engine
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
+import dev.skomlach.biometric.compat.AuthenticationUiOwner
+import dev.skomlach.biometric.compat.BiometricApi
+import dev.skomlach.biometric.compat.BiometricAuthRequest
+import dev.skomlach.biometric.compat.BiometricConfirmation
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.BiometricProviderType
 import dev.skomlach.biometric.compat.BiometricType
+import dev.skomlach.biometric.compat.FrameworkFingerprintUiProfile.HostMode
+import dev.skomlach.biometric.compat.FrameworkFingerprintUiProfile.WindowMode
+import dev.skomlach.biometric.compat.VerifiedFrameworkFingerprintUiOwners
+import dev.skomlach.biometric.compat.canRetryWithUntypedSystemPrompt
 import dev.skomlach.biometric.compat.engine.core.Core
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.onTerminalFailure
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.impl.AuthSessionState
+import dev.skomlach.biometric.compat.impl.AuthenticationUiBackend
+import dev.skomlach.biometric.compat.impl.LegacyFingerprintUi
+import dev.skomlach.biometric.compat.impl.LegacyFingerprintUiStage
 import dev.skomlach.biometric.compat.impl.PendingAuthStart
+import dev.skomlach.biometric.compat.impl.planSilentAuthStage
+import dev.skomlach.biometric.compat.impl.resolveAuthenticationUiOwner
 import dev.skomlach.biometric.compat.impl.resumeCompatPermissionRetry
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import java.util.concurrent.CountDownLatch
@@ -22,6 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -139,6 +153,87 @@ class LegacyBiometricCancellationTest {
         val builtIn = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
         resumeCompatPermissionRetry(usb, builtIn, { session.owns(token) }, dismiss = session::invalidate) {
             error("Reopened a dialog for a canceled authentication")
+        }
+    }
+
+    @Test
+    fun `platform-only replacement retires the compat dialog before starting the native prompt`() {
+        val request = BiometricAuthRequest.default()
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        fun canRetry(
+            authRequest: BiometricAuthRequest = request,
+            enroll: Boolean = false,
+            silent: Boolean = false,
+            hasLegacyReplacement: Boolean = false,
+            systemReady: Boolean = true
+        ) = authRequest.canRetryWithUntypedSystemPrompt(fingerprint, enroll, silent, hasLegacyReplacement) { systemReady }
+
+        val nativeRetry = canRetry()
+        assertTrue(nativeRetry)
+        assertFalse(canRetry(systemReady = false))
+        assertFalse(canRetry(hasLegacyReplacement = true))
+        assertFalse(canRetry(enroll = true))
+        assertFalse(canRetry(silent = true))
+        assertFalse(canRetry(request.withType(fingerprint)))
+        assertFalse(canRetry(request.withConfirmation(BiometricConfirmation.ALL)))
+        assertFalse(canRetry(request.withApi(BiometricApi.LEGACY_API)))
+
+        val events = mutableListOf<String>()
+        resumeCompatPermissionRetry(null, null, { true }, dismiss = { events += "close compat" },
+            requiresNewUi = nativeRetry) { rebuild ->
+            if (rebuild && nativeRetry) events += "start system"
+        }
+        assertEquals(listOf("close compat", "start system"), events)
+    }
+
+    @Test
+    fun `silent retry pins the replacement module or lets an independent factor continue`() {
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val face = BiometricType.BIOMETRIC_FACE
+        val requested = setOf(fingerprint, face)
+        val usb = RecordingModule(901, BiometricModule.PRIORITY_ABOVE_SYSTEM_HARDWARE)
+        val builtIn = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        val usbUi = LegacyFingerprintUi(usb, null,
+            resolveAuthenticationUiOwner(AuthenticationUiBackend.SOFTWARE, missingSystemUi = false))
+        fun builtInUi(owner: AuthenticationUiOwner) = LegacyFingerprintUi(builtIn, null,
+            resolveAuthenticationUiOwner(AuthenticationUiBackend.FRAMEWORK_FINGERPRINT,
+                missingSystemUi = false, verifiedFrameworkOwner = owner))
+
+        assertSame(usb, planSilentAuthStage(requested, BiometricConfirmation.ANY, usbUi).fingerprintModule)
+        val retry = planSilentAuthStage(requested, BiometricConfirmation.ANY, builtInUi(AuthenticationUiOwner.COMPAT))
+        assertSame(builtIn, retry.fingerprintModule)
+        assertEquals(requested, retry.types)
+        val systemUi = builtInUi(AuthenticationUiOwner.SYSTEM)
+        val anyRetry = planSilentAuthStage(requested, BiometricConfirmation.ANY, systemUi)
+        assertNull(anyRetry.fingerprintModule)
+        assertEquals(setOf(face), anyRetry.types)
+        assertTrue(anyRetry.skipsFingerprint)
+        val allRetry = planSilentAuthStage(requested, BiometricConfirmation.ALL, systemUi)
+        assertTrue(allRetry.types.isEmpty())
+        assertFalse(allRetry.skipsFingerprint)
+    }
+
+    @Test
+    fun `a deferred fingerprint stage reads the new window profile and holds it while active`() {
+        val module = RecordingModule(BiometricMethod.FINGERPRINT_API23.id)
+        val profile = VerifiedFrameworkFingerprintUiOwners(AuthenticationUiOwner.UNKNOWN, mapOf(
+            WindowMode.FULLSCREEN to AuthenticationUiOwner.SYSTEM,
+            WindowMode.MULTI_WINDOW to AuthenticationUiOwner.COMPAT,
+            WindowMode.APP_BUBBLE to AuthenticationUiOwner.COMPAT
+        ))
+        fun resolve(mode: HostMode) = LegacyFingerprintUi(module, null,
+            resolveAuthenticationUiOwner(AuthenticationUiBackend.FRAMEWORK_FINGERPRINT,
+                missingSystemUi = false, verifiedFrameworkOwner = profile.ownerFor(mode)))
+
+        for (mode in listOf(HostMode.MULTI_WINDOW, HostMode.APP_BUBBLE)) {
+            val stage = LegacyFingerprintUiStage()
+            assertEquals(AuthenticationUiOwner.SYSTEM, stage.resolve(module) { resolve(HostMode.FULLSCREEN) }.owner)
+            val active = stage.resolve(module) { resolve(mode) }
+            assertEquals(AuthenticationUiOwner.COMPAT, active.owner)
+            stage.start(active)
+            assertSame(active, stage.resolve(module) { error("An active stage re-read the host mode") })
+            stage.finish()
+            assertEquals(AuthenticationUiOwner.SYSTEM, stage.resolve(module) { resolve(HostMode.FULLSCREEN) }.owner)
         }
     }
 
