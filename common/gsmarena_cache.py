@@ -9,7 +9,7 @@ from gsmarena_http import ScrapeError, validate_url
 from gsmarena_io import atomic_write, save_json
 
 
-def fetch_page(url, client):
+def fetch_page(url, client, *, refresh=False):
     validate_url(url)
     directory = os.environ.get("GSMARENA_PAGE_CACHE_DIR")
     if not directory:
@@ -18,7 +18,7 @@ def fetch_page(url, client):
     root.mkdir(parents=True, exist_ok=True)
     key = hashlib.sha256(url.encode("utf-8")).hexdigest()
     html_path, meta_path = root / (key + ".html"), root / (key + ".json")
-    if html_path.exists() and meta_path.exists():
+    if not refresh and html_path.exists() and meta_path.exists():
         try:
             metadata = json.loads(meta_path.read_text(encoding="utf-8"))
             html = html_path.read_bytes()

@@ -13,35 +13,24 @@ from urllib.parse import urlparse
 import requests
 
 BASE_DOMAIN = "https://www.gsmarena.com/"
-# Keep the configured Chrome version across the default desktop UA profiles.
-DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36"
-DEFAULT_USER_AGENTS = (
-    DEFAULT_USER_AGENT,
-    DEFAULT_USER_AGENT.replace("Windows NT 10.0; Win64; x64", "X11; Linux x86_64"),
-    DEFAULT_USER_AGENT.replace("Windows NT 10.0; Win64; x64", "Macintosh; Intel Mac OS X 10_15_7"),
-)
-BLOCKING_STATUS_CODES = frozenset((403, 429))
+DEFAULT_USER_AGENT = "AdvancedBiometricPromptCompat-DeviceCatalog/1.0 (+https://github.com/sergeykomlach/AdvancedBiometricPromptCompat)"
 
 
 class ScrapeError(RuntimeError):
     pass
 
 
-def user_agent_pool():
+def select_user_agent():
     configured = os.environ.get("GSMARENA_USER_AGENT")
     if configured:
-        return (configured,)
-    raw_pool = os.environ.get("GSMARENA_USER_AGENTS")
-    pool = json.loads(raw_pool) if raw_pool is not None else list(DEFAULT_USER_AGENTS)
+        return configured
+    legacy = os.environ.get("GSMARENA_USER_AGENTS")
+    if legacy is None:
+        return DEFAULT_USER_AGENT
+    pool = json.loads(legacy)
     if not isinstance(pool, list) or any(not isinstance(ua, str) or not ua.strip() for ua in pool):
         raise ValueError("GSMARENA_USER_AGENTS must be a JSON array of nonempty UA strings")
-    return tuple(dict.fromkeys(pool)) or DEFAULT_USER_AGENTS
-
-
-def select_user_agent(previous=None, pool=None):
-    pool = user_agent_pool() if pool is None else pool
-    alternatives = [ua for ua in pool if ua != previous]
-    return random.choice(alternatives or pool)
+    return pool[0] if pool else DEFAULT_USER_AGENT
 
 
 def validate_url(url):
@@ -59,7 +48,6 @@ class FetchOutcome:
     rate_limited: bool = False
     retry_after_seconds: Optional[float] = None
     retryable: bool = False
-    reset_session: bool = False
 
 
 class PoliteHttpClient:
@@ -69,25 +57,19 @@ class PoliteHttpClient:
         if not all(math.isfinite(x) for x in (minimum, maximum, max_delay)) or minimum < 0 or maximum < minimum or max_delay <= 0:
             raise ValueError("Invalid request delay range")
         self.base_delay, self.delay_max, self.max_delay = minimum, maximum, max_delay
-        self.timeout = timeout
-        self._session_factory = session_factory if session_factory is not None else requests.Session
-        self._user_agents = user_agent_pool()
+        default_connect, default_read = timeout if isinstance(timeout, tuple) else (min(timeout, 10), timeout)
+        connect_timeout = float(os.environ.get("GSMARENA_CONNECT_TIMEOUT_SECONDS", default_connect))
+        read_timeout = float(os.environ.get("GSMARENA_READ_TIMEOUT_SECONDS", default_read))
+        if not all(math.isfinite(value) and value > 0 for value in (connect_timeout, read_timeout)):
+            raise ValueError("Connection and read timeout must be finite positive seconds")
+        self.timeout = (connect_timeout, read_timeout)
         self.default_headers = {
-            "User-Agent": select_user_agent(pool=self._user_agents),
+            "User-Agent": select_user_agent(),
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.9",
         }
-        self.session = session if session is not None else self._session_factory()
-        self.session.headers.update(self.default_headers)
-
-    def _reset_session(self, request_headers):
-        # Explicit per-request UA is pinned just like GSMARENA_USER_AGENT.
-        pinned = next((value for key, value in (request_headers or {}).items() if key.lower() == "user-agent"), None)
-        previous = self.default_headers["User-Agent"]
-        next_ua = pinned if pinned is not None else select_user_agent(previous, self._user_agents)
-        self.session.close()
-        self.session = self._session_factory()
-        self.default_headers["User-Agent"] = next_ua
+        factory = session_factory if session_factory is not None else requests.Session
+        self.session = session if session is not None else factory()
         self.session.headers.update(self.default_headers)
 
     def __enter__(self):
@@ -105,7 +87,13 @@ class PoliteHttpClient:
         if not value:
             return None
         try:
-            seconds = float(value) if value.strip().isdigit() else parsedate_to_datetime(value).timestamp() - time.time()
+            if value.strip().isdigit():
+                seconds = float(value)
+            else:
+                date = parsedate_to_datetime(value)
+                if date.tzinfo is None:
+                    return None
+                seconds = date.timestamp() - time.time()
             return max(0.0, seconds) if math.isfinite(seconds) else None
         except (ValueError, TypeError, OverflowError):
             return None
@@ -126,9 +114,13 @@ class PoliteHttpClient:
         if (response.headers.get("cf-mitigated", "").lower() == "challenge"
                 or any(marker in content for marker in ("/cdn-cgi/challenge-platform/", "g-recaptcha", "hcaptcha.com/", "<title>just a moment"))):
             return FetchOutcome(response, "Access challenge received; stop and retry later")
-        if status in BLOCKING_STATUS_CODES:
-            return FetchOutcome(response, f"HTTP {status}", status == 429, retry_after,
-                                retryable=True, reset_session=True)
+        if status == 403:
+            cooldown = f"; Retry-After={retry_after:.0f}s" if retry_after is not None else ""
+            return FetchOutcome(response, f"HTTP 403; access denied{cooldown}", retry_after_seconds=retry_after)
+        if status == 429:
+            if retry_after is None:
+                return FetchOutcome(response, "HTTP 429 without a usable Retry-After; stopped", rate_limited=True)
+            return FetchOutcome(response, "HTTP 429", rate_limited=True, retry_after_seconds=retry_after, retryable=True)
         if "<title>access denied" in content:
             return FetchOutcome(response, "Access denied without a retryable blocking status")
         if status in (500, 502, 503, 504):
@@ -153,11 +145,9 @@ class PoliteHttpClient:
                 return outcome
             backoff = min(max(self.base_delay, 1.0) * 2 ** (attempt + 1), self.max_delay)
             wait = max(backoff + random.uniform(0, min(5.0, backoff * 0.2)), outcome.retry_after_seconds or 0)
-            if outcome.reset_session:
+            if outcome.response is not None:
                 outcome.response.close()
-                self._reset_session(headers)
-            action = "; fresh session" if outcome.reset_session else ""
-            print(f"Request failed ({outcome.error}){action}; attempt {attempt + 2}/{max_attempts} no sooner than {wait:.1f}s")
+            print(f"Request failed ({outcome.error}); attempt {attempt + 2}/{max_attempts} no sooner than {wait:.1f}s")
 
     def get_html(self, url):
         outcome = self.get_with_retry(url)

@@ -90,6 +90,13 @@ EXACT_TITLES = {
     "T-Mobile MDA Vario IV and Compact IV": "multi_device_article",
     "vivo X500, X500 Pro and X500 Pro Max hands-on review": "multi_device_article",
     "Samsung Galaxy Z Fold8, Z Fold8 Ultra, Z Flip8 hands-on review": "multi_device_article",
+    "Best-sounding phones and tablets we tested in 2025": "roundup",
+    "AI Object Removal - which phone is best?": "comparison_article",
+    "Motorola Edge 50 and Edge 50 Neo hands-on review": "multi_device_article",
+    "Xiaomi Mix Flip and Mix Fold 4 hands-on review": "multi_device_article",
+    "Galaxy Z Fold5, Z Flip5, Watch6, Tab S9 hands-on review": "multi_device_article",
+    "Samsung Galaxy Z Fold4 and Z Flip4 hands-on review": "multi_device_article",
+    "Which cameraphone is king of natural bokeh?": "comparison_article",
 }
 
 # Verified articles which provide only prose/benchmark comparisons, not a usable device sheet.

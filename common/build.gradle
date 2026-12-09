@@ -78,12 +78,16 @@ ext.gsmarenaScrapeAndCopy = { ->
     println("Running GSMArena scraper...")
 
     String python = System.getProperty("os.name").toLowerCase().contains("win") ? "python" : "python3"
+    String forceRefresh = findProperty("gsmarenaForceRefresh")?.toString()
 
     // Both stages share cookies, connection pooling, one UA and per-request pacing.
     // A nonzero exit stops before copying; partial JSON is only a resumable checkpoint.
     exec {
         workingDir projectRoot
         environment "PYTHONIOENCODING", "utf-8"
+        if (forceRefresh != null) {
+            environment("GSMARENA_FORCE_REFRESH", (forceRefresh.isEmpty() || forceRefresh.toBoolean()) ? "1" : "0")
+        }
         commandLine python, "-X", "utf8", scraper.absolutePath
     }
 

@@ -1,18 +1,26 @@
 """GSMArena specification parsing with resumable, atomic per-phone checkpoints."""
 import csv
+import json
+import os
 import re
 import sys
+import time
 from contextlib import nullcontext
+from datetime import datetime
 from urllib.parse import urljoin, urlparse
+from uuid import uuid4
 
 from bs4 import BeautifulSoup, NavigableString, CData
 
+from fixed_phone_review_url_scraper import fingerprint, review_revision
 from gsmarena_http import BASE_DOMAIN, PoliteHttpClient, ScrapeError, validate_url
 from gsmarena_io import load_json, save_json, save_csv
 from gsmarena_review_policy import NonDeviceReview, non_device_reason, PROSE_ONLY_REVIEW_TITLES
 from gsmarena_cache import fetch_page
 
 DEFAULT_STATE_FILE = "gsmarena_specs_state.json"
+RECHECK_INTERVAL_SECONDS = 7 * 24 * 60 * 60
+DEFAULT_RECHECK_LIMIT = 30
 SPEC_PATH = re.compile(r"/[^/]+-\d{1,6}\.php$")
 
 # Exact source corrections, verified against each article's H1 and body; never fuzzy model matching.
@@ -78,11 +86,15 @@ def read_phone_rows(csv_file):
         reader = csv.DictReader(stream)
         if not reader.fieldnames or "review_url" not in reader.fieldnames:
             raise ScrapeError(f"Missing review_url column in {csv_file}")
-        rows = [dict(phone_name=row.get("phone_name", ""), review_url=validate_url(row["review_url"]),
-                     date=row.get("date", "")) for row in reader if row.get("review_url")]
+        rows = {}
+        for row in reader:
+            if row.get("review_url"):
+                url = validate_url(row["review_url"])
+                rows[url] = dict(phone_name=row.get("phone_name") or "", review_url=url,
+                                 date=row.get("date") or "", snippet=row.get("snippet") or "")
     if not rows:
         raise ScrapeError(f"No review URLs in {csv_file}")
-    return rows
+    return list(rows.values())
 
 
 def verified_review_heading(soup, review_url):
@@ -180,6 +192,10 @@ def inline_review_specifications(soup, review_url):
 
 def find_spec_url_from_review(review_url, client, html=None):
     soup = BeautifulSoup(client.get_html(review_url) if html is None else html, "html.parser")
+    return find_specification_link(soup, review_url)
+
+
+def find_specification_link(soup, review_url):
     heading = verified_review_heading(soup, review_url)
 
     def spec_url(link):
@@ -273,16 +289,63 @@ def save_specs_to_csv(data, filename="gsmarena_specifications.csv"):
     return save_csv(flatten_specs_for_csv(data), filename)
 
 
+def review_modified_at(soup):
+    for script in soup.find_all("script", type="application/ld+json"):
+        try:
+            nodes = [json.loads(script.string or "")]
+        except (ValueError, RecursionError):
+            continue
+        while nodes:
+            entry = nodes.pop()
+            if isinstance(entry, list):
+                nodes.extend(reversed(entry))
+                continue
+            if not isinstance(entry, dict):
+                continue
+            # GSMArena embeds article metadata under Product.review on device review pages.
+            nodes.extend((entry.get("@graph"), entry.get("review")))
+            kind = entry.get("@type")
+            kinds = kind if isinstance(kind, list) else [kind]
+            value = entry.get("dateModified")
+            if (not any(kind in ("Article", "NewsArticle", "TechArticle", "Review") for kind in kinds)
+                    or not isinstance(value, str) or not 10 <= len(value) <= 40):
+                continue
+            try:
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            return value
+    return None
+
+
+def published_date(row):
+    try:
+        return datetime.strptime(row["date"], "%d %B %Y")
+    except ValueError:
+        return datetime.min
+
+
+def schedule_rechecks(rows, review_checks, now, limit):
+    if limit == 0:
+        return set()
+    last_checked = {url: info["checked_at"] for url, info in review_checks.items() if 0 <= info["checked_at"] <= now}
+    due = [row for row in rows if row["review_url"] not in last_checked
+           or now - last_checked[row["review_url"]] >= RECHECK_INTERVAL_SECONDS]
+    recent = {row["review_url"] for row in sorted(due, key=published_date, reverse=True)[:limit // 2]}
+    # Reserve part of the budget for older reviews even if the latest articles are always due.
+    oldest = sorted((row["review_url"] for row in due if row["review_url"] not in recent), key=lambda url: last_checked.get(url, 0))
+    return recent.union(oldest[:limit - len(recent)])
+
+
 def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
                           output_csv="gsmarena_specifications.csv", max_phones=None, delay=15,
-                          start_from=0, state_file=DEFAULT_STATE_FILE, client=None):
+                          start_from=0, state_file=DEFAULT_STATE_FILE, client=None, *, force_refresh=False):
     if start_from < 0 or (max_phones is not None and max_phones < 1):
         raise ValueError("Invalid phone range")
     rows = read_phone_rows(csv_file)[start_from:]
     if max_phones is not None:
         rows = rows[:max_phones]
-    all_specs = load_existing_specs(output_file)
-    known = {entry["_metadata"]["review_url"] for entry in all_specs}
+    known = {entry["_metadata"]["review_url"]: entry for entry in load_existing_specs(output_file)}
     state = load_state(state_file)
     excluded_reviews = state.setdefault("excluded_reviews", {})
     if not isinstance(excluded_reviews, dict) or any(
@@ -293,59 +356,138 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
     if not isinstance(unresolved, dict) or any(not isinstance(info, dict) or not isinstance(info.get("error"), str)
             for info in unresolved.values()):
         raise ScrapeError(f"Invalid unresolved review checkpoint: {state_file}")
-    for url in list(unresolved):
-        if url in known or url in excluded_reviews:
-            del unresolved[url]
+    review_checks = state.setdefault("review_checks", {})
+    if not isinstance(review_checks, dict) or any(
+            not isinstance(info, dict) or type(info.get("checked_at")) not in (int, float)
+            or not isinstance(info.get("index_revision"), str) for info in review_checks.values()):
+        raise ScrapeError(f"Invalid review freshness checkpoint: {state_file}")
+    active_urls = {row["review_url"] for row in rows}
+    handled = known.keys() | excluded_reviews.keys()
+    revisions = {row["review_url"]: review_revision(row) for row in rows}
+    required = (active_urls - handled) | (active_urls & unresolved.keys())
+    for row in rows:
+        url = row["review_url"]
+        previous_revision = review_checks.get(url, {}).get("index_revision")
+        if previous_revision is not None:
+            if previous_revision != revisions[url]:
+                required.add(url)
+        elif url in known:
+            metadata = known[url]["_metadata"]
+            if any(metadata.get(field) and metadata[field] != row[field] for field in ("phone_name", "date")):
+                required.add(url)
+    force_refresh_id = None
+    refreshed_sheets = {}
+    if force_refresh:
+        saved_id = state.get("force_refresh_id")
+        force_refresh_id = saved_id if isinstance(saved_id, str) and saved_id else uuid4().hex
+        state["force_refresh_id"] = force_refresh_id
+        remaining = {url for url in active_urls if review_checks.get(url, {}).get("force_refresh_id") != force_refresh_id}
+        work = required | remaining
+        for url, record in known.items():
+            check = review_checks.get(url, {})
+            revision = check.get("standalone_spec_revision")
+            spec_url = record["_metadata"]["spec_url"]
+            if (check.get("force_refresh_id") == force_refresh_id and isinstance(revision, str)
+                    and isinstance(spec_url, str) and spec_url != url and revision == fingerprint(record)):
+                refreshed_sheets[spec_url] = record
+        print(f"Forced specification refresh: {len(work)} of {len(active_urls)} active reviews remaining", flush=True)
+    else:
+        limit = int(os.environ.get("GSMARENA_RECHECK_LIMIT", DEFAULT_RECHECK_LIMIT))
+        if limit < 0:
+            raise ValueError("GSMARENA_RECHECK_LIMIT must be nonnegative")
+        scheduled = schedule_rechecks([row for row in rows if row["review_url"] not in required], review_checks, time.time(), limit)
+        work = required | scheduled
     state["complete"] = False
     save_state(state, state_file)
+    added, updated, checked, article_edits, reused = 0, 0, 0, 0, 0
     with nullcontext(client) if client is not None else PoliteHttpClient(base_delay=delay) as http:
         for index, row in enumerate(rows, 1):
-            if row["review_url"] in known or row["review_url"] in excluded_reviews:
+            review_url = row["review_url"]
+            if review_url not in work:
                 continue
             print(f"Specifications [{index}/{len(rows)}]: {row['phone_name']}", flush=True)
+            rechecking = force_refresh or review_url in handled
+            standalone_spec_revision = None
             try:
-                html = fetch_page(row["review_url"], http)
-                url = parse_downloaded_page(find_spec_url_from_review, row["review_url"], http, html=html)
-                spec_html = html if url == row["review_url"] else fetch_page(url, http)
-                specifications = parse_downloaded_page(scrape_specifications, url, http, html=spec_html)
+                html = fetch_page(review_url, http, refresh=rechecking)
+                soup = BeautifulSoup(html, "html.parser")
+                modified_at = review_modified_at(soup)
+                spec_url = parse_downloaded_page(find_specification_link, soup, review_url)
+                shared = refreshed_sheets.get(spec_url) if spec_url != review_url else None
+                if shared is None:
+                    spec_html = html if spec_url == review_url else fetch_page(spec_url, http, refresh=rechecking)
+                    specifications = parse_downloaded_page(scrape_specifications, spec_url, http, html=spec_html)
+                else:
+                    specifications = shared.copy()
+                    reused += 1
                 provenance = specifications.get("_metadata", {})
-                specifications["_metadata"] = dict(row, spec_url=url, **provenance)
-                if url == row["review_url"]:
+                specifications["_metadata"] = dict(provenance, phone_name=row["phone_name"], review_url=review_url,
+                                                   date=row["date"], spec_url=spec_url)
+                if spec_url == review_url:
                     specifications["_metadata"].update(spec_source="review_inline", spec_scope="inline_summary")
-                all_specs.append(specifications)
-                save_to_json(all_specs, output_file)
-                known.add(row["review_url"])
-                unresolved.pop(row["review_url"], None)
-                state.update(last_successful_review_url=row["review_url"], last_error=None)
-                save_state(state, state_file)
+                previous = known.get(review_url)
+                if specifications != previous:
+                    known[review_url] = specifications
+                    save_to_json(list(known.values()), output_file)
+                    added += previous is None
+                    updated += previous is not None
+                if force_refresh_id and spec_url != review_url:
+                    refreshed_sheets[spec_url] = known[review_url]
+                    standalone_spec_revision = fingerprint(known[review_url])
+                excluded_reviews.pop(review_url, None)
+                state["last_successful_review_url"] = review_url
             except NonDeviceReview as exc:
-                excluded_reviews[row["review_url"]] = dict(title=exc.title, reason=exc.reason, matched_rule=exc.rule)
-                unresolved.pop(row["review_url"], None)
-                state.update(last_error=None)
-                save_state(state, state_file)
-                print(f"Excluded {row['review_url']}: {exc.reason} ({exc.title})", flush=True)
+                if review_url in known:
+                    print(f"Keeping the last verified specifications: {exc.reason}", flush=True)
+                else:
+                    excluded_reviews[review_url] = dict(title=exc.title, reason=exc.reason, matched_rule=exc.rule)
+                    print(f"Excluded {review_url}: {exc.reason} ({exc.title})", flush=True)
             except SpecificationParseError as exc:
-                unresolved[row["review_url"]] = dict(error=str(exc))
-                state.update(last_attempted_review_url=row["review_url"], last_error=str(exc))
+                unresolved[review_url] = dict(error=str(exc))
+                state.update(last_attempted_review_url=review_url, last_error=str(exc))
                 save_state(state, state_file)
-                print(f"Unresolved {row['review_url']}: {exc}", flush=True)
+                print(f"Unresolved {review_url}: {exc}", flush=True)
+                continue
             except (ScrapeError, OSError) as exc:
                 # A blocking response stops the whole run, instead of hammering the next phone.
-                state.update(last_attempted_review_url=row["review_url"], last_error=str(exc))
+                unresolved[review_url] = dict(error=str(exc))
+                state.update(last_attempted_review_url=review_url, last_error=str(exc))
                 save_state(state, state_file)
                 raise
-    missing = {row["review_url"] for row in rows} - known - set(excluded_reviews)
-    if missing:
-        state.update(complete=False, unresolved_count=len(missing), last_error=f"Unresolved review specifications: {len(missing)}")
+            previous_date = review_checks.get(review_url, {}).get("source_modified_at")
+            article_edits += bool(modified_at and previous_date and modified_at != previous_date)
+            review_checks[review_url] = dict(checked_at=time.time(), index_revision=revisions[review_url],
+                                             source_modified_at=modified_at)
+            if force_refresh_id:
+                review_checks[review_url]["force_refresh_id"] = force_refresh_id
+                if standalone_spec_revision is not None:
+                    review_checks[review_url]["standalone_spec_revision"] = standalone_spec_revision
+            checked += 1
+            unresolved.pop(review_url, None)
+            state["last_error"] = None
+            save_state(state, state_file)
+
+    pending = (active_urls - known.keys() - excluded_reviews.keys()) | (active_urls & unresolved.keys())
+    if pending:
+        state.update(complete=False, unresolved_count=len(pending), last_error=f"Unresolved review specifications: {len(pending)}")
         save_state(state, state_file)
-        raise ScrapeError(f"Unresolved review specifications: {len(missing)}")
+        raise ScrapeError(f"Unresolved review specifications: {len(pending)}")
+    all_specs = list(known.values())
     if not all_specs:
         raise ScrapeError("No specifications collected")
     save_specs_to_csv(all_specs, output_csv)
-    state.update(complete=start_from == 0 and max_phones is None, last_error=None,
+    complete = start_from == 0 and max_phones is None
+    if complete and force_refresh_id:
+        state.pop("force_refresh_id", None)
+        for check in review_checks.values():
+            check.pop("force_refresh_id", None)
+            check.pop("standalone_spec_revision", None)
+    state.update(complete=complete, last_error=None,
                  specifications_count=len(all_specs), excluded_count=len(excluded_reviews), reviews_count=len(rows), unresolved_count=0)
     save_state(state, state_file)
-    print(f"Specifications complete: {len(all_specs)} records, {len(excluded_reviews)} explicit exclusions", flush=True)
+    print(f"Specifications complete: {len(all_specs)} records, {len(excluded_reviews)} explicit exclusions, "
+          f"{checked} checked, {added} new, {updated} updated, {article_edits} article revision dates changed, "
+          f"{reused} shared specification requests avoided", flush=True)
     return all_specs
 
 

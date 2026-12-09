@@ -2,8 +2,10 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -23,9 +25,9 @@ SPEC_HTML = b'''<h1 class="specs-phone-name-title">Phone</h1><div id="specs-list
 </div>'''
 
 
-def index_html(url=REVIEW_URL, next_page=None):
+def index_html(url=REVIEW_URL, next_page=None, title="Phone", summary=""):
     next_link = f'<a href="reviews.php3?iPage={next_page}">Next</a>' if next_page else ""
-    return f'<div class="review-item"><h3><a href="{url}">Phone</a></h3></div>{next_link}'.encode()
+    return f'<div class="review-item"><h3><a href="{url}">{title}</a></h3><p>{summary}</p></div>{next_link}'.encode()
 
 
 def response(status=200, body=b"<html>ok</html>", **headers):
@@ -68,6 +70,18 @@ class HttpTests(unittest.TestCase):
             self.assertTrue(10 <= call.args[0] <= 15)
         self.assertFalse(self.session.get.call_args.kwargs["allow_redirects"])
 
+    def test_connect_and_read_timeouts_are_configured_separately(self):
+        with patch.dict(os.environ, {"GSMARENA_CONNECT_TIMEOUT_SECONDS": "4", "GSMARENA_READ_TIMEOUT_SECONDS": "17"}):
+            self.client(response()).get_html(REVIEW_URL)
+        self.assertEqual((4, 17), self.session.get.call_args.kwargs["timeout"])
+
+    def test_invalid_timeouts_fail_without_an_http_request(self):
+        for value in ("0", "-1", "nan", "inf"):
+            with self.subTest(value=value), patch.dict(os.environ, {"GSMARENA_READ_TIMEOUT_SECONDS": value}):
+                with self.assertRaisesRegex(ValueError, "timeout"):
+                    self.client()
+        self.session.get.assert_not_called()
+
     def test_retry_after_is_a_minimum_wait(self):
         http = self.client(response(429, **{"Retry-After": "90"}), response())
         self.assertIsNone(http.get_with_retry(REVIEW_URL).error)
@@ -80,13 +94,22 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(1, self.session.get.call_count)
         self.assertEqual(1, self.sleeper.call_count)
 
+    def test_rate_limit_without_retry_advice_stops_without_changing_session(self):
+        self.session.get.return_value = response(429)
+        factory = Mock(return_value=Mock(headers={}))
+        http = PoliteHttpClient(base_delay=10, session=self.session, session_factory=factory)
+        self.assertIn("HTTP 429", http.get_with_retry(REVIEW_URL).error)
+        self.session.get.assert_called_once()
+        factory.assert_not_called()
+
     def test_retry_after_http_date_and_invalid_values(self):
         with patch("gsmarena_http.time.time", return_value=0):
             self.assertEqual(120, PoliteHttpClient._parse_retry_after("Thu, 01 Jan 1970 00:02:00 GMT"))
         self.assertIsNone(PoliteHttpClient._parse_retry_after("not-a-date"))
+        self.assertIsNone(PoliteHttpClient._parse_retry_after("Thu, 01 Jan 1970 00:02:00"))
 
     def test_no_sleep_after_last_failed_attempt(self):
-        http = self.client(*(response(429) for _ in range(5)))
+        http = self.client(*(response(503) for _ in range(5)))
         self.assertTrue(http.get_with_retry(REVIEW_URL).error)
         self.assertEqual(5, self.session.get.call_count)
         self.assertEqual(5, self.sleeper.call_count)
@@ -109,11 +132,11 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(1, self.session.get.call_count)
 
     def test_temporary_failure_retries_but_keeps_one_user_agent(self):
-        with patch.dict(os.environ, {"GSMARENA_USER_AGENTS": '["UA A", "UA B"]'}), patch("gsmarena_http.random.choice", return_value="UA B") as choose:
+        with patch.dict(os.environ, {"GSMARENA_USER_AGENTS": '["UA A", "UA B"]'}):
             http = self.client(requests.Timeout("timeout"), response(503), response())
             self.assertIsNone(http.get_with_retry(REVIEW_URL).error)
-            self.assertEqual(1, choose.call_count)
-            self.assertEqual("UA B", self.session.headers["User-Agent"])
+            self.assertEqual(3, self.session.get.call_count)
+            self.assertEqual("UA A", self.session.headers["User-Agent"])
 
     def test_user_agent_override_and_pool_validation(self):
         with patch.dict(os.environ, {"GSMARENA_USER_AGENT": "Pinned UA", "GSMARENA_USER_AGENTS": "invalid"}):
@@ -134,38 +157,32 @@ class HttpTests(unittest.TestCase):
                 http.get_html(REVIEW_URL)
         self.session.close.assert_called_once()
 
-    def test_plain_403_renews_session_and_changes_ua_then_succeeds(self):
+    def test_plain_403_stops_without_rotating_the_user_agent_or_session(self):
         first = Mock(headers={}, cookies={"blocked": "old"})
         second = Mock(headers={}, cookies={})
         first.get.return_value = response(403, b"<title>Access denied</title>")
         second.get.return_value = response()
         factory = Mock(return_value=second)
-        with patch.dict(os.environ, {"GSMARENA_USER_AGENTS": '["UA A", "UA B"]'}), patch("gsmarena_http.random.choice", side_effect=lambda values: values[0]):
+        with patch.dict(os.environ, {"GSMARENA_USER_AGENTS": '["UA A", "UA B"]'}):
             with PoliteHttpClient(base_delay=10, session=first, session_factory=factory) as http:
-                self.assertIsNone(http.get_with_retry(REVIEW_URL).error)
+                self.assertIn("HTTP 403", http.get_with_retry(REVIEW_URL).error)
                 self.assertEqual("UA A", first.headers["User-Agent"])
-                self.assertEqual("UA B", second.headers["User-Agent"])
-                self.assertEqual({}, second.cookies)
-                self.assertIs(http.session, second)
-                # Successful requests keep the recovered session for the following stage.
-                http.get_html(SPEC_URL)
-                factory.assert_called_once()
+                self.assertIs(http.session, first)
+                first.get.assert_called_once()
+                factory.assert_not_called()
         first.close.assert_called_once()
-        second.close.assert_called_once()
+        second.close.assert_not_called()
 
-    def test_repeated_blocks_have_one_shared_five_attempt_budget(self):
-        sessions = [Mock(headers={}, get=Mock(return_value=response(status)))
-                    for status in (403, 429, 403, 429, 403)]
-        factory = Mock(side_effect=sessions[1:])
-        with PoliteHttpClient(base_delay=10, session=sessions[0], session_factory=factory) as http:
-            self.assertTrue(http.get_with_retry(REVIEW_URL).error)
-            self.assertEqual(4, factory.call_count)
-            self.assertEqual(5, sum(session.get.call_count for session in sessions))
+    def test_retryable_server_errors_and_rate_limits_share_one_attempt_budget(self):
+        self.session.get.side_effect = [response(503), response(429, **{"Retry-After": "20"}),
+                                        response(502), response(429, **{"Retry-After": "30"}), response(503)]
+        factory = Mock()
+        with PoliteHttpClient(base_delay=10, session=self.session, session_factory=factory) as http:
+            self.assertIn("HTTP 503", http.get_with_retry(REVIEW_URL).error)
+            self.assertEqual(5, self.session.get.call_count)
             self.assertEqual(5, self.sleeper.call_count)
-            for first, second in zip(sessions, sessions[1:]):
-                self.assertNotEqual(first.headers["User-Agent"], second.headers["User-Agent"])
-        for session in sessions:
-            session.close.assert_called_once()
+            factory.assert_not_called()
+        self.session.close.assert_called_once()
 
     def test_long_retry_after_on_403_does_not_reset_or_retry(self):
         self.session.get.return_value = response(403, **{"Retry-After": "3600"})
@@ -176,7 +193,7 @@ class HttpTests(unittest.TestCase):
         self.session.close.assert_not_called()
         self.assertEqual(1, self.session.get.call_count)
 
-    def test_challenge_header_prevents_rotation(self):
+    def test_challenge_header_stops_without_retry(self):
         self.session.get.return_value = response(403, **{"cf-mitigated": "challenge"})
         factory = Mock()
         http = PoliteHttpClient(base_delay=10, session=self.session, session_factory=factory)
@@ -184,26 +201,27 @@ class HttpTests(unittest.TestCase):
         factory.assert_not_called()
         self.assertEqual(1, self.session.get.call_count)
 
-    def test_pinned_ua_stays_pinned_when_session_is_replaced(self):
+    def test_explicit_user_agent_is_preserved_when_retrying_a_rate_limit(self):
         for per_request in (False, True):
             with self.subTest(per_request=per_request):
-                first = Mock(headers={}, get=Mock(return_value=response(403)))
-                second = Mock(headers={}, get=Mock(return_value=response()))
+                session = Mock(headers={}, get=Mock(side_effect=[response(429, **{"Retry-After": "60"}), response()]))
+                factory = Mock()
                 env = {} if per_request else {"GSMARENA_USER_AGENT": "Pinned UA"}
                 headers = {"user-agent": "Pinned UA"} if per_request else None
                 with patch.dict(os.environ, env):
-                    http = PoliteHttpClient(base_delay=10, session=first, session_factory=lambda: second)
+                    http = PoliteHttpClient(base_delay=10, session=session, session_factory=factory)
                     self.assertIsNone(http.get_with_retry(REVIEW_URL, headers=headers).error)
-                    self.assertEqual("Pinned UA", second.headers["User-Agent"])
+                    self.assertEqual(2, session.get.call_count)
+                    if per_request:
+                        self.assertEqual([headers, headers], [call.kwargs["headers"] for call in session.get.call_args_list])
+                    else:
+                        self.assertEqual("Pinned UA", session.headers["User-Agent"])
+                    factory.assert_not_called()
 
-    def test_single_ua_pool_can_still_reset_a_blocked_session(self):
-        first = Mock(headers={}, get=Mock(return_value=response(403)))
-        second = Mock(headers={}, get=Mock(return_value=response()))
-        with patch.dict(os.environ, {"GSMARENA_USER_AGENTS": '["UA A", "UA A"]'}):
-            http = PoliteHttpClient(base_delay=10, session=first, session_factory=lambda: second)
-            self.assertIsNone(http.get_with_retry(REVIEW_URL).error)
-        self.assertEqual("UA A", second.headers["User-Agent"])
-        first.close.assert_called_once()
+    def test_legacy_user_agent_list_selects_its_first_profile(self):
+        with patch.dict(os.environ, {"GSMARENA_USER_AGENTS": '["UA A", "UA B"]'}):
+            self.assertEqual("UA A", select_user_agent())
+        self.assertTrue(select_user_agent().startswith("AdvancedBiometricPromptCompat-DeviceCatalog/"))
 
     def test_max_attempts_cannot_exceed_five(self):
         http = self.client()
@@ -212,8 +230,8 @@ class HttpTests(unittest.TestCase):
                 http.get_with_retry(REVIEW_URL, max_attempts=attempts)
         self.session.get.assert_not_called()
 
-    def test_single_attempt_does_not_reset_after_its_failure(self):
-        self.session.get.return_value = response(403)
+    def test_single_attempt_does_not_retry_a_rate_limit(self):
+        self.session.get.return_value = response(429, **{"Retry-After": "60"})
         factory = Mock()
         http = PoliteHttpClient(base_delay=10, session=self.session, session_factory=factory)
         self.assertTrue(http.get_with_retry(REVIEW_URL, max_attempts=1).error)
@@ -235,6 +253,13 @@ class ScraperTests(unittest.TestCase):
         return (f'<link rel="canonical" href="{canonical}"><div class="article-info">'
                 f'<h1 class="article-info-name">{title}</h1>{extra}</div>'
                 f'<div id="review-body">{body}</div>').encode()
+
+    def paged_index(self, urls):
+        def get_page(url):
+            page = int(parse_qs(urlparse(url).query)["iPage"][0])
+            return index_html(urls[page - 1], next_page=len(urls) if page < len(urls) else None)
+
+        return Mock(get_html=Mock(side_effect=get_page))
 
     def test_honor_magic_vs_is_not_a_comparison_article(self):
         for title in ("Honor Magic Vs review", "Honor Magic Vs hands-on review", "Honor Magic Vs 5G review",
@@ -368,6 +393,25 @@ class ScraperTests(unittest.TestCase):
             body='<a href="http://www.gsmarena.com/samsung_i8910_omnia_hd-2691.php">Specifications</a>')
         with self.assertRaisesRegex(ScrapeError, "editorial"):
             specs.find_spec_url_from_review(REVIEW_URL, Mock(get_html=Mock(return_value=html)))
+
+    def test_verified_roundup_and_multi_device_reviews_are_excluded(self):
+        cases = {
+            "Best-sounding phones and tablets we tested in 2025": "roundup",
+            "AI Object Removal - which phone is best?": "comparison_article",
+            "Motorola Edge 50 and Edge 50 Neo hands-on review": "multi_device_article",
+            "Xiaomi Mix Flip and Mix Fold 4 hands-on review": "multi_device_article",
+            "Galaxy Z Fold5, Z Flip5, Watch6, Tab S9 hands-on review": "multi_device_article",
+            "Samsung Galaxy Z Fold4 and Z Flip4 hands-on review": "multi_device_article",
+            "Which cameraphone is king of natural bokeh?": "comparison_article",
+        }
+        links = (f'<li class="meta-link-specs"><a href="{SPEC_URL}">First phone</a></li>'
+                 '<li class="meta-link-specs"><a href="other-23456.php">Other phone</a></li>')
+        for title, reason in cases.items():
+            with self.subTest(title=title):
+                html = self.article(title, "" if reason == "comparison_article" else links)
+                with self.assertRaises(specs.NonDeviceReview) as excluded:
+                    specs.find_spec_url_from_review(REVIEW_URL, Mock(get_html=Mock(return_value=html)))
+                self.assertEqual(reason, excluded.exception.reason)
 
     def test_legacy_unclassed_summary_requires_named_spec_heading(self):
         body = self.inline_summary("Samsung Galaxy A3").replace(' class="article-blurb-title"', '').replace(' class="article-blurb"', '')
@@ -528,7 +572,8 @@ class ScraperTests(unittest.TestCase):
         save_json([self.record(), recovered], published)
         current = dict(self.record(), Features={"Sensors": "New sensor"})
         save_json([current], self.root / "gsmarena_specifications.json")
-        result = pipeline.run(self.root, Mock(get_html=Mock(return_value=index_html())))
+        with patch.dict(os.environ, {"GSMARENA_RECHECK_LIMIT": "0"}):
+            result = pipeline.run(self.root, Mock(get_html=Mock(return_value=index_html())))
         self.assertEqual([current, recovered], result)
 
     def test_specs_use_header_inside_each_table(self):
@@ -558,7 +603,7 @@ class ScraperTests(unittest.TestCase):
             body=f'<a href="{SPEC_URL}">Specifications</a>'), SPEC_HTML]))
         self.assertEqual(1, len(pipeline.run(self.root, http)))
         self.assertEqual(3, http.get_html.call_count)
-        second = Mock(get_html=Mock(return_value=index_html(next_page=2)))
+        second = Mock(get_html=Mock(return_value=index_html()))
         self.assertEqual(1, len(pipeline.run(self.root, second)))
         self.assertEqual(1, second.get_html.call_count)
 
@@ -594,29 +639,287 @@ class ScraperTests(unittest.TestCase):
         self.assertIn("iPage=1", http.get_html.call_args_list[0].args[0])
         self.assertTrue(load_json(state, dict)["complete"])
 
-    def test_interrupted_incremental_refresh_stops_at_the_previous_complete_index(self):
-        out = self.root / "reviews.json"
-        state = self.root / "state.json"
-        old_url = "https://www.gsmarena.com/old-review-1111.php"
-        second_url = "https://www.gsmarena.com/new-review-2222.php"
-        save_json([{"phone_name": "Old phone", "review_url": old_url}], out)
-        save_json({"complete": True}, state)
-
-        interrupted = Mock(get_html=Mock(side_effect=[index_html(next_page=2), ScrapeError("HTTP 503")]))
+    def test_interrupted_incremental_refresh_retries_the_same_middle_page(self):
+        urls = [f"https://www.gsmarena.com/phone-review-{number}.php" for number in range(1001, 1011)]
+        output, state = self.root / "reviews.json", self.root / "state.json"
+        reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=self.paged_index(urls))
+        before = output.read_bytes()
+        interrupted = Mock(get_html=Mock(side_effect=[index_html(urls[0], next_page=10),
+                                                      index_html(urls[1], next_page=10), ScrapeError("HTTP 503")]))
         with self.assertRaisesRegex(ScrapeError, "HTTP 503"):
-            reviews.scrape_gsmarena_reviews(json_output=out, state_file=state, client=interrupted)
+            reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=interrupted)
+        self.assertFalse(load_json(state, dict)["complete"])
+        self.assertEqual(before, output.read_bytes())
+
+        resumed = self.paged_index(urls)
+        result = reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=resumed)
+
+        self.assertEqual(urls, [row["review_url"] for row in result])
+        self.assertEqual([reviews.page_url(reviews.DEFAULT_BASE_URL, number) for number in (1, 2, 5, 9, 10)],
+                         [call.args[0] for call in resumed.get_html.call_args_list])
+        self.assertTrue(load_json(state, dict)["complete"])
+
+    def test_incremental_index_visits_later_pages_after_a_known_first_page(self):
+        output, state = self.root / "reviews.json", self.root / "state.json"
+        second = "https://www.gsmarena.com/second-review-2222.php"
+        added = "https://www.gsmarena.com/added-review-3333.php"
+        baseline = Mock(get_html=Mock(side_effect=[index_html(next_page=2), index_html(second, title="Old title")]))
+        reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=baseline)
+        http = Mock(get_html=Mock(side_effect=[index_html(next_page=2),
+            index_html(second, title="Corrected title") + index_html(added)]))
+
+        result = reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=http)
+
+        self.assertEqual(2, http.get_html.call_count)
+        self.assertEqual({REVIEW_URL: "Phone", second: "Corrected title", added: "Phone"},
+                         {row["review_url"]: row["phone_name"] for row in result})
+
+    def test_unchanged_index_samples_both_ends_and_rotates_the_middle_page(self):
+        urls = [f"https://www.gsmarena.com/phone-review-{number}.php" for number in range(1001, 1011)]
+        output, state = self.root / "reviews.json", self.root / "state.json"
+        baseline = self.paged_index(urls)
+        reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=baseline)
+
+        for middle in (5, 6):
+            with self.subTest(middle=middle):
+                http = self.paged_index(urls)
+                result = reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=http)
+                self.assertEqual(urls, [row["review_url"] for row in result])
+                self.assertEqual([reviews.page_url(reviews.DEFAULT_BASE_URL, number) for number in (1, 2, middle, 9, 10)],
+                                 [call.args[0] for call in http.get_html.call_args_list])
+
+    def test_middle_page_change_triggers_a_complete_scan_without_repeating_its_request(self):
+        urls = [f"https://www.gsmarena.com/phone-review-{number}.php" for number in range(1001, 1011)]
+        output, state = self.root / "reviews.json", self.root / "state.json"
+        reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=self.paged_index(urls))
+        replacement = "https://www.gsmarena.com/added-review-2001.php"
+        edited = urls[:4] + [replacement] + urls[5:]
+        http = self.paged_index(edited)
+
+        result = reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=http)
+
+        self.assertEqual(set(edited), {row["review_url"] for row in result})
+        calls = [call.args[0] for call in http.get_html.call_args_list]
+        self.assertEqual(11, len(calls))  # Ten pages and a first-page recheck before removal.
+        self.assertEqual(1, calls.count(reviews.page_url(reviews.DEFAULT_BASE_URL, 5)))
+        self.assertTrue(load_json(state, dict)["complete"])
+
+    def test_weekly_scan_finds_changes_outside_the_control_pages(self):
+        urls = [f"https://www.gsmarena.com/phone-review-{number}.php" for number in range(1001, 1011)]
+        output, state = self.root / "reviews.json", self.root / "state.json"
+        reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=self.paged_index(urls))
+        checkpoint = load_json(state, dict)
+        checkpoint["last_full_scan_at"] -= reviews.FULL_SCAN_INTERVAL_SECONDS
+        save_json(checkpoint, state)
+        replacement = "https://www.gsmarena.com/updated-review-2001.php"
+        edited = urls[:2] + [replacement] + urls[3:]
+
+        result = reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=self.paged_index(edited))
+
+        self.assertEqual(set(edited), {row["review_url"] for row in result})
+
+    def test_full_index_keeps_old_inventory_on_failure_and_reconciles_on_success(self):
+        output, state = self.root / "reviews.json", self.root / "state.json"
+        removed = "https://www.gsmarena.com/removed-review-2222.php"
+        added = "https://www.gsmarena.com/added-review-3333.php"
+        save_json([{"phone_name": "Phone", "review_url": REVIEW_URL},
+                   {"phone_name": "Old phone", "review_url": removed}], output)
+        save_json({"complete": True, "last_full_scan_at": 0}, state)
+        old_inventory = output.read_bytes()
+        first = index_html(next_page=2)
+        failed = Mock(get_html=Mock(side_effect=[first, ScrapeError("HTTP 503")]))
+        with self.assertRaisesRegex(ScrapeError, "HTTP 503"):
+            reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=failed)
+        self.assertEqual(old_inventory, output.read_bytes())
         self.assertFalse(load_json(state, dict)["complete"])
 
-        resumed = Mock(get_html=Mock(side_effect=[
-            index_html(next_page=2),
-            index_html(second_url, next_page=3) + index_html(old_url),
-            ScrapeError("Resumed refresh passed the previously completed index"),
-        ]))
-        result = reviews.scrape_gsmarena_reviews(json_output=out, state_file=state, client=resumed)
+        changed_head = Mock(get_html=Mock(side_effect=[first, index_html(added), index_html(title="Edited", next_page=2)]))
+        with self.assertRaisesRegex(ScrapeError, "changed during the scan"):
+            reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=changed_head)
+        self.assertEqual(old_inventory, output.read_bytes())
 
-        self.assertEqual({old_url, REVIEW_URL, second_url}, {row["review_url"] for row in result})
-        self.assertEqual(2, resumed.get_html.call_count)
+        http = Mock(get_html=Mock(side_effect=[first, index_html(added), first]))
+        result = reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=http)
+
+        self.assertEqual({REVIEW_URL, added}, {row["review_url"] for row in result})
         self.assertTrue(load_json(state, dict)["complete"])
+
+    def test_forced_full_index_restarts_after_pagination_is_lost(self):
+        output, state = self.root / "reviews.json", self.root / "state.json"
+        second = "https://www.gsmarena.com/second-review-2222.php"
+        third = "https://www.gsmarena.com/third-review-3333.php"
+        save_json([{"phone_name": "Phone", "review_url": url} for url in (REVIEW_URL, second)], output)
+        save_json({"complete": True, "last_full_scan_at": time.time()}, state)
+        first = index_html(next_page=3)
+        failed = Mock(get_html=Mock(side_effect=[first, index_html(second)]))
+        with patch.dict(os.environ, {"GSMARENA_FULL_INDEX": "1"}):
+            with self.assertRaisesRegex(ScrapeError, "before page 3"):
+                reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=failed)
+
+        resumed = Mock(get_html=Mock(side_effect=[first, index_html(second, next_page=3), index_html(third)]))
+        result = reviews.scrape_gsmarena_reviews(json_output=output, state_file=state, client=resumed)
+
+        self.assertEqual(3, resumed.get_html.call_count)
+        self.assertEqual({REVIEW_URL, second, third}, {row["review_url"] for row in result})
+
+    def test_due_known_review_fetches_fresh_specs_with_an_unchanged_index(self):
+        script = ('<script type="application/ld+json">{"@type":"Product","review":'
+                  '{"@type":"Review","dateModified":"2026-12-08"}}</script>')
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>{script}')
+        new_specs = SPEC_HTML.replace(b"Fingerprint (side-mounted)", b"Fingerprint (under display)")
+        with patch.dict(os.environ, {"GSMARENA_PAGE_CACHE_DIR": str(self.root / "pages")}):
+            original = Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML]))
+            pipeline.run(self.root, original)
+            current = Mock(get_html=Mock(side_effect=[index_html(), article, new_specs]))
+            with patch.object(specs, "RECHECK_INTERVAL_SECONDS", 0):
+                result = pipeline.run(self.root, current)
+
+        self.assertEqual(3, current.get_html.call_count)
+        self.assertEqual("Fingerprint (under display)", result[0]["Features"]["Sensors"])
+        checks = load_json(self.root / "gsmarena_specs_state.json", dict)["review_checks"]
+        self.assertEqual("2026-12-08", checks[REVIEW_URL]["source_modified_at"])
+
+    def test_forced_refresh_reloads_fresh_records_and_resumes_after_a_failure(self):
+        other_url = "https://www.gsmarena.com/other-review-2222.php"
+        other_spec_url = "https://www.gsmarena.com/other-22345.php"
+        index = index_html() + index_html(other_url)
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        other_article = self.article("Other review", f'<li class="meta-link-specs"><a href="{other_spec_url}">Other</a></li>',
+                                     canonical=other_url)
+        state = self.root / "gsmarena_specs_state.json"
+        with patch.dict(os.environ, {"GSMARENA_PAGE_CACHE_DIR": str(self.root / "pages"), "GSMARENA_RECHECK_LIMIT": "0"}):
+            baseline = Mock(get_html=Mock(side_effect=[index, article, SPEC_HTML, other_article, SPEC_HTML]))
+            pipeline.run(self.root, baseline)
+            with patch.dict(os.environ, {"GSMARENA_FORCE_REFRESH": "1"}):
+                fresh = SPEC_HTML.replace(b"GSM", b"LTE")
+                failed = Mock(get_html=Mock(side_effect=[index, article, fresh, ScrapeError("HTTP 503")]))
+                with self.assertRaisesRegex(ScrapeError, "HTTP 503"):
+                    pipeline.run(self.root, failed)
+                self.assertFalse(load_json(state, dict)["complete"])
+
+                resumed = Mock(get_html=Mock(side_effect=[other_article, fresh]))
+                result = pipeline.run(self.root, resumed)
+
+        self.assertEqual([other_url, other_spec_url],
+                         [call.args[0] for call in resumed.get_html.call_args_list])
+        self.assertEqual(["LTE", "LTE"], [entry["Network"]["Technology"] for entry in result])
+        self.assertTrue(load_json(state, dict)["complete"])
+        self.assertNotIn("force_refresh_id", load_json(state, dict))
+
+    def test_forced_resume_rechecks_an_index_that_no_longer_matches_its_checkpoint(self):
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        index_path = self.root / "gsmarena_reviews.json"
+        state_path = self.root / "gsmarena_specs_state.json"
+        pipeline.run(self.root, Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML])))
+        state = load_json(state_path, dict)
+        state.update(complete=False, force_refresh_id="interrupted-refresh")
+        save_json(state, state_path)
+        changed = load_json(index_path, list)
+        changed[0]["snippet"] = "An index entry changed outside the scraper"
+        save_json(changed, index_path)
+
+        fresh = Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML]))
+        with patch.dict(os.environ, {"GSMARENA_FORCE_REFRESH": "1"}):
+            pipeline.run(self.root, fresh)
+
+        self.assertEqual([reviews.page_url(reviews.DEFAULT_BASE_URL, 1), REVIEW_URL, SPEC_URL],
+                         [call.args[0] for call in fresh.get_html.call_args_list])
+        self.assertEqual("", load_json(index_path, list)[0]["snippet"])
+
+    def test_forced_resume_reuses_a_standalone_spec_shared_by_two_reviews(self):
+        other_url = "https://www.gsmarena.com/other-review-2222.php"
+        links = f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>'
+        first_article = self.article("Phone review", links)
+        other_article = self.article("Phone update", links, canonical=other_url)
+        source = self.root / "reviews.csv"
+        reviews.save_to_csv([{"review_url": REVIEW_URL, "phone_name": "Phone review"},
+                             {"review_url": other_url, "phone_name": "Phone update"}], source)
+        for matches in (True, False):
+            with self.subTest(checkpoint_matches=matches):
+                folder = self.root / ("matching" if matches else "changed")
+                folder.mkdir()
+                output = folder / "specs.json"
+                options = dict(output_file=output, output_csv=folder / "specs.csv",
+                               state_file=folder / "state.json", force_refresh=True)
+                interrupted = Mock(get_html=Mock(side_effect=[first_article, SPEC_HTML, ScrapeError("HTTP 503")]))
+                with self.assertRaisesRegex(ScrapeError, "HTTP 503"):
+                    specs.scrape_specs_from_csv(source, client=interrupted, **options)
+
+                if not matches:
+                    checkpoint = load_json(output, list)
+                    checkpoint[0]["Features"]["Sensors"] = "Stale value"
+                    save_json(checkpoint, output)
+                pages = [other_article] if matches else [other_article, SPEC_HTML]
+                expected_requests = [other_url] if matches else [other_url, SPEC_URL]
+                resumed = Mock(get_html=Mock(side_effect=pages))
+                records = specs.scrape_specs_from_csv(source, client=resumed, **options)
+
+                self.assertEqual(expected_requests, [call.args[0] for call in resumed.get_html.call_args_list])
+                self.assertEqual([REVIEW_URL, other_url], [row["_metadata"]["review_url"] for row in records])
+                self.assertEqual([SPEC_URL, SPEC_URL], [row["_metadata"]["spec_url"] for row in records])
+                self.assertEqual("Fingerprint (side-mounted)", records[1]["Features"]["Sensors"])
+
+    def test_legacy_catalogue_detects_a_summary_edit_before_the_first_recheck(self):
+        save_json([{"review_url": REVIEW_URL, "phone_name": "Phone", "snippet": "Old summary"}],
+                  self.root / "gsmarena_reviews.json")
+        save_json([self.record()], self.root / "gsmarena_specifications.json")
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        http = Mock(get_html=Mock(side_effect=[index_html(summary="Revised summary"), article, SPEC_HTML]))
+
+        with patch.dict(os.environ, {"GSMARENA_RECHECK_LIMIT": "0"}):
+            result = pipeline.run(self.root, http)
+
+        self.assertEqual(3, http.get_html.call_count)
+        self.assertEqual("Fingerprint (side-mounted)", result[0]["Features"]["Sensors"])
+
+    def test_index_edit_retries_a_known_review_and_preserves_specs_on_failure(self):
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        original = Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML]))
+        pipeline.run(self.root, original)
+        checkpoint = self.root / "gsmarena_specifications.json"
+        before = checkpoint.read_bytes()
+        index = index_html(summary="An updated summary")
+
+        failed = Mock(get_html=Mock(side_effect=[index, self.article("Unknown review")]))
+        with self.assertRaisesRegex(ScrapeError, "Unresolved"):
+            pipeline.run(self.root, failed)
+        self.assertEqual(before, checkpoint.read_bytes())
+
+        current = Mock(get_html=Mock(side_effect=[index, article, SPEC_HTML.replace(b"GSM", b"LTE")]))
+        result = pipeline.run(self.root, current)
+        self.assertEqual(3, current.get_html.call_count)
+        self.assertEqual("LTE", result[0]["Network"]["Technology"])
+
+    def test_edited_exclusion_can_produce_a_specification(self):
+        source, state, output = self.root / "reviews.csv", self.root / "state.json", self.root / "specs.json"
+        archived = self.record()
+        archived["_metadata"]["review_url"] = "https://www.gsmarena.com/archived-review-3333.php"
+        save_json([archived], output)
+        reviews.save_to_csv([{"review_url": REVIEW_URL, "phone_name": "Android 12 review"}], source)
+        options = dict(output_file=output, output_csv=self.root / "specs.csv", state_file=state)
+        excluded = Mock(get_html=Mock(return_value=self.article("Android 12 review")))
+        specs.scrape_specs_from_csv(source, client=excluded, **options)
+        self.assertIn(REVIEW_URL, load_json(state, dict)["excluded_reviews"])
+
+        reviews.save_to_csv([{"review_url": REVIEW_URL, "phone_name": "Phone review"}], source)
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        current = Mock(get_html=Mock(side_effect=[article, SPEC_HTML]))
+        specs.scrape_specs_from_csv(source, client=current, **options)
+
+        self.assertNotIn(REVIEW_URL, load_json(state, dict)["excluded_reviews"])
+        saved = load_json(output, list)
+        self.assertEqual(2, len(saved))
+        self.assertEqual(archived, saved[0])
+        self.assertEqual(REVIEW_URL, saved[1]["_metadata"]["review_url"])
+
+    def test_recheck_budget_covers_both_the_newest_and_least_recently_checked_reviews(self):
+        now = time.time()
+        rows = [dict(review_url=url, date=date) for url, date in (
+            ("recent", "01 December 2026"), ("second", "02 November 2026"),
+            ("old", "03 October 2026"), ("checked", "02 December 2026"))]
+        checks = {"checked": {"checked_at": now}, "second": {"checked_at": now - 8 * 24 * 60 * 60}}
+
+        self.assertEqual({"recent", "old"}, specs.schedule_rechecks(rows, checks, now, limit=2))
 
     def test_capped_run_is_not_marked_complete(self):
         state = self.root / "state.json"
