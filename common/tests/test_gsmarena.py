@@ -1,9 +1,11 @@
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from unittest.mock import Mock, patch
@@ -261,6 +263,18 @@ class ScraperTests(unittest.TestCase):
 
         return Mock(get_html=Mock(side_effect=get_page))
 
+    def run_review_pipeline(self, http):
+        with patch.dict(os.environ, {"GSMARENA_SPECS_ONLY": "0"}):
+            return pipeline.run(self.root, http)
+
+    def run_device_specs_only(self, http, folder=None):
+        with patch.dict(os.environ, {"GSMARENA_SPECS_ONLY": "1", "GSMARENA_FORCE_REFRESH": "1",
+                                     "GSMARENA_FULL_INDEX": "1", "GSMARENA_PAGE_CACHE_DIR": ""}):
+            return pipeline.run(folder or self.root, http)
+
+    def device_spec_page(self, url=SPEC_URL, technology=b"LTE"):
+        return f'<link rel="canonical" href="{url}">'.encode() + SPEC_HTML.replace(b"GSM", technology)
+
     def test_honor_magic_vs_is_not_a_comparison_article(self):
         for title in ("Honor Magic Vs review", "Honor Magic Vs hands-on review", "Honor Magic Vs 5G review",
                       "Honor Magic Vs Pro review", "MWC 2023: Honor Magic Vs Pro hands-on: First look"):
@@ -397,12 +411,15 @@ class ScraperTests(unittest.TestCase):
     def test_verified_roundup_and_multi_device_reviews_are_excluded(self):
         cases = {
             "Best-sounding phones and tablets we tested in 2025": "roundup",
+            "Best US market phones of 2023 - buyer’s guide": "buying_guide",
             "AI Object Removal - which phone is best?": "comparison_article",
             "Motorola Edge 50 and Edge 50 Neo hands-on review": "multi_device_article",
             "Xiaomi Mix Flip and Mix Fold 4 hands-on review": "multi_device_article",
             "Galaxy Z Fold5, Z Flip5, Watch6, Tab S9 hands-on review": "multi_device_article",
             "Samsung Galaxy Z Fold4 and Z Flip4 hands-on review": "multi_device_article",
             "Which cameraphone is king of natural bokeh?": "comparison_article",
+            "Realme GT Explorer Master & GT Master hands-on review": "multi_device_article",
+            "Samsung Galaxy Z Fold3 and Z Flip3 hands-on review": "multi_device_article",
         }
         links = (f'<li class="meta-link-specs"><a href="{SPEC_URL}">First phone</a></li>'
                  '<li class="meta-link-specs"><a href="other-23456.php">Other phone</a></li>')
@@ -573,8 +590,250 @@ class ScraperTests(unittest.TestCase):
         current = dict(self.record(), Features={"Sensors": "New sensor"})
         save_json([current], self.root / "gsmarena_specifications.json")
         with patch.dict(os.environ, {"GSMARENA_RECHECK_LIMIT": "0"}):
-            result = pipeline.run(self.root, Mock(get_html=Mock(return_value=index_html())))
+            result = self.run_review_pipeline(Mock(get_html=Mock(return_value=index_html())))
         self.assertEqual([current, recovered], result)
+
+    def test_pipeline_defaults_to_device_specs_with_a_pending_full_audit(self):
+        published = self.root / "src/main/assets/devices/specifications.json"
+        published.parent.mkdir(parents=True)
+        save_json([self.record()], published)
+        audit = self.root / "gsmarena_specs_state.json"
+        audit_bytes = b'{"complete": false, "force_refresh_id": "pending"}'
+        audit.write_bytes(audit_bytes)
+        http = Mock(get_html=Mock(return_value=self.device_spec_page()))
+
+        with patch.dict(os.environ, {}, clear=True):
+            result = pipeline.run(self.root, http)
+
+        http.get_html.assert_called_once_with(SPEC_URL)
+        self.assertEqual("LTE", result[0]["Network"]["Technology"])
+        self.assertEqual(result, load_json(self.root / "gsmarena_device_specifications.json", list))
+        self.assertEqual(audit_bytes, audit.read_bytes())
+        self.assertFalse((self.root / "gsmarena_reviews.json").exists())
+
+    def test_pipeline_review_flags_keep_the_review_path(self):
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        for flag, value in (("GSMARENA_SPECS_ONLY", "0"), ("GSMARENA_FORCE_REFRESH", "1"),
+                            ("GSMARENA_FULL_INDEX", "1")):
+            with self.subTest(flag=flag):
+                folder = self.root / flag
+                folder.mkdir()
+                http = Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML]))
+
+                with patch.dict(os.environ, {flag: value}, clear=True):
+                    result = pipeline.run(folder, http)
+
+                expected_urls = [reviews.page_url(reviews.DEFAULT_BASE_URL, 1), REVIEW_URL, SPEC_URL]
+                self.assertEqual(expected_urls, [call.args[0] for call in http.get_html.call_args_list])
+                self.assertEqual(result, load_json(folder / "gsmarena_specifications.json", list))
+                self.assertFalse((folder / "gsmarena_device_specifications.json").exists())
+
+    def test_device_specs_only_fetches_one_sheet_per_id_and_preserves_review_records(self):
+        published = self.root / "src/main/assets/devices/specifications.json"
+        published.parent.mkdir(parents=True)
+        alias = "https://gsmarena.com/phone_alias-12345.php"
+        linked = dict(self.record(), _metadata={"review_url": "https://www.gsmarena.com/other-review-1235.php",
+                      "spec_url": alias, "phone_name": "Second review title", "date": "Old date", "note": "Keep"})
+        inline_url = "https://www.gsmarena.com/inline-review-1236.php"
+        inline = dict(self.record(), _metadata={"review_url": inline_url, "spec_url": inline_url,
+                      "phone_name": "Inline review", "spec_source": "review_inline"})
+        legacy = dict(self.record(), _metadata={"review_url": "https://www.gsmarena.com/legacy-review-1237.php",
+                      "spec_url": "https://www.gsmarena.com/legacy-device.php", "phone_name": "Legacy"})
+        save_json([self.record(), linked, inline, legacy], published)
+        unpublished = dict(self.record(), _metadata={"review_url": "https://www.gsmarena.com/unpublished-review-1238.php",
+                          "spec_url": "https://www.gsmarena.com/unpublished-32345.php", "phone_name": "Local only"})
+        save_json([unpublished], self.root / "gsmarena_specifications.json")
+        self.root.joinpath("gsmarena_specs_state.json").write_bytes(b'{"complete":false,"force_refresh_id":"pending"}')
+        self.root.joinpath("gsmarena_reviews_state.json").write_bytes(b'{"complete":false}')
+        self.root.joinpath("gsmarena_reviews.json").write_bytes(b'[]')
+        self.root.joinpath("gsmarena_reviews.csv").write_bytes(b'user-owned data')
+        self.root.joinpath("gsmarena_specifications.csv").write_bytes(b'user-owned data')
+        protected = {path: path.read_bytes() for path in self.root.glob("gsmarena_*")}
+        protected[published] = published.read_bytes()
+        http = Mock(get_html=Mock(return_value=self.device_spec_page()))
+
+        result = self.run_device_specs_only(http)
+
+        self.assertEqual(1, http.get_html.call_count)
+        requested = urlparse(http.get_html.call_args.args[0])
+        self.assertEqual("https", requested.scheme)
+        self.assertIn(requested.hostname, ("www.gsmarena.com", "gsmarena.com"))
+        self.assertIn(requested.path, (urlparse(SPEC_URL).path, urlparse(alias).path))
+        by_review = {record["_metadata"]["review_url"]: record for record in result}
+        self.assertEqual({REVIEW_URL, linked["_metadata"]["review_url"], inline_url,
+                          legacy["_metadata"]["review_url"]}, set(by_review))
+        self.assertEqual("LTE", by_review[REVIEW_URL]["Network"]["Technology"])
+        updated = by_review[linked["_metadata"]["review_url"]]
+        self.assertEqual("LTE", updated["Network"]["Technology"])
+        self.assertEqual("Second review title", updated["_metadata"]["phone_name"])
+        self.assertEqual("Old date", updated["_metadata"]["date"])
+        self.assertEqual("Keep", updated["_metadata"]["note"])
+        self.assertEqual(inline, by_review[inline_url])
+        self.assertEqual(legacy, by_review[legacy["_metadata"]["review_url"]])
+        self.assertEqual(result, load_json(self.root / "gsmarena_device_specifications.json", list))
+        self.assertTrue((self.root / "gsmarena_device_specifications.csv").is_file())
+        for path, before in protected.items():
+            self.assertEqual(before, path.read_bytes(), path.name)
+
+    def test_device_specs_only_verifies_encoded_legacy_phone_slugs(self):
+        record = self.record()
+        record["_metadata"]["spec_url"] = "http://www.gsmarena.com/phone+_(2026)-12345.php"
+        save_json([record], self.root / "gsmarena_specifications.json")
+        page = (b'<meta property="og:url" content="https://www.gsmarena.com/phone%2B_%282026%29-12345.php">'
+                + SPEC_HTML)
+        http = Mock(get_html=Mock(return_value=page))
+
+        result = self.run_device_specs_only(http)
+
+        http.get_html.assert_called_once_with("https://www.gsmarena.com/phone+_(2026)-12345.php")
+        self.assertEqual(record["_metadata"], result[0]["_metadata"])
+
+    def test_device_specs_only_rejects_unverified_sheet_without_replacing_a_finished_export(self):
+        cases = (SPEC_HTML, self.device_spec_page("https://www.gsmarena.com/other-22345.php"),
+                 self.device_spec_page("https://example.org/phone-12345.php"),
+                 self.device_spec_page()
+                 + b'<meta property="og:url" content="https://www.gsmarena.com/other-22345.php">')
+        for index, page in enumerate(cases):
+            with self.subTest(index=index):
+                folder = self.root / str(index)
+                folder.mkdir()
+                output = folder / "gsmarena_device_specifications.json"
+                save_json([self.record()], folder / "gsmarena_specifications.json")
+                save_json([self.record()], output)
+                previous = output.read_bytes()
+                http = Mock(get_html=Mock(return_value=page))
+
+                with self.assertRaises(ScrapeError):
+                    self.run_device_specs_only(http, folder)
+
+                http.get_html.assert_called_once_with(SPEC_URL)
+                self.assertEqual(previous, output.read_bytes())
+                self.assertFalse((folder / "gsmarena_device_specifications.csv").exists())
+
+    def test_device_specs_only_stops_on_http_block_and_resumes_matching_groups(self):
+        spec_urls = [SPEC_URL, "https://www.gsmarena.com/other-22345.php", "https://www.gsmarena.com/third-32345.php"]
+        records = [dict(self.record(), _metadata={"review_url": f"https://www.gsmarena.com/phone-review-{index}.php",
+                        "spec_url": url, "phone_name": "Phone"}) for index, url in enumerate(spec_urls, 1000)]
+        for scenario in ("matching", "changed_source", "damaged_sheet"):
+            with self.subTest(scenario=scenario):
+                folder = self.root / scenario
+                folder.mkdir()
+                baseline = folder / "gsmarena_specifications.json"
+                save_json(records, baseline)
+                before = baseline.read_bytes()
+                requests_before_stop = []
+
+                def get_until_blocked(url):
+                    requests_before_stop.append(url)
+                    if len(requests_before_stop) > 1:
+                        raise ScrapeError("HTTP 403")
+                    return self.device_spec_page(url)
+
+                stopped = Mock(get_html=Mock(side_effect=get_until_blocked))
+                with self.assertRaisesRegex(ScrapeError, "HTTP 403"):
+                    self.run_device_specs_only(stopped, folder)
+                self.assertEqual(2, stopped.get_html.call_count)
+                self.assertEqual(before, baseline.read_bytes())
+                self.assertFalse((folder / "gsmarena_device_specifications.json").exists())
+                self.assertFalse((folder / "gsmarena_device_specifications.csv").exists())
+                checkpoint = folder / "gsmarena_device_specs_state.sqlite3"
+                self.assertTrue(checkpoint.is_file())
+
+                if scenario == "changed_source":
+                    changed = load_json(baseline, list)
+                    changed[0]["Features"]["Sensors"] = "Updated locally since interruption"
+                    save_json(changed, baseline)
+                elif scenario == "damaged_sheet":
+                    with closing(sqlite3.connect(checkpoint)) as journal, journal:
+                        journal.execute("UPDATE sheets SET payload = ?", ("{}",))
+                resumed = Mock(get_html=Mock(side_effect=self.device_spec_page))
+                output = self.run_device_specs_only(resumed, folder)
+
+                expected = set(spec_urls)
+                if scenario == "matching":
+                    expected.remove(requests_before_stop[0])
+                self.assertCountEqual(expected, [call.args[0] for call in resumed.get_html.call_args_list])
+                self.assertEqual(["LTE"] * 3, [row["Network"]["Technology"] for row in output])
+
+    def test_completed_device_specs_only_run_starts_a_new_refresh(self):
+        save_json([self.record()], self.root / "gsmarena_specifications.json")
+        first = Mock(get_html=Mock(return_value=self.device_spec_page()))
+        latest = Mock(get_html=Mock(return_value=self.device_spec_page(technology=b"5G")))
+
+        self.run_device_specs_only(first)
+        result = self.run_device_specs_only(latest)
+
+        first.get_html.assert_called_once_with(SPEC_URL)
+        latest.get_html.assert_called_once_with(SPEC_URL)
+        self.assertEqual("5G", result[0]["Network"]["Technology"])
+
+    def test_device_specs_only_cannot_use_an_unpublished_incomplete_audit_as_baseline(self):
+        save_json([self.record()], self.root / "gsmarena_specifications.json")
+        save_json({"complete": False, "force_refresh_id": "audit"}, self.root / "gsmarena_specs_state.json")
+        http = Mock(get_html=Mock())
+
+        with self.assertRaises(ScrapeError):
+            self.run_device_specs_only(http)
+
+        http.get_html.assert_not_called()
+        self.assertFalse((self.root / "gsmarena_device_specifications.json").exists())
+
+    def test_device_specs_only_rejects_second_writer_before_network(self):
+        save_json([self.record()], self.root / "gsmarena_specifications.json")
+        other_writer = Mock(get_html=Mock(side_effect=AssertionError("Second writer used the network")))
+
+        def fetch_while_locked(url):
+            with self.assertRaisesRegex(ScrapeError, "checkpoint.*locked"):
+                self.run_device_specs_only(other_writer)
+            return self.device_spec_page(url)
+
+        owner = Mock(get_html=Mock(side_effect=fetch_while_locked))
+        result = self.run_device_specs_only(owner)
+
+        owner.get_html.assert_called_once_with(SPEC_URL)
+        other_writer.get_html.assert_not_called()
+        self.assertEqual("LTE", result[0]["Network"]["Technology"])
+
+    def test_incremental_preserves_published_device_specs_only_refresh(self):
+        review_environment = {"GSMARENA_SPECS_ONLY": "0", "GSMARENA_FORCE_REFRESH": "0",
+                              "GSMARENA_FULL_INDEX": "0", "GSMARENA_RECHECK_LIMIT": "0",
+                              "GSMARENA_PAGE_CACHE_DIR": ""}
+        review = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        initial = Mock(get_html=Mock(side_effect=[index_html(), review, SPEC_HTML]))
+        with patch.dict(os.environ, review_environment):
+            pipeline.run(self.root, initial)
+
+        legacy_output = self.root / "gsmarena_specifications.json"
+        published = self.root / "src/main/assets/devices/specifications.json"
+        published.parent.mkdir(parents=True)
+        published.write_bytes(legacy_output.read_bytes())
+        records = load_json(legacy_output, list)
+        records[0]["_metadata"]["note"] = "Keep local review metadata"
+        save_json(records, legacy_output)
+        audit = {path: path.read_bytes() for path in self.root.glob("gsmarena_*")}
+
+        refresh = Mock(get_html=Mock(return_value=self.device_spec_page()))
+        self.run_device_specs_only(refresh)
+        for path, before in audit.items():
+            self.assertEqual(before, path.read_bytes(), path.name)
+        candidate = self.root / "gsmarena_device_specifications.json"
+        index_url = reviews.page_url(reviews.DEFAULT_BASE_URL, 1)
+
+        unpublished = Mock(get_html=Mock(side_effect={index_url: index_html()}.__getitem__))
+        with patch.dict(os.environ, review_environment):
+            before_publication = pipeline.run(self.root, unpublished)
+        self.assertEqual("GSM", before_publication[0]["Network"]["Technology"])
+        unpublished.get_html.assert_called_once_with(index_url)
+
+        published.write_bytes(candidate.read_bytes())
+        incremental = Mock(get_html=Mock(side_effect={index_url: index_html()}.__getitem__))
+        with patch.dict(os.environ, review_environment):
+            result = pipeline.run(self.root, incremental)
+
+        incremental.get_html.assert_called_once_with(index_url)
+        self.assertEqual("LTE", result[0]["Network"]["Technology"])
+        self.assertEqual("Keep local review metadata", result[0]["_metadata"]["note"])
+        self.assertEqual(result, load_json(legacy_output, list))
 
     def test_specs_use_header_inside_each_table(self):
         result = specs.scrape_specifications(SPEC_URL, Mock(get_html=Mock(return_value=SPEC_HTML)))
@@ -601,10 +860,10 @@ class ScraperTests(unittest.TestCase):
     def test_pipeline_reuses_client_and_second_run_skips_known_specs(self):
         http = Mock(get_html=Mock(side_effect=[index_html(), self.article("Phone review",
             body=f'<a href="{SPEC_URL}">Specifications</a>'), SPEC_HTML]))
-        self.assertEqual(1, len(pipeline.run(self.root, http)))
+        self.assertEqual(1, len(self.run_review_pipeline(http)))
         self.assertEqual(3, http.get_html.call_count)
         second = Mock(get_html=Mock(return_value=index_html()))
-        self.assertEqual(1, len(pipeline.run(self.root, second)))
+        self.assertEqual(1, len(self.run_review_pipeline(second)))
         self.assertEqual(1, second.get_html.call_count)
 
     def test_blocked_review_stops_before_specs_and_preserves_existing_json(self):
@@ -613,7 +872,7 @@ class ScraperTests(unittest.TestCase):
         before = output.read_bytes()
         http = Mock(get_html=Mock(side_effect=ScrapeError("HTTP 403")))
         with self.assertRaises(ScrapeError):
-            pipeline.run(self.root, http)
+            self.run_review_pipeline(http)
         self.assertEqual(before, output.read_bytes())
         self.assertEqual(1, http.get_html.call_count)
 
@@ -769,15 +1028,64 @@ class ScraperTests(unittest.TestCase):
         new_specs = SPEC_HTML.replace(b"Fingerprint (side-mounted)", b"Fingerprint (under display)")
         with patch.dict(os.environ, {"GSMARENA_PAGE_CACHE_DIR": str(self.root / "pages")}):
             original = Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML]))
-            pipeline.run(self.root, original)
+            self.run_review_pipeline(original)
             current = Mock(get_html=Mock(side_effect=[index_html(), article, new_specs]))
             with patch.object(specs, "RECHECK_INTERVAL_SECONDS", 0):
-                result = pipeline.run(self.root, current)
+                result = self.run_review_pipeline(current)
 
         self.assertEqual(3, current.get_html.call_count)
         self.assertEqual("Fingerprint (under display)", result[0]["Features"]["Sensors"])
         checks = load_json(self.root / "gsmarena_specs_state.json", dict)["review_checks"]
         self.assertEqual("2026-12-08", checks[REVIEW_URL]["source_modified_at"])
+
+    def test_due_reviews_share_a_fresh_standalone_spec_for_the_run(self):
+        other_url = "https://www.gsmarena.com/other-review-2222.php"
+        links = f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>'
+        source = self.root / "reviews.csv"
+        output = self.root / "specs.json"
+        reviews.save_to_csv([{"review_url": REVIEW_URL, "phone_name": "Phone"},
+                             {"review_url": other_url, "phone_name": "Phone update"}], source)
+        other_record = self.record()
+        other_record["_metadata"].update(review_url=other_url, phone_name="Phone update")
+        save_json([self.record(), other_record], output)
+        pages = {REVIEW_URL: self.article("Phone review", links),
+                 other_url: self.article("Phone update", links, canonical=other_url),
+                 SPEC_URL: SPEC_HTML}
+        http = Mock(get_html=Mock(side_effect=pages.__getitem__))
+
+        with patch.dict(os.environ, {"GSMARENA_RECHECK_LIMIT": "2"}):
+            result = specs.scrape_specs_from_csv(
+                source, output_file=output, output_csv=self.root / "specs.csv",
+                state_file=self.root / "state.json", client=http,
+            )
+
+        self.assertEqual([REVIEW_URL, SPEC_URL, other_url], [call.args[0] for call in http.get_html.call_args_list])
+        self.assertEqual([REVIEW_URL, other_url], [entry["_metadata"]["review_url"] for entry in result])
+        self.assertEqual(["Fingerprint (side-mounted)"] * 2, [entry["Features"]["Sensors"] for entry in result])
+
+    def test_new_review_does_not_supply_a_recheck_with_a_cached_spec(self):
+        new_url = "https://www.gsmarena.com/new-review-2222.php"
+        links = f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>'
+        source = self.root / "reviews.csv"
+        output = self.root / "specs.json"
+        reviews.save_to_csv([{"review_url": new_url, "phone_name": "New review"},
+                             {"review_url": REVIEW_URL, "phone_name": "Phone"}], source)
+        save_json([self.record()], output)
+        fresh_specs = SPEC_HTML.replace(b"Fingerprint (side-mounted)", b"Fingerprint (under display)")
+        pages = {new_url: self.article("New review", links, canonical=new_url),
+                 REVIEW_URL: self.article("Phone review", links), SPEC_URL: fresh_specs}
+        http = Mock(get_html=Mock(side_effect=pages.__getitem__))
+
+        with patch.dict(os.environ, {"GSMARENA_PAGE_CACHE_DIR": str(self.root / "pages"), "GSMARENA_RECHECK_LIMIT": "1"}):
+            specs.fetch_page(SPEC_URL, Mock(get_html=Mock(return_value=SPEC_HTML)))
+            result = specs.scrape_specs_from_csv(
+                source, output_file=output, output_csv=self.root / "specs.csv",
+                state_file=self.root / "state.json", client=http,
+            )
+
+        sensors = {entry["_metadata"]["review_url"]: entry["Features"]["Sensors"] for entry in result}
+        self.assertEqual([new_url, REVIEW_URL, SPEC_URL], [call.args[0] for call in http.get_html.call_args_list])
+        self.assertEqual({new_url: "Fingerprint (side-mounted)", REVIEW_URL: "Fingerprint (under display)"}, sensors)
 
     def test_forced_refresh_reloads_fresh_records_and_resumes_after_a_failure(self):
         other_url = "https://www.gsmarena.com/other-review-2222.php"
@@ -789,7 +1097,7 @@ class ScraperTests(unittest.TestCase):
         state = self.root / "gsmarena_specs_state.json"
         with patch.dict(os.environ, {"GSMARENA_PAGE_CACHE_DIR": str(self.root / "pages"), "GSMARENA_RECHECK_LIMIT": "0"}):
             baseline = Mock(get_html=Mock(side_effect=[index, article, SPEC_HTML, other_article, SPEC_HTML]))
-            pipeline.run(self.root, baseline)
+            self.run_review_pipeline(baseline)
             with patch.dict(os.environ, {"GSMARENA_FORCE_REFRESH": "1"}):
                 fresh = SPEC_HTML.replace(b"GSM", b"LTE")
                 failed = Mock(get_html=Mock(side_effect=[index, article, fresh, ScrapeError("HTTP 503")]))
@@ -810,7 +1118,7 @@ class ScraperTests(unittest.TestCase):
         article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
         index_path = self.root / "gsmarena_reviews.json"
         state_path = self.root / "gsmarena_specs_state.json"
-        pipeline.run(self.root, Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML])))
+        self.run_review_pipeline(Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML])))
         state = load_json(state_path, dict)
         state.update(complete=False, force_refresh_id="interrupted-refresh")
         save_json(state, state_path)
@@ -867,7 +1175,7 @@ class ScraperTests(unittest.TestCase):
         http = Mock(get_html=Mock(side_effect=[index_html(summary="Revised summary"), article, SPEC_HTML]))
 
         with patch.dict(os.environ, {"GSMARENA_RECHECK_LIMIT": "0"}):
-            result = pipeline.run(self.root, http)
+            result = self.run_review_pipeline(http)
 
         self.assertEqual(3, http.get_html.call_count)
         self.assertEqual("Fingerprint (side-mounted)", result[0]["Features"]["Sensors"])
@@ -875,18 +1183,18 @@ class ScraperTests(unittest.TestCase):
     def test_index_edit_retries_a_known_review_and_preserves_specs_on_failure(self):
         article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
         original = Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML]))
-        pipeline.run(self.root, original)
+        self.run_review_pipeline(original)
         checkpoint = self.root / "gsmarena_specifications.json"
         before = checkpoint.read_bytes()
         index = index_html(summary="An updated summary")
 
         failed = Mock(get_html=Mock(side_effect=[index, self.article("Unknown review")]))
         with self.assertRaisesRegex(ScrapeError, "Unresolved"):
-            pipeline.run(self.root, failed)
+            self.run_review_pipeline(failed)
         self.assertEqual(before, checkpoint.read_bytes())
 
         current = Mock(get_html=Mock(side_effect=[index, article, SPEC_HTML.replace(b"GSM", b"LTE")]))
-        result = pipeline.run(self.root, current)
+        result = self.run_review_pipeline(current)
         self.assertEqual(3, current.get_html.call_count)
         self.assertEqual("LTE", result[0]["Network"]["Technology"])
 

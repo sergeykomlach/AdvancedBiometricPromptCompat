@@ -37,7 +37,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URLEncoder
-import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -45,15 +44,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 
 object LocalizationHelper {
-    val agents = arrayOf(
-        "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7_1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        "Mozilla/5.0 (Windows NT 6.1; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
-    )
+    private val chromeVersion = ChromeUserAgentVersion()
+
+    val agents: Array<String>
+        get() {
+            val engine = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion.major}.0.0.0 Safari/537.36"
+            return arrayOf(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) $engine",
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) $engine",
+                "Mozilla/5.0 (X11; Linux x86_64) $engine"
+            )
+        }
 
     private const val PREF_NAME = "LocalizationHelperV3"
     private const val AUTHOR_LOCALE_TAG = "en-US"
@@ -107,7 +108,11 @@ object LocalizationHelper {
     /** Synchronous fetch for worker callers. Returns null on the main thread. */
     @WorkerThread
     fun fetchFromWeb(url: String): String? = WebFetchDeadline.run { deadline ->
-        if (LibraryNetworkPolicy.networkEnabled) fetchFromWebWithRedirects(url, deadline, 0) else null
+        if (LibraryNetworkPolicy.networkEnabled) {
+            fetchFromWebWithRedirects(url, deadline)
+        } else {
+            null
+        }
     }
 
     /** Fetches without blocking the caller and stops waiting when the caller cancels. */
@@ -117,7 +122,8 @@ object LocalizationHelper {
     private fun fetchFromWebWithRedirects(
         url: String,
         deadline: WebFetchDeadline,
-        redirectCount: Int,
+        userAgent: String? = null,
+        redirectCount: Int = 0,
         retryCount: Int = 0
     ): String? {
         if (redirectCount > 5) {
@@ -132,10 +138,11 @@ object LocalizationHelper {
             urlConnection.requestMethod = "GET"
             urlConnection.instanceFollowRedirects = false
 
-            urlConnection.setRequestProperty(
-                "User-Agent",
-                agents[SecureRandom().nextInt(agents.size)]
-            )
+            val requestAgent = userAgent ?: run {
+                chromeVersion.refreshIfDue()
+                agents.random()
+            }
+            urlConnection.setRequestProperty("User-Agent", requestAgent)
             urlConnection.connect()
 
             val responseCode = urlConnection.responseCode
@@ -153,7 +160,7 @@ object LocalizationHelper {
                     Thread.currentThread().interrupt()
                     return null
                 }
-                return fetchFromWebWithRedirects(url, deadline, redirectCount, retryCount + 1)
+                return fetchFromWebWithRedirects(url, deadline, requestAgent, redirectCount, retryCount + 1)
             } else if (
                 responseCode == HttpURLConnection.HTTP_MOVED_TEMP ||
                 responseCode == HttpURLConnection.HTTP_MOVED_PERM ||
@@ -183,7 +190,7 @@ object LocalizationHelper {
                 LogCat.log("Following web redirect")
                 deadline.disconnect(urlConnection)
                 urlConnection = null
-                return fetchFromWebWithRedirects(target, deadline, redirectCount + 1)
+                return fetchFromWebWithRedirects(target, deadline, requestAgent, redirectCount + 1)
             }
 
             if (responseCode == HttpURLConnection.HTTP_OK) {

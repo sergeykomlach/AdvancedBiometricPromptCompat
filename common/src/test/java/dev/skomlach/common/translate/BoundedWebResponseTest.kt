@@ -36,6 +36,14 @@ class BoundedWebResponseTest {
     }
 
     @Test
+    fun smallerLimitAcceptsExactlyThatSizeAndRejectsAnExtraByte() {
+        assertEquals("data", BoundedWebResponse.readUtf8(ByteArrayInputStream("data".toByteArray()), maxBytes = 4))
+        val input = ByteArrayInputStream("data extra".toByteArray())
+        assertNull(BoundedWebResponse.readUtf8(input, maxBytes = 4))
+        assertEquals(5, input.available())
+    }
+
+    @Test
     fun decodesUtf8AcrossShortReadsAndAcceptsEmptyResponses() {
         val text = "Український переклад"
         val input = object : ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)) {

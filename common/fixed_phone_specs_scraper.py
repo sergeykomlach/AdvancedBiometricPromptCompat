@@ -7,7 +7,7 @@ import sys
 import time
 from contextlib import nullcontext
 from datetime import datetime
-from urllib.parse import urljoin, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 from uuid import uuid4
 
 from bs4 import BeautifulSoup, NavigableString, CData
@@ -22,6 +22,7 @@ DEFAULT_STATE_FILE = "gsmarena_specs_state.json"
 RECHECK_INTERVAL_SECONDS = 7 * 24 * 60 * 60
 DEFAULT_RECHECK_LIMIT = 30
 SPEC_PATH = re.compile(r"/[^/]+-\d{1,6}\.php$")
+DEVICE_PATH = re.compile(r"/[a-z0-9_][a-z0-9_()+&-]*-([1-9][0-9]{0,5})\.php")
 
 # Exact source corrections, verified against each article's H1 and body; never fuzzy model matching.
 INLINE_MODEL_CORRECTIONS = {
@@ -242,10 +243,40 @@ def find_specification_link(soup, review_url):
     raise ScrapeError(f"No unambiguous specification link on {review_url}")
 
 
-def scrape_specifications(spec_url, client, html=None):
+def standalone_device_reference(url):
+    """Recognize a stored phone-card URL and return its numeric ID and HTTPS fetch URL."""
+    if not isinstance(url, str) or any(char.isspace() for char in url):
+        return None
+    try:
+        parts = urlparse(url)
+        if (parts.scheme not in ("http", "https") or parts.hostname not in ("www.gsmarena.com", "gsmarena.com")
+                or parts.username is not None or parts.password is not None or parts.port is not None
+                or parts.params or parts.query or parts.fragment):
+            return None
+    except ValueError:
+        return None
+    path = unquote(parts.path)
+    match = DEVICE_PATH.fullmatch(path)
+    if match is None or any(marker in path for marker in ("-review-", "-news-", "-phones-")):
+        return None
+    return int(match[1]), urljoin(BASE_DOMAIN, path)
+
+
+def scrape_specifications(spec_url, client, html=None, *, expected_device_id=None):
     soup = BeautifulSoup(client.get_html(spec_url) if html is None else html, "html.parser")
     title = soup.find("h1", class_="specs-phone-name-title")
     spec_list = soup.find("div", id="specs-list")
+    if expected_device_id is not None:
+        identity_urls = [tag.get("href") or tag.get("content") for tag in
+                         soup.select('link[rel~=canonical], meta[property="og:url"]')]
+        try:
+            identities = [standalone_device_reference(urljoin(spec_url, url)) if url else None
+                          for url in identity_urls]
+        except ValueError as exc:
+            raise ScrapeError(f"Malformed specification identity for device_id {expected_device_id}: {spec_url}") from exc
+        if (not identities or any(ref is None or ref[0] != expected_device_id for ref in identities)
+                or title is None or not title.get_text(strip=True) or spec_list is None):
+            raise ScrapeError(f"Unverified specification identity for device_id {expected_device_id}: {spec_url}")
     if title is None or spec_list is None:
         inline = inline_review_specifications(soup, spec_url)
         if inline is not None:
@@ -431,9 +462,11 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
                     save_to_json(list(known.values()), output_file)
                     added += previous is None
                     updated += previous is not None
-                if force_refresh_id and spec_url != review_url:
+                # Retain fresh sheets for other rechecks. A new review can replay cached HTML.
+                if rechecking and spec_url != review_url:
                     refreshed_sheets[spec_url] = known[review_url]
-                    standalone_spec_revision = fingerprint(known[review_url])
+                    if force_refresh_id:
+                        standalone_spec_revision = fingerprint(known[review_url])
                 excluded_reviews.pop(review_url, None)
                 state["last_successful_review_url"] = review_url
             except NonDeviceReview as exc:

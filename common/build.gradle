@@ -68,7 +68,7 @@ def replaceDeviceAsset = { File source, File target ->
 }
 
 //https://github.com/allendavis-official/gsmarena-scraper
-ext.gsmarenaScrapeAndCopy = { ->
+ext.gsmarenaScrapeAndCopy = { boolean specsOnly, boolean forceRefresh ->
     File projectRoot = project.projectDir
 
     File scraper = new File(projectRoot, "gsmarena_scrape.py")
@@ -78,21 +78,18 @@ ext.gsmarenaScrapeAndCopy = { ->
     println("Running GSMArena scraper...")
 
     String python = System.getProperty("os.name").toLowerCase().contains("win") ? "python" : "python3"
-    String forceRefresh = findProperty("gsmarenaForceRefresh")?.toString()
-
     // Both stages share cookies, connection pooling, one UA and per-request pacing.
     // A nonzero exit stops before copying; partial JSON is only a resumable checkpoint.
     exec {
         workingDir projectRoot
         environment "PYTHONIOENCODING", "utf-8"
-        if (forceRefresh != null) {
-            environment("GSMARENA_FORCE_REFRESH", (forceRefresh.isEmpty() || forceRefresh.toBoolean()) ? "1" : "0")
-        }
+        environment("GSMARENA_SPECS_ONLY", specsOnly ? "1" : "0")
+        environment("GSMARENA_FORCE_REFRESH", forceRefresh ? "1" : "0")
         commandLine python, "-X", "utf8", scraper.absolutePath
     }
 
     // ---- copy result ----
-    File result = new File(projectRoot, "gsmarena_specifications.json")
+    File result = new File(projectRoot, specsOnly ? "gsmarena_device_specifications.json" : "gsmarena_specifications.json")
 
     if (!result.isFile() || result.length() > deviceAssetMaxBytes)
         throw new GradleException("Missing or oversized GSMArena specifications")
@@ -240,11 +237,25 @@ ext.downloadToAssetsByUrl = { String urlStr, String expectedSha256 = null ->
 
 tasks.register("refreshDeviceAssets") {
     group = "maintenance"
-    description = "Refreshes the checked-in device catalogues and GSMArena specifications."
+    description = "Refreshes GSMArena specifications by device ID by default."
     doLast {
-        downloadToAssetsByUrl("https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true")
-        downloadToAssetsByUrl("https://github.com/nowrom/devices/blob/main/devices.json?raw=true")
-        gsmarenaScrapeAndCopy()
+        String forceRefreshProperty = findProperty("gsmarenaForceRefresh")?.toString()
+        boolean forceRefresh = forceRefreshProperty == null
+                ? System.getenv("GSMARENA_FORCE_REFRESH") == "1"
+                : (forceRefreshProperty.isEmpty() || forceRefreshProperty.toBoolean())
+        String specsOnlyProperty = findProperty("gsmarenaSpecsOnly")?.toString()
+        String specsOnlyEnv = System.getenv("GSMARENA_SPECS_ONLY")
+        boolean specsOnly = !forceRefresh && System.getenv("GSMARENA_FULL_INDEX") != "1"
+        if (specsOnlyProperty != null) {
+            specsOnly = specsOnlyProperty.isEmpty() || specsOnlyProperty.toBoolean()
+        } else if (specsOnlyEnv != null) {
+            specsOnly = specsOnlyEnv == "1"
+        }
+        if (!specsOnly) {
+            downloadToAssetsByUrl("https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true")
+            downloadToAssetsByUrl("https://github.com/nowrom/devices/blob/main/devices.json?raw=true")
+        }
+        gsmarenaScrapeAndCopy(specsOnly, forceRefresh)
     }
 }
 // Publishing

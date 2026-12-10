@@ -1,1 +1,7 @@
 /build
+
+# Local artifacts from the device specification refresh.
+/gsmarena_device_specifications.json
+/gsmarena_device_specifications.csv
+/gsmarena_device_specs_state.sqlite3
+/gsmarena_device_specs_state.sqlite3-*

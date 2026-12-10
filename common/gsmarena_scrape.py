@@ -1,4 +1,6 @@
 """Gradle entry point: one paced HTTP session across review discovery and specifications."""
+import hashlib
+import json
 import os
 import sys
 from contextlib import nullcontext
@@ -7,18 +9,74 @@ from pathlib import Path
 from fixed_phone_review_url_scraper import (
     DEFAULT_BASE_URL, has_fresh_full_scan, load_existing_reviews, review_revision, scrape_gsmarena_reviews, save_to_csv,
 )
-from fixed_phone_specs_scraper import scrape_specs_from_csv, load_existing_specs
+from fixed_phone_specs_scraper import load_existing_specs, scrape_specs_from_csv, standalone_device_reference
+from gsmarena_device_specs import refresh_device_specs
 from gsmarena_http import PoliteHttpClient, ScrapeError
 from gsmarena_io import load_json, save_json
 
 
+def _merge_device_publication(current, published, asset, device_output, applied_sha):
+    if not device_output.is_file() or device_output.stat().st_size != asset.stat().st_size:
+        return None, 0
+    asset_bytes = asset.read_bytes()
+    publication_sha = hashlib.sha256(asset_bytes).hexdigest()
+    if publication_sha == applied_sha or device_output.read_bytes() != asset_bytes:
+        return None, 0
+    # The read above must still refer to the rows loaded before another run replaced the asset.
+    if json.loads(asset_bytes) != published:
+        return None, 0
+
+    by_source = {}
+    for row in published:
+        metadata = row["_metadata"]
+        spec_url = metadata["spec_url"]
+        if (metadata["review_url"] != spec_url and metadata.get("spec_source") != "review_inline"
+                and standalone_device_reference(spec_url) is not None):
+            by_source[metadata["review_url"], spec_url] = row
+
+    updated = 0
+    for index, row in enumerate(current):
+        metadata = row["_metadata"]
+        spec_url = metadata["spec_url"]
+        if metadata.get("spec_source") == "review_inline" or not isinstance(spec_url, str):
+            continue
+        published_row = by_source.get((metadata["review_url"], spec_url))
+        if published_row is None:
+            continue
+        updated_row = dict(published_row, _metadata=metadata)
+        if updated_row != row:
+            current[index] = updated_row
+            updated += 1
+    return publication_sha, updated
+
+
 def run(output_dir=".", client=None):
     root = Path(output_dir)
-    force_refresh = os.environ.get("GSMARENA_FORCE_REFRESH") == "1"
     output = root / "gsmarena_specifications.json"
+    device_output = root / "gsmarena_device_specifications.json"
+    asset = root / "src/main/assets/devices/specifications.json"
+    specs_state_file = root / "gsmarena_specs_state.json"
+    force_refresh = os.environ.get("GSMARENA_FORCE_REFRESH") == "1"
+    full_index = os.environ.get("GSMARENA_FULL_INDEX") == "1"
+    specs_only_override = os.environ.get("GSMARENA_SPECS_ONLY")
+    specs_only = not (force_refresh or full_index) if specs_only_override is None else specs_only_override == "1"
+    if specs_only:
+        source = asset
+        if not source.exists():
+            if load_json(specs_state_file, dict).get("complete") is False:
+                raise ScrapeError("An unfinished review audit cannot seed the device specification refresh")
+            source = output
+        with nullcontext(client) if client is not None else PoliteHttpClient() as http:
+            return refresh_device_specs(
+                source_file=source,
+                output_file=device_output,
+                output_csv=root / "gsmarena_device_specifications.csv",
+                state_file=root / "gsmarena_device_specs_state.sqlite3",
+                client=http,
+            )
+
     review_json = root / "gsmarena_reviews.json"
     reviews_state_file = root / "gsmarena_reviews_state.json"
-    specs_state_file = root / "gsmarena_specs_state.json"
     specs_state = load_json(specs_state_file, dict)
     if "review_checks" not in specs_state:
         previous_reviews = load_existing_reviews(review_json)
@@ -27,19 +85,30 @@ def run(output_dir=".", client=None):
             specs_state["review_checks"] = {row["review_url"]: dict(checked_at=0, index_revision=review_revision(row))
                                             for row in previous_reviews}
             save_json(specs_state, specs_state_file)
-    asset = root / "src/main/assets/devices/specifications.json"
     if asset.exists():
         current = load_existing_specs(output)
+        published = load_existing_specs(asset)
+        publication_sha, updated = None, 0
+        if not force_refresh and not specs_state.get("force_refresh_id"):
+            publication_sha, updated = _merge_device_publication(
+                current, published, asset, device_output, specs_state.get("device_specs_publication_sha256")
+            )
         known = {row["_metadata"]["review_url"] for row in current}
-        recovered = [row for row in load_existing_specs(asset) if row["_metadata"]["review_url"] not in known]
-        if recovered:
+        recovered = [row for row in published if row["_metadata"]["review_url"] not in known]
+        if updated or recovered:
             save_json(current + recovered, output)
+        if updated:
+            print(f"Adopted {updated} device specifications from the published refresh", flush=True)
+        if recovered:
             print(f"Recovered {len(recovered)} existing specifications from published assets", flush=True)
+        if publication_sha is not None:
+            specs_state["device_specs_publication_sha256"] = publication_sha
+            save_json(specs_state, specs_state_file)
     with nullcontext(client) if client is not None else PoliteHttpClient() as http:
         reviews = None
         force_refresh_id = specs_state.get("force_refresh_id")
         if (force_refresh and isinstance(force_refresh_id, str) and force_refresh_id
-                and specs_state.get("complete") is False and os.environ.get("GSMARENA_FULL_INDEX") != "1"):
+                and specs_state.get("complete") is False and not full_index):
             reviews_state = load_json(reviews_state_file, dict)
             if reviews_state.get("complete") is True:
                 cached = load_existing_reviews(review_json)

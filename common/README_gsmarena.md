@@ -1,7 +1,8 @@
 # GSMArena device metadata refresh
 
-`gsmarenaScrapeAndCopy` runs `gsmarena_scrape.py` from `common/`. Both stages use one
-`requests.Session` across successful requests, with a random pause before **every** HTTP request.
+`gsmarenaScrapeAndCopy` runs `gsmarena_scrape.py` from `common/`. The default refresh visits each
+known standalone specification page by device ID. Each run uses one `requests.Session` and issues
+HTTP requests sequentially, with a random pause before **every** request.
 The old `phone_*` filenames are compatibility entry points to the maintained `fixed_*` modules.
 
 Run manually from `common/`:
@@ -10,50 +11,70 @@ Run manually from `common/`:
 python -X utf8 gsmarena_scrape.py
 ```
 
-Defaults: delay uniformly distributed between 15 and 22.5 seconds; at most **5 total attempts
-per URL** (the first request plus up to 4 retries), shared across blocking responses and
-temporary failures. HTTP 403/429 reset the session before retrying; timeouts, connection
-failures and transient 5xx responses retry with backoff in the current session. A single-stage
-review run defaults to 12–18 seconds. Set delay bounds for either entry point:
+The combined run waits 15–22.5 seconds per request. A single-stage review run waits
+12–18 seconds by default. The connection timeout is 10 seconds and the read timeout is
+20 seconds. Timeouts, connection failures and transient 5xx responses share a budget of
+five attempts per URL and retry with backoff. Both entry points read these settings:
 
 ```powershell
 $env:GSMARENA_DELAY_MIN_SECONDS = '20'
 $env:GSMARENA_DELAY_MAX_SECONDS = '35'
+$env:GSMARENA_CONNECT_TIMEOUT_SECONDS = '10'
+$env:GSMARENA_READ_TIMEOUT_SECONDS = '20'
 ```
 
-The default pool contains Windows, Linux and macOS desktop UAs using the existing Chrome/153
-version. Pin a UA without editing Python files:
+The User-Agent identifies the catalog tool and stays fixed for the session. Set
+`GSMARENA_USER_AGENT` to use a custom identifier. The legacy `GSMARENA_USER_AGENTS`
+setting takes its first entry as a fixed value.
+
+HTTP 403, CAPTCHA/JS challenges, authentication errors such as 401, permanent errors such
+as 404/410/451, and redirects stop the run. HTTP 429 retries in the same session only when
+the server sends a usable `Retry-After` within the 180-second wait budget. The retry takes
+place after that delay or the regular backoff, whichever is longer, and shares the same
+five-attempt budget.
+
+Use `-PgsmarenaSpecsOnly=false` with Gradle or `GSMARENA_SPECS_ONLY=0` with Python to select
+the review-based incremental refresh. After a verified full scan, incremental runs compare the first
+two pages, the last two pages, and one rotating page in between. A change to the review URLs, titles, dates, summaries, or
+linked page range starts a full scan and reuses the pages already fetched in that run. The
+first run and the first refresh at least seven days after the last full scan visit every page.
+Set `GSMARENA_FULL_INDEX=1` to scan the full index with the standard specification refresh.
+
+Only a completed traversal can remove absent reviews from the active index. Before pruning
+on a multi-page scan, the scraper checks that the first page stayed stable during traversal.
+Previously verified device specifications remain available when a review disappears from the
+index. The log reports index pages, additions, edits and removals.
+
+New reviews, changed index entries and unresolved reviews are processed on the next refresh.
+For known reviews with an unchanged index entry, `GSMARENA_RECHECK_LIMIT` controls how many
+are rechecked per run (default 30, with a seven-day interval per URL). Part of the budget goes
+to recent articles and the rest to the least recently checked ones. A value of `0` disables
+only these scheduled rechecks. Rechecks fetch the article and the current specification page,
+compare the parsed result and replace the existing record only when it changes. The local
+checkpoint saves the comparison data and the article's `dateModified` when available.
+
+To force a full index scan and re-download the source pages for all active reviews, run:
 
 ```powershell
-$env:GSMARENA_USER_AGENT = '<your User-Agent>'
+.\gradlew.bat :common:refreshDeviceAssets -PallowUnpinnedDeviceAssetDownloads=true -PgsmarenaForceRefresh=true --console=plain
 ```
 
-Alternatively set `GSMARENA_USER_AGENTS` to a JSON array of UA strings; one entry is chosen
-randomly at session creation. On plain HTTP 403/429, the old session is closed and replaced
-with a fresh cookie jar and a different UA from that pool (when at least two distinct UAs
-are available). The recovered session continues across subsequent requests and stages.
-`GSMARENA_USER_AGENT` or an explicit per-request User-Agent pins the UA even when the session
-is reset. A one-entry pool also keeps the same UA. The retry counter is never reset along
-with the session, and no extra session is created after the last failed attempt.
-UA selection does not guarantee acceptance by the site's protection.
-
-`Retry-After` is a minimum wait, including HTTP-date values. If it exceeds the 180-second
-wait budget, the run stops before session reset instead of retrying early. CAPTCHA/JS-challenge
-pages (including those delivered with HTTP 403/429/503), authentication errors such as 401,
-permanent errors such as 404/410/451, and redirects still stop the run. A generic HTTP 403
-"Access denied" page without challenge markers is eligible for the bounded session retries.
-
-JSON/CSV/state writes use temporary files and replacement. Successful phones are saved
-incrementally, and already saved reviews/specifications avoid redundant requests. Review
-refresh starts at page 1 so a historical page checkpoint cannot hide newly published reviews.
-An interrupted index backfill does not treat its partial first page as a completed dataset.
+You can also set `gsmarenaForceRefresh=true` in `gradle.properties`. For a direct Python
+run, set `$env:GSMARENA_FORCE_REFRESH = '1'` before running `gsmarena_scrape.py`. The forced
+refresh bypasses the recheck budget, cooldown and HTML cache. After an interruption, the same
+flag resumes the remaining specifications and reuses a recent, verified full index when it
+still matches its checkpoint. Set `GSMARENA_FULL_INDEX=1` to scan the index again on resume.
+Within the same forced refresh, reviews that point to the same specification URL share one
+verified response, including across a resume with a matching specification checkpoint.
 
 Network/parsing/checkpoint errors exit with a nonzero code. Gradle therefore stops before
 copying partial or stale output into device assets. It also validates the output structure
 and replaces the asset from a temporary file. The JSON in `common/` remains a checkpoint
 on failure; only a completed run is eligible for copying.
 
-Before scraping, the pipeline recovers any records missing from the working specification
+JSON/CSV/state writes use temporary files and replacement. The index is saved after its scan
+succeeds, and each successful phone is saved as it is processed. Before scraping, the pipeline
+recovers any records missing from the working specification
 checkpoint from `src/main/assets/devices/specifications.json`. Existing checkpoint records
 win on overlap, so an interrupted or older checkpoint cannot discard published devices.
 Duplicate review URLs are rejected; multiple reviews may legitimately share a specification URL.
@@ -81,14 +102,15 @@ keeps its existing fallback when an inline summary lacks usable explicit Sensors
 The specification state becomes `complete: true` only after every review in a full run has
 either a stored specification or an explicit exclusion and the CSV export succeeds. The review
 index must also be complete before the combined pipeline can proceed to specifications.
-Parsing failures on successfully downloaded pages accumulate under `unresolved_reviews`;
-other reviews can continue, but any unresolved entry prevents publication. HTTP, challenge,
-cache-integrity and write failures still stop the run immediately.
+Parsing failures on successfully downloaded pages accumulate under `unresolved_reviews`.
+Other reviews can continue, but an unresolved active review prevents publication even when
+it already has a saved specification. HTTP, challenge, cache-integrity and write failures
+still stop the run immediately.
 
 Optionally set `GSMARENA_PAGE_CACHE_DIR` to a dedicated directory for one refresh. Successful
 review/specification responses can then be reused for parser repairs for up to six hours,
-with URL and SHA-256 checks and atomic writes. The review index is always fetched live.
-Use a fresh directory for an independent refresh; invalid cache contents are errors.
+with URL and SHA-256 checks and atomic writes. The review index and known review articles
+rechecked by the current run fetch live pages. Use a fresh directory for an independent refresh.
 
 For parser troubleshooting, optionally set `GSMARENA_DIAGNOSTICS_DIR` to a local directory.
 The last HTTP response is retained as `last_response.html` and `last_response.json` (URL,
@@ -97,9 +119,31 @@ before retrying. CAPTCHA/challenge and HTTP error handling remain unchanged.
 
 Unrecognized pages and ambiguous specification links are errors: a sidebar phone must not
 be silently attributed to the current review. Inspect such a reported URL before retrying.
-Legacy records remain readable (including records named only in `_metadata`); their old
-category assignments are not silently rewritten. The corrected parser uses each table's
-own header for newly fetched specifications. A historical data rebuild is a separate operation.
+Legacy records remain readable, including records named only in `_metadata`. The scraper
+uses each table's own header when it fetches and parses the record again.
+
+## Refreshing known device specifications by ID
+
+The default mode refreshes standalone specification pages once per known GSMArena device ID.
+All linked review records get the new specifications and keep their review metadata. Inline
+summaries and records without a verified standalone source remain available for a review audit.
+
+```powershell
+.\gradlew.bat :common:refreshDeviceAssets --console=plain
+```
+
+This Gradle invocation updates only `specifications.json`. Direct Python invocations use the same
+default. A force or full-index flag selects the review pipeline unless the specs-only choice is
+explicitly set. To force specs-only mode, use `-PgsmarenaSpecsOnly=true` or `GSMARENA_SPECS_ONLY=1`.
+
+The mode uses the published asset as its baseline. If the asset is unavailable, it can use the
+local catalogue as long as there is no unfinished review audit. Verified downloads are saved in
+`gsmarena_device_specs_state.sqlite3` for resuming an interrupted run. The finished local exports
+are `gsmarena_device_specifications.json` and `gsmarena_device_specifications.csv`.
+The next ordinary refresh carries forward a published specs-only result for matching standalone
+sources. A running full audit retains its own progress until it finishes.
+
+## Verification
 
 Offline verification from the repository root:
 
@@ -107,9 +151,9 @@ Offline verification from the repository root:
 python -X utf8 -m unittest discover -s common/tests -p test_gsmarena.py
 ```
 
-Run `.\gradlew.bat :common:refreshDeviceAssets --console=plain` from the repository root
-to update the bundled catalogues and GSMArena specifications. Run the release build separately
-after the refresh succeeds. Tests use fixture HTML and mocked HTTP responses.
+Run `.\gradlew.bat :common:refreshDeviceAssets -PgsmarenaSpecsOnly=false --console=plain` from the
+repository root to update the GitHub catalogues and use the review-based GSMArena refresh.
+Run the release build separately after the refresh succeeds. Tests use fixture HTML and mocked HTTP responses.
 
 References: [Requests sessions](https://requests.readthedocs.io/en/latest/user/advanced/#session-objects),
 [HTTP Retry-After semantics](https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after).
