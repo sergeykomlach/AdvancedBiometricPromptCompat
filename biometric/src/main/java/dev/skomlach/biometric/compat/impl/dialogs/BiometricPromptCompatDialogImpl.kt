@@ -28,8 +28,11 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentContainerView
+import androidx.fragment.app.FragmentManager
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricFragmentHost
 import androidx.core.content.ContextCompat
+import dev.skomlach.biometric.compat.AuthenticationFailureReason
+import dev.skomlach.biometric.compat.AuthenticationResult
 import dev.skomlach.biometric.compat.BehaviorAuthMode
 import dev.skomlach.biometric.compat.BiometricFallbackAction
 import dev.skomlach.biometric.compat.BiometricPromptCompat
@@ -135,12 +138,6 @@ class BiometricPromptCompatDialogImpl(
                 authCallback?.stopAuth()
             }
             authCallback?.onUiClosed()
-            compatBuilder.getActivity()?.supportFragmentManager?.findFragmentByTag(
-                BiometricPromptCompatDialog.TAG
-            )?.takeIf { it === dialog }?.let {
-                compatBuilder.getActivity()?.supportFragmentManager?.beginTransaction()?.remove(it)
-                    ?.commitNow()
-            }
         }
         dialog.setOnCancelListener {
             clearFeedback()
@@ -419,14 +416,21 @@ class BiometricPromptCompatDialogImpl(
     }
 
     fun showDialog() {
-        if (compatBuilder.getActivity()?.supportFragmentManager?.findFragmentByTag(
-                BiometricPromptCompatDialog.TAG
-            ) != null
-        )
-            return
-        val manager = compatBuilder.getActivity()?.supportFragmentManager ?: return
         feedbackClosed = false
-        dialog.show(manager, BiometricPromptCompatDialog.TAG)
+        val generation = feedbackGeneration
+        // Avoid executing FragmentManager transactions from a preceding fragment's callback.
+        animateHandler.post {
+            if (feedbackClosed || feedbackGeneration != generation) return@post
+            val manager = compatBuilder.getActivity()?.supportFragmentManager
+            val shown = manager != null && runCatching { dialog.showReplacingPrevious(manager) }
+                .onFailure { e(it) }.getOrDefault(false)
+            if (!shown) {
+                authCallback?.onPreAuthFailure(AuthenticationResult(
+                    compatBuilder.getBiometricAuthRequest().type,
+                    reason = AuthenticationFailureReason.INTERNAL_ERROR
+                ))
+            }
+        }
     }
 
     val authPreview: SurfaceView?
@@ -507,7 +511,7 @@ class BiometricPromptCompatDialogImpl(
             if (!status.terminal && !status.persistent) {
                 animateHandler.sendEmptyMessageDelayed(
                     WHAT_RESTORE_NORMAL_STATE,
-                    2000
+                    dialog.statusTimeoutMillis(2000)
                 )
             }
         }
@@ -531,7 +535,7 @@ class BiometricPromptCompatDialogImpl(
             )
             animateHandler.sendEmptyMessageDelayed(
                 WHAT_RESTORE_NORMAL_STATE,
-                2000
+                dialog.statusTimeoutMillis(2000)
             )
         }
     }
@@ -555,4 +559,16 @@ class BiometricPromptCompatDialogImpl(
             }
         }
     }
+}
+
+internal fun BiometricPromptCompatDialog.showReplacingPrevious(manager: FragmentManager): Boolean {
+    if (manager.isDestroyed || manager.isStateSaved) return false
+    when (val existing = manager.findFragmentByTag(BiometricPromptCompatDialog.TAG)) {
+        this -> return true
+        is BiometricPromptCompatDialog -> existing.retireForReplacement()
+        null -> Unit
+        else -> return false
+    }
+    showNow(manager, BiometricPromptCompatDialog.TAG)
+    return true
 }

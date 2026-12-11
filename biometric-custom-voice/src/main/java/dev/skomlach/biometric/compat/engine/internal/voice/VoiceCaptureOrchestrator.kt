@@ -109,32 +109,34 @@ internal class VoiceCaptureOrchestrator(
             lifetime.finish()
             return
         }
-        val shortBuffer = ShortArray(max(minBufferSize / 2, streamChunkSize))
+        val shortBuffer = ShortArray(streamChunkSize)
         val chunks = ArrayList<FloatArray>()
         val detector = VoiceStreamingDetector(sampleRateHz = sampleRateHz)
         var detection = VoiceStreamingDetection(false, false, null, null)
         var captureFailed = false
         val startedAt = SystemClock.elapsedRealtime()
+        fun canRead() = activeCapture === capture && lifetime.isActive && isPromptActive() &&
+            SystemClock.elapsedRealtime() - startedAt < maxCaptureWindowMs
 
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             if (activeCapture !== capture || !lifetime.start()) return
-            while (activeCapture === capture && lifetime.isActive && isPromptActive()) {
-                val read = audioRecord.read(shortBuffer, 0, shortBuffer.size)
-                if (read <= 0) {
-                    captureFailed = true
-                    break
+            while (true) {
+                when (readVoicePcmFrame(shortBuffer, ::canRead, audioRecord::read)) {
+                    VoicePcmFrameResult.STOPPED -> break
+                    VoicePcmFrameResult.FAILED -> {
+                        captureFailed = true
+                        break
+                    }
+                    VoicePcmFrameResult.COMPLETE -> Unit
                 }
-                val chunk = FloatArray(read) { index ->
+                val chunk = FloatArray(shortBuffer.size) { index ->
                     (shortBuffer[index] / PCM_SCALE).coerceIn(-1f, 1f)
                 }
                 chunks += chunk
 
                 detection = detector.detect(chunks, materializeActiveSample = false, includeNoiseContext = true)
                 if (detection.isComplete) {
-                    break
-                }
-                if (SystemClock.elapsedRealtime() - startedAt >= maxCaptureWindowMs) {
                     break
                 }
             }
@@ -204,4 +206,22 @@ internal class VoiceCaptureOrchestrator(
         const val CAPTURE_CLEANUP_GRACE_MS = 1_000L
         const val PCM_SCALE = 32768f
     }
+}
+
+internal enum class VoicePcmFrameResult { COMPLETE, STOPPED, FAILED }
+
+/** Fill one VAD window regardless of the AudioRecord buffer size or short reads. */
+internal inline fun readVoicePcmFrame(
+    window: ShortArray,
+    canRead: () -> Boolean,
+    read: (ShortArray, Int, Int) -> Int
+): VoicePcmFrameResult {
+    var filled = 0
+    while (filled < window.size) {
+        if (!canRead()) return VoicePcmFrameResult.STOPPED
+        val count = read(window, filled, window.size - filled)
+        if (count <= 0) return VoicePcmFrameResult.FAILED
+        filled += count
+    }
+    return VoicePcmFrameResult.COMPLETE
 }

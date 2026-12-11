@@ -4,7 +4,6 @@ import android.content.res.AssetManager
 import android.graphics.Bitmap
 import androidx.core.graphics.scale
 import dev.skomlach.common.logging.LogCat
-import dev.skomlach.common.misc.ExecutorHelper
 import org.tensorflow.lite.Interpreter
 import java.io.FileInputStream
 import java.io.IOException
@@ -22,7 +21,8 @@ import kotlin.math.abs
  */
 class FaceAntiSpoofing private constructor(
     private val assetManager: AssetManager,
-    private val selection: TfBackendSelection
+    private val selection: TfBackendSelection,
+    private val cpuThreads: Int?
 ) {
 
     companion object {
@@ -55,12 +55,16 @@ class FaceAntiSpoofing private constructor(
         fun create(
             assetManager: AssetManager,
             selection: TfBackendSelection
-        ): FaceAntiSpoofing {
-            return FaceAntiSpoofing(assetManager, selection)
-        }
+        ): FaceAntiSpoofing = createManaged(assetManager, selection, null)
+
+        internal fun createManaged(
+            assetManager: AssetManager,
+            selection: TfBackendSelection,
+            cpuThreads: Int?
+        ): FaceAntiSpoofing = FaceAntiSpoofing(assetManager, selection, cpuThreads)
     }
 
-    @Volatile private var interpreter: Interpreter? = null
+    @Volatile private var runtime: FaceTfRuntime<Interpreter>? = null
     private val interpreterLock = Any()
     private var closed = false
     private val imgData: ByteBuffer = ByteBuffer.allocateDirect(
@@ -77,40 +81,21 @@ class FaceAntiSpoofing private constructor(
     @Volatile
     private var initializationError: Throwable? = null
 
-    private val outputIndex0: Int by lazy {
-        try {
-            interpreter?.getOutputIndex("Identity") ?: 0
-        } catch (_: Throwable) {
-            0
-        }
-    }
-    private val outputIndex1: Int by lazy {
-        try {
-            interpreter?.getOutputIndex("Identity_1") ?: 0
-        } catch (_: Throwable) {
-            1
-        }
-    }
-
     init {
-
         startModelInitialization()
     }
 
     private fun startModelInitialization() {
-        ExecutorHelper.startOnBackground {
+        FaceTfInference.execute {
             try {
-                val created = Interpreter(
+                synchronized(interpreterLock) { if (closed) return@execute }
+                val created = TfLiteBackendHelper.openInterpreter(
                     loadModelFile(assetManager, MODEL_FILE),
-                    TfLiteBackendHelper.createOptions(selection)
+                    selection,
+                    cpuThreads
                 )
                 synchronized(interpreterLock) {
-                    if (closed) created.close()
-                    else {
-                        interpreter = created
-                        outputs[outputIndex0] = clssPred
-                        outputs[outputIndex1] = leafNodeMask
-                    }
+                    if (closed) created.close() else runtime = created
                 }
             } catch (t: Throwable) {
                 initializationError = t
@@ -124,7 +109,7 @@ class FaceAntiSpoofing private constructor(
     fun waitUntilReady(timeoutMs: Long = MODEL_INIT_TIMEOUT_MS): Boolean {
         return try {
             initLatch.await(timeoutMs, TimeUnit.MILLISECONDS) &&
-                    interpreter != null &&
+                    runtime != null &&
                     initializationError == null
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -141,16 +126,24 @@ class FaceAntiSpoofing private constructor(
         val bitmapScale = bitmap.scale(INPUT_IMAGE_SIZE, INPUT_IMAGE_SIZE)
         try {
             convertBitmapToByteBuffer(bitmapScale)
-            clearOutputs()
             if (!waitUntilReady()) {
                 LogCat.logError(javaClass.simpleName, "Interpreter is not ready")
                 return Float.MAX_VALUE
             }
-            val interpreter = interpreter ?: run {
+            val current = runtime ?: run {
                 LogCat.logError(javaClass.simpleName, "Interpreter is not initialized")
                 return Float.MAX_VALUE
             }
-            interpreter.runForMultipleInputsOutputs(arrayOf<Any>(imgData), outputs)
+            FaceTfInference.call {
+                current.run { interpreter ->
+                    imgData.rewind()
+                    clearOutputs()
+                    outputs.clear()
+                    outputs[runCatching { interpreter.getOutputIndex("Identity") }.getOrDefault(0)] = clssPred
+                    outputs[runCatching { interpreter.getOutputIndex("Identity_1") }.getOrDefault(1)] = leafNodeMask
+                    interpreter.runForMultipleInputsOutputs(arrayOf<Any>(imgData), outputs)
+                }
+            }
             LogCat.log(TAG, "ClssPred: ${clssPred[0].contentToString()}")
             LogCat.log(TAG, "LeafNodeMask: ${leafNodeMask[0].contentToString()}")
             return calculateLeafScore(clssPred, leafNodeMask)
@@ -240,10 +233,10 @@ class FaceAntiSpoofing private constructor(
     @Synchronized fun close() {
         val current = synchronized(interpreterLock) {
             closed = true
-            interpreter.also { interpreter = null }
+            runtime.also { runtime = null }
         }
         try {
-            current?.close()
+            if (current != null) FaceTfInference.call { current.close() }
         } catch (t: Throwable) {
             LogCat.logException(t)
         }

@@ -26,6 +26,10 @@ import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.device.DeviceInfo
 import dev.skomlach.common.device.DeviceInfoManager
 import dev.skomlach.common.logging.LogCat
+import dev.skomlach.common.misc.ExecutorHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 class BiometricInitProvider : ContentProvider() {
 
@@ -35,7 +39,12 @@ class BiometricInitProvider : ContentProvider() {
             override fun onReady(deviceInfo: DeviceInfo?) {
                 try {
                     LogCat.logError("BiometricInitProvider: DeviceInfo=$deviceInfo")
-                    BiometricPromptCompat.deviceInfo = deviceInfo
+                    BiometricPromptCompat.deviceInfo = DeviceInfoManager.deviceInfoUpdates.value ?: deviceInfo
+                    ExecutorHelper.scope.launch(Dispatchers.Main.immediate) {
+                        DeviceInfoManager.deviceInfoUpdates.filterNotNull().collect {
+                            BiometricPromptCompat.deviceInfo = it
+                        }
+                    }
                     BiometricPromptCompat.init()
                 } catch (e: Throwable) {
                     BiometricLoggerImpl.e(e)

@@ -30,7 +30,6 @@ import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 import dev.skomlach.biometric.custom.face.tf.BuildConfig
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.logging.LogCat
-import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.storage.SharedPreferenceProvider.getProtectedPreferences
 import org.json.JSONArray
 import org.json.JSONException
@@ -111,7 +110,28 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
             inputSize: Int,
             isQuantized: Boolean,
             options: Interpreter.Options?
-        ): SimilarityClassifier {
+        ): SimilarityClassifier = createModel(assetManager, modelFilename, inputSize, isQuantized) { model ->
+            FaceTfRuntime(openCpu = { Interpreter(model, options) })
+        }
+
+        internal fun createManaged(
+            assetManager: AssetManager,
+            modelFilename: String,
+            inputSize: Int,
+            isQuantized: Boolean,
+            selection: TfBackendSelection,
+            cpuThreads: Int?
+        ): TFLiteObjectDetectionAPIModel = createModel(assetManager, modelFilename, inputSize, isQuantized) { model ->
+            TfLiteBackendHelper.openInterpreter(model, selection, cpuThreads)
+        }
+
+        private fun createModel(
+            assetManager: AssetManager,
+            modelFilename: String,
+            inputSize: Int,
+            isQuantized: Boolean,
+            open: (MappedByteBuffer) -> FaceTfRuntime<Interpreter>
+        ): TFLiteObjectDetectionAPIModel {
             val model = TFLiteObjectDetectionAPIModel()
             model.inputSize = inputSize
             model.isModelQuantized = isQuantized
@@ -122,7 +142,7 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
             model.intValues = IntArray(inputSize * inputSize)
             model.embeddings = Array(1) { FloatArray(OUTPUT_SIZE) }
             model.outputMap[0] = model.embeddings
-            model.startModelInitialization(assetManager, modelFilename, options)
+            model.startModelInitialization { open(loadModelFile(assetManager, modelFilename)) }
             return model
         }
     }
@@ -163,7 +183,7 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
     private var intValues: IntArray = IntArray(0)
     private var embeddings: Array<FloatArray> = emptyArray()
     private var imgData: ByteBuffer = ByteBuffer.allocate(0)
-    @Volatile private var tfLite: Interpreter? = null
+    @Volatile private var tfLite: FaceTfRuntime<Interpreter>? = null
     private val interpreterLock = Any()
     private var closed = false
     private val outputMap: MutableMap<Int, Any> = HashMap(1)
@@ -172,14 +192,11 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
     @Volatile
     private var initializationError: Throwable? = null
 
-    private fun startModelInitialization(
-        assetManager: AssetManager,
-        modelFilename: String,
-        options: Interpreter.Options?
-    ) {
-        ExecutorHelper.startOnBackground {
+    private fun startModelInitialization(open: () -> FaceTfRuntime<Interpreter>) {
+        FaceTfInference.execute {
             try {
-                val interpreter = Interpreter(loadModelFile(assetManager, modelFilename), options)
+                synchronized(interpreterLock) { if (closed) return@execute }
+                val interpreter = open()
                 synchronized(interpreterLock) {
                     if (closed) interpreter.close() else tfLite = interpreter
                 }
@@ -389,16 +406,21 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
             }
         }
 
-        embeddings[0].fill(0f)
         if (!waitUntilReady()) {
             LogCat.logError(javaClass.simpleName, "Interpreter is not ready")
             return mutableListOf()
         }
-        val interpreter = tfLite ?: run {
+        val runtime = tfLite ?: run {
             LogCat.logError(javaClass.simpleName, "Interpreter is not initialized")
             return mutableListOf<SimilarityClassifier.Recognition>()
         }
-        interpreter.runForMultipleInputsOutputs(arrayOf<Any>(imgData), outputMap)
+        FaceTfInference.call {
+            runtime.run { interpreter ->
+                imgData.rewind()
+                embeddings[0].fill(0f)
+                interpreter.runForMultipleInputsOutputs(arrayOf<Any>(imgData), outputMap)
+            }
+        }
 
         var distance = Float.MAX_VALUE
         var recognitionId = "unknown"
@@ -427,7 +449,7 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
             tfLite.also { tfLite = null }
         }
         try {
-            interpreter?.close()
+            if (interpreter != null) FaceTfInference.call { interpreter.close() }
         } catch (t: Throwable) {
             LogCat.logException(t)
         }

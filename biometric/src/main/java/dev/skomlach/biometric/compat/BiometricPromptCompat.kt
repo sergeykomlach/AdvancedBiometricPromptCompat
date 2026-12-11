@@ -255,7 +255,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             get() = isBiometricInit.get()
             private set
         private var initInProgress = AtomicBoolean(false)
-        var deviceInfo: DeviceInfo? = null
+        @Volatile var deviceInfo: DeviceInfo? = null
         private var authFlowInProgress = AtomicBoolean(false)
         private val authFlowGeneration = AtomicLong(0)
         var initStart = System.currentTimeMillis()
@@ -429,6 +429,23 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
     private var initialSoftwarePreparation: InitialSoftwarePreparationWait? = null
     private var modulePreparationCancellation: CancellationSignal? = null
 
+    private val authStartup = AuthStartup { start ->
+        if (Looper.myLooper() == Looper.getMainLooper()) start()
+        else ExecutorHelper.post { start() }
+    }
+
+    private fun startOnMain(
+        callbackOuter: AuthenticationCallback,
+        start: (AuthenticationCallback, isCanceled: () -> Boolean) -> Unit
+    ) {
+        val callback = callbackOuter.withMainThreadDelivery()
+        authStartup.submit(
+            onCanceled = {
+                callback.onCanceled(emptyEffectiveBiometricCancellationResults(builder.availableTypesForCancellation()))
+            },
+            start = { isCanceled -> start(callback, isCanceled) }
+        )
+    }
 
     fun setupBiometric(
         callbackOuter: AuthenticationCallback,
@@ -436,7 +453,17 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
     ) {
         val decideSystemEnrollment = automaticSystemEnrollment.get() == true
         automaticSystemEnrollment.remove()
-        val callback = callbackOuter.withMainThreadDelivery()
+        startOnMain(callbackOuter) { callback, isCanceled ->
+            setupBiometricOnMain(callback, enrollNewHardwareBiometric, decideSystemEnrollment, isCanceled)
+        }
+    }
+
+    private fun setupBiometricOnMain(
+        callback: AuthenticationCallback,
+        enrollNewHardwareBiometric: Boolean,
+        decideSystemEnrollment: Boolean,
+        isCanceled: () -> Boolean
+    ) {
         if (!authFlowInProgress.tryStartAuthFlow()) {
             callback.onCanceled(builder.availableTypesForCancellation().map {
                 AuthenticationResult(
@@ -459,6 +486,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         activeAuthCallback = callback
         activeCompletion = null
         implementationStarted = false
+        if (isCanceled()) {
+            cancelCurrentFlow(cancelPendingEnrollment = true)
+            return
+        }
         if (!API_ENABLED) {
             val failureResults = builder.availableTypesForCancellation().map {
                     AuthenticationResult(
@@ -630,11 +661,12 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
     }
 
-    fun authenticate(callbackOuter: AuthenticationCallback) {
+    fun authenticate(callbackOuter: AuthenticationCallback) = startOnMain(callbackOuter, ::authenticateOnMain)
+
+    private fun authenticateOnMain(callback: AuthenticationCallback, isCanceled: () -> Boolean) {
         val authStartedAt = SystemClock.uptimeMillis()
         BiometricLoggerImpl.d("BiometricPromptCompat.authenticate() stage1")
         startTs = System.currentTimeMillis()
-        val callback = callbackOuter.withMainThreadDelivery()
         if (!authFlowInProgress.tryStartAuthFlow()) {
             callback.onCanceled(builder.availableTypesForCancellation().map {
                 AuthenticationResult(
@@ -658,6 +690,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         activeAuthCallback = callback
         activeCompletion = null
         implementationStarted = false
+        if (isCanceled()) {
+            cancelCurrentFlow(cancelPendingEnrollment = true)
+            return
+        }
 
         if (!API_ENABLED) {
             val failureResults = builder.availableTypesForCancellation().map {
@@ -1093,7 +1129,6 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 if (!credentialOnly && failIfNoEffectiveBiometrics(callbackOuter, authFlowId)) return@authTask
                 if (!credentialOnly) builder.freezeAuthenticationRequirements()
                 val implementation = if (credentialOnly) null else impl
-                builder.prepareAutomaticCryptoVerification(implementation is BiometricPromptApi28Impl)
                 builder.systemPromptOwnsUi = when (implementation) {
                     is BiometricPromptApi28Impl -> builder.systemPromptUiOwner() == AuthenticationUiOwner.SYSTEM
                     is BiometricPromptGenericImpl -> {
@@ -2215,7 +2250,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
     }
 
-    fun cancelAuthentication() = cancelCurrentFlow(cancelPendingEnrollment = true)
+    fun cancelAuthentication() {
+        authStartup.cancelQueued()
+        cancelCurrentFlow(cancelPendingEnrollment = true)
+    }
 
     private fun cancelCurrentFlow(cancelPendingEnrollment: Boolean = false) {
         val authFlowId = ownedAuthFlowGeneration.get()

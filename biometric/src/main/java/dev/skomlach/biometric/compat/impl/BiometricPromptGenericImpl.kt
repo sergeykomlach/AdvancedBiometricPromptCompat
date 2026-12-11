@@ -547,7 +547,6 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
         fun ownsPrompt() = systemPermissionRetry === prompt && ownsRetry()
         try {
             builder.systemPromptOwnsUi = builder.systemPromptUiOwner() == AuthenticationUiOwner.SYSTEM
-            builder.prepareAutomaticCryptoVerification(systemPrompt = true)
             prompt.authenticate(object : BiometricPromptCompat.AuthenticationCallback() {
                 override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
                     if (ownsPrompt()) callback?.onSucceeded(confirmed)

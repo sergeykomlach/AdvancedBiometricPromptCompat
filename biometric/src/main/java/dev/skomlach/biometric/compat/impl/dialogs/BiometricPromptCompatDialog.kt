@@ -79,6 +79,7 @@ import dev.skomlach.biometric.compat.supportsSystemFallbackOptions
 import dev.skomlach.biometric.compat.utils.FingerprintSensorDetector
 import dev.skomlach.biometric.compat.utils.ScreenProtection
 import dev.skomlach.biometric.compat.utils.WindowFocusChangedListener
+import dev.skomlach.biometric.compat.utils.activityView.biometricTextTimeout
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.biometric.compat.utils.themes.DarkLightThemes
@@ -186,6 +187,15 @@ class BiometricPromptCompatDialog : DialogFragment() {
         dismissWithAnimation { cancelDialogInterface?.onCancel(dialog) }
     }
 
+    override fun onDismiss(dialog: DialogInterface) {
+        val listener = dismissDialogInterface.also { dismissDialogInterface = null }
+        try {
+            super.onDismiss(dialog)
+        } finally {
+            listener?.onDismiss(dialog)
+        }
+    }
+
     override fun dismiss() {
         dismissWithAnimation()
     }
@@ -201,6 +211,14 @@ class BiometricPromptCompatDialog : DialogFragment() {
     internal fun dismissForStageHandoff() {
         dismissingForStageHandoff = true
         dismissWithoutAnimation()
+    }
+
+    internal fun retireForReplacement() {
+        // The replacement already owns the flow. The old window must not stop its backend.
+        dismissDialogInterface = null
+        cancelDialogInterface = null
+        dialog?.setOnShowListener(null)
+        dismissForStageHandoff()
     }
 
     internal fun dismissWithoutAnimation() {
@@ -343,12 +361,15 @@ class BiometricPromptCompatDialog : DialogFragment() {
 
     internal fun showStatusMessage(message: CharSequence) {
         status?.apply {
-            text = message
+            if (text != message) text = message
             if (useSystemFingerprintMain) {
                 visibility = if (message.isBlank()) View.INVISIBLE else View.VISIBLE
             }
         }
     }
+
+    internal fun statusTimeoutMillis(originalMillis: Int): Long =
+        status?.context?.let { biometricTextTimeout(it, originalMillis) } ?: originalMillis.toLong()
 
     internal fun showFallbackOptions(
         actions: List<BiometricFallbackAction>,
@@ -386,9 +407,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     }
 
     fun setOnDismissListener(dialogInterface: DialogInterface.OnDismissListener) {
-        dialog?.setOnDismissListener(dialogInterface) ?: run {
-            this.dismissDialogInterface = dialogInterface
-        }
+        dismissDialogInterface = dialogInterface
     }
 
     fun setOnCancelListener(dialogInterface: DialogInterface.OnCancelListener) {
@@ -419,7 +438,9 @@ class BiometricPromptCompatDialog : DialogFragment() {
         title = rootView?.findViewById(R.id.title)
         subtitle = rootView?.findViewById(R.id.subtitle)
         description = rootView?.findViewById(R.id.description)
-        status = rootView?.findViewById(R.id.status)
+        status = rootView?.findViewById<TextView>(R.id.status)?.apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         negativeButton = rootView?.findViewById(android.R.id.button1)
         fingerprintIcon = rootView?.findViewById(R.id.fingerprint_icon)
         // The camera preview is backed by a separate surface.
@@ -657,9 +678,6 @@ class BiometricPromptCompatDialog : DialogFragment() {
                     })
                 }
             )
-        }
-        dialog?.let {
-            it.setOnDismissListener(dismissDialogInterface)
         }
     }
 

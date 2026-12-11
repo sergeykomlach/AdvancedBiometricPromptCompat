@@ -52,6 +52,8 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
 
     private val cameraManager: CameraManager =
         context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    @Volatile private var lastDiscovery: CameraDiscovery? = null
+    @Volatile private var sessionSource: FaceCameraSource? = null
     private var cameraDevice: CameraDevice? = null
     private var imageReader: ImageReader? = null
     private var imageLifetime: FrameResourceLifetime? = null
@@ -77,7 +79,8 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
     internal fun startWithDeferredBitmap(
         faceDetector: FaceDetector,
         frameListener: (List<Face>, () -> Bitmap) -> Unit,
-        errorListener: (code: Int, message: String) -> Unit
+        errorListener: (code: Int, message: String) -> Unit,
+        source: FaceCameraSource? = null
     ) {
         if (backgroundThread != null) stop()
         if (backgroundThread == null) {
@@ -89,7 +92,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         this.mlKitDetector = faceDetector
         this.onFrame = frameListener
         this.onError = errorListener
-        startCamera()
+        startCamera(source)
     }
 
     @Synchronized
@@ -104,6 +107,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         imageLifetime = null
         captureSession = null
         cameraDevice = null
+        sessionSource = null
         backgroundHandler = null
         backgroundThread = null
         onFrame = null
@@ -124,28 +128,30 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         runCatching { lifetime?.close() }.onFailure { LogCat.logException(it) }
     }
 
-    override fun isHardwareSupported(): Boolean {
-        return try {
-            !getCaptureCameraId(cameraManager).isNullOrEmpty()
-        } catch (_: Exception) {
-            false
-        }
+    override fun isHardwareSupported(): Boolean = selectCaptureCamera() != null
+
+    internal fun reportsTrustedCapture(): Boolean {
+        val discovery = lastDiscovery ?: discoverCamera()
+        return (sessionSource ?: discovery.source)?.trusted == true
     }
 
+    internal fun selectCaptureCamera(): FaceCameraSource? = discoverCamera().source
+
     override fun isHardwareCapabilityAvailable(): Boolean {
+        val discovery = lastDiscovery ?: discoverCamera()
         val packageManager = context.packageManager
         return try {
                     packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT) ||
                     packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_EXTERNAL) ||
                     packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST) ||
-                    cameraManager.cameraIdList.isNotEmpty()
+                    discovery.cameraIdsPresent || cameraManager.cameraIdList.isNotEmpty()
         } catch (_: Exception) {
             false
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun startCamera() {
+    private fun startCamera(source: FaceCameraSource?) {
         try {
             if (!PermissionUtils.INSTANCE.hasSelfPermissions(Manifest.permission.CAMERA)) {
                 failCapture(
@@ -154,12 +160,17 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                 )
                 return
             }
-            val cameraId = getCaptureCameraId(cameraManager) ?: run {
+            val selected = source ?: selectCaptureCamera() ?: run {
                 failCapture(message = R.string.biometriccompat_tf_face_help_model_no_front_camera)
                 return
             }
 
+            val cameraId = selected.cameraId
             val characteristics = cameraManager.getCameraCharacteristics(cameraId)
+            if (!selected.matches(cameraId, characteristics.lensFacing, characteristics.hardwareLevel)) {
+                failCapture()
+                return
+            }
             val map = checkNotNull(characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP))
             sensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
 
@@ -184,12 +195,23 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
             val sessionReader = imageReader ?: return
             imageLifetime = FrameResourceLifetime { sessionReader.close() }
             imageReader?.setOnImageAvailableListener(this, backgroundHandler)
+            sessionSource = selected
 
             cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
                     synchronized(this@RealCameraProvider) {
                         if (imageReader !== sessionReader) {
                             camera.close()
+                            return
+                        }
+                        val openedCharacteristics = runCatching {
+                            cameraManager.getCameraCharacteristics(camera.id)
+                        }.getOrNull()
+                        if (openedCharacteristics == null ||
+                            !selected.matches(camera.id, openedCharacteristics.lensFacing, openedCharacteristics.hardwareLevel)
+                        ) {
+                            runCatching { camera.close() }.onFailure { LogCat.logException(it) }
+                            failCapture()
                             return
                         }
                         SensorPrivacyCheck.notifySelfCameraOpened()
@@ -392,27 +414,33 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         ) ?: filtered.maxByOrNull { it.width * it.height } ?: validSizes.first()
     }
 
-    private fun getCaptureCameraId(manager: CameraManager): String? {
-        val candidates = manager.cameraIdList.mapNotNull { id ->
-            val characteristics = manager.getCameraCharacteristics(id)
-            val lensFacing = characteristics.get(CameraCharacteristics.LENS_FACING)
-            if (!isFaceCaptureLens(lensFacing) || !hasUsablePreviewOutput(characteristics)) {
+    private fun discoverCamera(): CameraDiscovery {
+        val cameraIds = try {
+            cameraManager.cameraIdList
+        } catch (_: Exception) {
+            emptyArray()
+        }
+        val sources = cameraIds.mapNotNull { id ->
+            try {
+                val characteristics = cameraManager.getCameraCharacteristics(id)
+                FaceCameraSource.from(id, characteristics.lensFacing, characteristics.hardwareLevel)
+                    ?.takeIf { hasUsablePreviewOutput(characteristics) }
+            } catch (_: Exception) {
+                // An external camera may have disconnected during enumeration.
                 null
-            } else {
-                id to lensFacing
             }
         }
-        return candidates.firstOrNull {
-            it.second == CameraCharacteristics.LENS_FACING_FRONT
-        }?.first ?: candidates.firstOrNull {
-            it.second == CameraCharacteristics.LENS_FACING_EXTERNAL
-        }?.first
+        return CameraDiscovery(FaceCameraSource.preferred(sources), cameraIds.isNotEmpty())
+            .also { lastDiscovery = it }
     }
 
-    private fun isFaceCaptureLens(lensFacing: Int?): Boolean {
-        return lensFacing == CameraCharacteristics.LENS_FACING_FRONT ||
-                lensFacing == CameraCharacteristics.LENS_FACING_EXTERNAL
-    }
+    private data class CameraDiscovery(val source: FaceCameraSource?, val cameraIdsPresent: Boolean)
+
+    private val CameraCharacteristics.lensFacing: Int?
+        get() = get(CameraCharacteristics.LENS_FACING)
+
+    private val CameraCharacteristics.hardwareLevel: Int?
+        get() = get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
 
     private fun hasUsablePreviewOutput(characteristics: CameraCharacteristics): Boolean {
         val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)

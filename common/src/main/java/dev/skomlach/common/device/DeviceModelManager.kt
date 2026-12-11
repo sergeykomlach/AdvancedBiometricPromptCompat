@@ -51,17 +51,20 @@ object DeviceModelManager {
         } else
             Build.MODEL
     }
-    private val dm: DeviceModel by lazy {
+    @Volatile private var deviceModel: DeviceModel? = null
+
+    @Synchronized
+    internal fun refreshDeviceModel(): DeviceModel {
         val name = getMarketingName() ?: getNameFromAssets() ?: getNameFromDatabase() ?: getName(
             rawBrand,
             rawModel
         )
-        DeviceModel(
+        return DeviceModel(
             deviceName = name,
             deviceNameAsAnsi = fixModelAsAnsi(name),
             brand = rawBrand,
             model = rawModel
-        )
+        ).also { deviceModel = it }
     }
 
     init {
@@ -70,7 +73,9 @@ object DeviceModelManager {
 
     }
 
-    fun getDeviceModel() = dm
+    fun getDeviceModel(): DeviceModel = deviceModel ?: synchronized(this) {
+        deviceModel ?: refreshDeviceModel()
+    }
 
     private fun isAmazonKindleDevice(): Boolean {
         val manu = (Build.MANUFACTURER ?: "").trim()

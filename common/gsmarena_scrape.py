@@ -15,39 +15,59 @@ from gsmarena_http import PoliteHttpClient, ScrapeError
 from gsmarena_io import load_json, save_json
 
 
-def _merge_device_publication(current, published, asset, device_output, applied_sha):
-    if not device_output.is_file() or device_output.stat().st_size != asset.stat().st_size:
-        return None, 0
-    asset_bytes = asset.read_bytes()
-    publication_sha = hashlib.sha256(asset_bytes).hexdigest()
-    if publication_sha == applied_sha or device_output.read_bytes() != asset_bytes:
-        return None, 0
-    # The read above must still refer to the rows loaded before another run replaced the asset.
-    if json.loads(asset_bytes) != published:
+def _merge_device_publication(current, published, asset_bytes, publication_sha, device_output,
+                              specs_state, resuming_audit):
+    audit_asset_sha = specs_state.get("force_audit_asset_sha256")
+    audit_baseline_changed = resuming_audit and audit_asset_sha is not None and audit_asset_sha != publication_sha
+    if not audit_baseline_changed and (publication_sha == specs_state.get("device_specs_publication_sha256")
+            or not device_output.is_file() or device_output.stat().st_size != len(asset_bytes)
+            or device_output.read_bytes() != asset_bytes):
         return None, 0
 
-    by_source = {}
-    for row in published:
-        metadata = row["_metadata"]
-        spec_url = metadata["spec_url"]
-        if (metadata["review_url"] != spec_url and metadata.get("spec_source") != "review_inline"
-                and standalone_device_reference(spec_url) is not None):
-            by_source[metadata["review_url"], spec_url] = row
+    by_review = {row["_metadata"]["review_url"]: row for row in published}
 
     updated = 0
+    requeued = 0
+    audit_id = specs_state.get("force_refresh_id")
+    checks = specs_state.get("review_checks", {})
+    if resuming_audit and not isinstance(checks, dict):
+        raise ScrapeError("Invalid review freshness checkpoint")
     for index, row in enumerate(current):
         metadata = row["_metadata"]
-        spec_url = metadata["spec_url"]
-        if metadata.get("spec_source") == "review_inline" or not isinstance(spec_url, str):
-            continue
-        published_row = by_source.get((metadata["review_url"], spec_url))
+        review_url = metadata["review_url"]
+        published_row = by_review.get(review_url)
         if published_row is None:
             continue
+        current_source = _spec_source(metadata)
+        published_source = _spec_source(published_row["_metadata"])
+        matches_standalone_card = isinstance(current_source, int) and current_source == published_source
+        if not audit_baseline_changed and not matches_standalone_card:
+            continue
         updated_row = dict(published_row, _metadata=metadata)
-        if updated_row != row:
+        if current_source == published_source and updated_row == row:
+            continue
+        if resuming_audit:
+            check = checks.get(review_url)
+            if isinstance(check, dict) and check.get("force_refresh_id") == audit_id:
+                # Re-verify the article/sheet association instead of importing an audit result.
+                check.pop("force_refresh_id")
+                check.pop("standalone_spec_revision", None)
+                requeued += 1
+        else:
             current[index] = updated_row
             updated += 1
+    if requeued:
+        print(f"Requeued {requeued} audited reviews whose published device specifications changed", flush=True)
     return publication_sha, updated
+
+
+def _spec_source(metadata):
+    spec_url = metadata["spec_url"]
+    if metadata.get("spec_source") != "review_inline" and metadata["review_url"] != spec_url:
+        reference = standalone_device_reference(spec_url)
+        if reference:
+            return reference[0]
+    return spec_url
 
 
 def run(output_dir=".", client=None):
@@ -89,9 +109,20 @@ def run(output_dir=".", client=None):
         current = load_existing_specs(output)
         published = load_existing_specs(asset)
         publication_sha, updated = None, 0
-        if not force_refresh and not specs_state.get("force_refresh_id"):
+        asset_sha = None
+        audit_id = specs_state.get("force_refresh_id")
+        resuming_audit = (force_refresh and isinstance(audit_id, str) and bool(audit_id)
+                          and specs_state.get("complete") is False)
+        incremental_handoff = not force_refresh and not audit_id and device_output.is_file()
+        if force_refresh or incremental_handoff:
+            asset_bytes = asset.read_bytes()
+            # Keep the checksum bound to the same published rows used for reconciliation.
+            if json.loads(asset_bytes) != published:
+                raise ScrapeError("Published specifications changed while loading the audit baseline")
+            asset_sha = hashlib.sha256(asset_bytes).hexdigest()
+        if resuming_audit or incremental_handoff:
             publication_sha, updated = _merge_device_publication(
-                current, published, asset, device_output, specs_state.get("device_specs_publication_sha256")
+                current, published, asset_bytes, asset_sha, device_output, specs_state, resuming_audit
             )
         known = {row["_metadata"]["review_url"] for row in current}
         recovered = [row for row in published if row["_metadata"]["review_url"] not in known]
@@ -103,6 +134,10 @@ def run(output_dir=".", client=None):
             print(f"Recovered {len(recovered)} existing specifications from published assets", flush=True)
         if publication_sha is not None:
             specs_state["device_specs_publication_sha256"] = publication_sha
+        audit_baseline_changed = force_refresh and asset_sha != specs_state.get("force_audit_asset_sha256")
+        if audit_baseline_changed:
+            specs_state["force_audit_asset_sha256"] = asset_sha
+        if publication_sha is not None or audit_baseline_changed:
             save_json(specs_state, specs_state_file)
     with nullcontext(client) if client is not None else PoliteHttpClient() as http:
         reviews = None

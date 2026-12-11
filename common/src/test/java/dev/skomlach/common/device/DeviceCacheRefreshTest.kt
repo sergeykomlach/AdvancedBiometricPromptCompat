@@ -76,6 +76,63 @@ class DeviceCacheRefreshTest {
     }
 
     @Test(timeout = 5_000)
+    fun aChangedCatalogueCanRebuildTheActiveSnapshotEvenIfAnotherSourceFails() = runBlocking {
+        val initial = DeviceInfo("Fixture", "Fixture", setOf("fingerprint"), 10, null)
+        val latest = initial.copy(sensors = setOf("under-display fingerprint"), timeStamp = 20)
+        var persisted = initial
+        var storedRevision = "old"
+        var catalogueRevision = "old"
+        var recomputations = 0
+        val snapshots = DeviceInfoSnapshots(
+            catalogueRevision = { catalogueRevision },
+            readCache = { revision -> persisted.takeIf { revision == storedRevision } }
+        ) { revision, previous ->
+            assertEquals(initial, previous)
+            recomputations++
+            storedRevision = revision
+            latest.also { persisted = it }
+        }
+        assertEquals(initial, snapshots.get())
+        assertEquals(initial, snapshots.updates.value)
+        val downloaded = CompletableDeferred<Unit>()
+        val otherSource = CompletableDeferred<Boolean>()
+
+        val batch = DeviceCacheRefresh().start(this, listOf(
+            suspend {
+                catalogueRevision = "new"
+                downloaded.complete(Unit)
+                true
+            },
+            suspend { otherSource.await() }
+        ), onCompleted = { snapshots.get() }, onSuccess = { fail("Partial check must remain retryable") })
+
+        downloaded.await()
+        assertEquals(initial, snapshots.updates.value)
+        otherSource.complete(false)
+        batch?.join()
+        assertEquals(1, recomputations)
+        assertEquals(latest, snapshots.updates.value)
+        assertEquals(latest, snapshots.get())
+        assertEquals(1, recomputations)
+    }
+
+    @Test
+    fun coldStartRebuildsWhenTheCatalogueWasAlreadyReplaced() {
+        val persisted = DeviceInfo("Fixture", "Fixture", emptySet(), 10, null)
+        val latest = persisted.copy(sensors = setOf("fingerprint"), timeStamp = 20)
+        val snapshots = DeviceInfoSnapshots(
+            catalogueRevision = { "downloaded-before-restart" },
+            readCache = { revision -> persisted.takeIf { revision == "old" } }
+        ) { revision, _ ->
+            assertEquals("downloaded-before-restart", revision)
+            latest
+        }
+
+        assertEquals(latest, snapshots.get())
+        assertEquals(latest, snapshots.updates.value)
+    }
+
+    @Test(timeout = 5_000)
     fun cancelledScopeDoesNotPermanentlyBlockAFutureRefresh() = runBlocking {
         val cancelled = CoroutineScope(SupervisorJob() + Dispatchers.Default).apply { cancel() }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

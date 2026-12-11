@@ -13,6 +13,33 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class AuthFlowGateTest {
     @Test
+    fun cancelBeforeMainStartsTheRequestSettlesItOnceAndAllowsImmediateRetry() {
+        val main = mutableListOf<() -> Unit>()
+        val startup = AuthStartup(main::add)
+        val events = mutableListOf<String>()
+
+        startup.submit(onCanceled = { events += "canceled" }) { error("Retired request started") }
+        startup.cancelQueued()
+        startup.submit(onCanceled = { error("Retry canceled by the previous request") }) { isCanceled ->
+            assertFalse(isCanceled())
+            events += "started replacement"
+        }
+
+        main.forEach { it() }
+        assertEquals(listOf("canceled", "started replacement"), events)
+    }
+
+    @Test
+    fun cancellationDuringMainAdmissionIsVisibleAfterInstallingTheCallback() {
+        val startup = AuthStartup { it() }
+        startup.submit(onCanceled = { error("Request was already initializing") }) { isCanceled ->
+            assertFalse(isCanceled())
+            startup.cancelQueued()
+            assertTrue(isCanceled())
+        }
+    }
+
+    @Test
     fun verifiedDeviceCredentialCannotFinishAnOperationRequiringBiometrics() {
         assertTrue(canFinishWithDeviceCredential(false, BiometricConfirmation.ANY, BiometricTrustLevel.TRUSTED_CAPTURE))
         assertFalse(canFinishWithDeviceCredential(false, BiometricConfirmation.ALL, BiometricTrustLevel.TRUSTED_CAPTURE))

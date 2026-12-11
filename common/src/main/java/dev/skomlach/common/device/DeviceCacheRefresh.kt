@@ -42,19 +42,26 @@ internal class DeviceCacheRefresh {
         preferences: SharedPreferences,
         scope: CoroutineScope,
         refreshes: List<suspend () -> Boolean>,
+        onCompleted: () -> Unit = {},
         now: () -> Long = System::currentTimeMillis
     ): Job? {
         // A successful check for the basename cache cannot certify the URL-scoped files.
         val timestampKey = "timestampCacheV${DataProviders.CACHE_FORMAT_VERSION}"
         val checked = preferences.getLong(timestampKey, 0L)
         if (checked != 0L && now() - checked <= TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_CACHE_DAYS)) return null
-        return start(scope, refreshes) { preferences.edit { putLong(timestampKey, now()) } }
+        return start(scope, refreshes, onCompleted) { preferences.edit { putLong(timestampKey, now()) } }
     }
 
-    fun start(scope: CoroutineScope, refreshes: List<suspend () -> Boolean>, onSuccess: () -> Unit): Job? {
+    fun start(
+        scope: CoroutineScope,
+        refreshes: List<suspend () -> Boolean>,
+        onCompleted: () -> Unit = {},
+        onSuccess: () -> Unit
+    ): Job? {
         if (!running.compareAndSet(false, true)) return null
         val job = scope.launch {
             val successful = coroutineScope { refreshes.map { async { it() } }.awaitAll().all { it } }
+            onCompleted()
             if (successful) onSuccess()
         }
         // Also releases admission when the supplied scope is already cancelled.

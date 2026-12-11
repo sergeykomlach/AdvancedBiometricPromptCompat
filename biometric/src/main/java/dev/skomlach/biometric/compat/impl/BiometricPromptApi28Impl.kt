@@ -424,6 +424,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     }
 
     override fun authenticate(cbk: BiometricPromptCompat.AuthenticationCallback?) {
+        builder.prepareAutomaticCryptoVerification(systemPrompt = true)
         d("BiometricPromptApi28Impl.authenticate():")
         detachSystemAuthCallback()
         val previousCancellation = systemPromptCancellation

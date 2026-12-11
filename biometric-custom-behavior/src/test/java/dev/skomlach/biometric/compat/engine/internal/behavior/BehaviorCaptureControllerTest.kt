@@ -9,6 +9,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.*
 import dev.skomlach.biometric.compat.BiometricAuthRequest
 import dev.skomlach.biometric.compat.BiometricPromptCompat
@@ -41,15 +42,16 @@ class BehaviorCaptureControllerTest {
     private lateinit var controller: BehaviorCaptureController
     private var readyCount = 0
 
-    private fun install(externalInput: TextView? = null, externalPad: ViewGroup? = null) {
+    private fun install(externalInput: TextView? = null, externalPad: ViewGroup? = null, hostAction: Button? = null) {
         host.addView(container, ViewGroup.LayoutParams(600, 160))
+        hostAction?.let(host::addView)
         root.addView(host)
         context.setContentView(root)
         builder.setBehaviorTypingView(externalInput)
         builder.setBehaviorSignatureContainer(externalPad)
         controller = BehaviorCaptureController(root, builder, false,
             dispatchBackground = Runnable::run, dispatchMain = Runnable::run) { readyCount++ }
-        controller.install()
+        if (hostAction == null) controller.install() else controller.installIn(container, hostAction)
     }
 
     @After fun dispose() {
@@ -64,6 +66,26 @@ class BehaviorCaptureControllerTest {
         assertEquals(View.VISIBLE, host.visibility)
         assertFalse(views().filterIsInstance<TextView>().any { it.text.toString() == "B" })
         assertTrue(views().filterIsInstance<Button>().any { it.text.toString() == "Verify" })
+    }
+
+    @Test fun accessibleAlternativeInvokesOnlyTheHostActionWithoutSubmittingEvidence() {
+        var selected = 0
+        val hostAction = Button(context).apply {
+            text = "Verify another way"
+            setOnClickListener { selected++ }
+        }
+        install(hostAction = hostAction)
+        val alternate = views().filterIsInstance<Button>().single { it !== hostAction && it.text == hostAction.text }
+
+        assertEquals(View.GONE, hostAction.visibility)
+        assertTrue(alternate.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        assertEquals(1, selected)
+        assertEquals(0, readyCount)
+        assertFalse(controller.consumePrepared())
+        assertNull(builder.getExtras()?.get(BehaviorSample.EXTRA_BEHAVIOR_PHRASE))
+
+        controller.dispose()
+        assertEquals(View.VISIBLE, hostAction.visibility)
     }
 
     @Test fun knownCompromiseStopsCaptureInsteadOfCollectingSensitiveInput() {

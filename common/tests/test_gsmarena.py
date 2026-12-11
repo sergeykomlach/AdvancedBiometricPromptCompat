@@ -1114,6 +1114,77 @@ class ScraperTests(unittest.TestCase):
         self.assertTrue(load_json(state, dict)["complete"])
         self.assertNotIn("force_refresh_id", load_json(state, dict))
 
+    def test_forced_resume_rechecks_changed_device_publication_and_keeps_other_progress(self):
+        review_urls = [REVIEW_URL, "https://www.gsmarena.com/other-review-2222.php",
+                       "https://www.gsmarena.com/third-review-3333.php"]
+        spec_urls = [SPEC_URL, "https://www.gsmarena.com/other-22345.php",
+                     "https://www.gsmarena.com/third-32345.php"]
+        index = b"".join(index_html(url) for url in review_urls)
+        articles = [self.article("Phone review", f'<li class="meta-link-specs"><a href="{spec}">Phone</a></li>',
+                                 canonical=review) for review, spec in zip(review_urls, spec_urls)]
+        initial = [index, articles[0], SPEC_HTML, articles[1], SPEC_HTML, articles[2], SPEC_HTML]
+        self.run_review_pipeline(Mock(get_html=Mock(side_effect=initial)))
+        baseline = self.root / "gsmarena_specifications.json"
+        published = self.root / "src/main/assets/devices/specifications.json"
+        published.parent.mkdir(parents=True)
+        legacy_publication = load_json(baseline, list)
+        legacy_publication[0]["_metadata"]["spec_url"] = spec_urls[0].replace("https:", "http:")
+        save_json(legacy_publication, published)
+        force = {"GSMARENA_FORCE_REFRESH": "1", "GSMARENA_SPECS_ONLY": "0", "GSMARENA_FULL_INDEX": "0"}
+        interrupted = Mock(get_html=Mock(side_effect=initial[:-2] + [ScrapeError("HTTP 403")]))
+        with patch.dict(os.environ, force), self.assertRaisesRegex(ScrapeError, "HTTP 403"):
+            pipeline.run(self.root, interrupted)
+
+        state_path = self.root / "gsmarena_specs_state.json"
+        paused_state = state_path.read_bytes()
+        pages = [self.device_spec_page(spec_urls[0])] + [self.device_spec_page(url, b"GSM") for url in spec_urls[1:]]
+        self.run_device_specs_only(Mock(get_html=Mock(side_effect=pages)))
+        self.assertEqual(paused_state, state_path.read_bytes())
+        published.write_bytes((self.root / "gsmarena_device_specifications.json").read_bytes())
+        unpublished = [self.device_spec_page(url, b"5G") for url in spec_urls]
+        self.run_device_specs_only(Mock(get_html=Mock(side_effect=unpublished)))
+        self.assertEqual(paused_state, state_path.read_bytes())
+
+        responses = {review_urls[0]: articles[0], spec_urls[0]: SPEC_HTML.replace(b"GSM", b"LTE"),
+                     review_urls[2]: articles[2], spec_urls[2]: SPEC_HTML}
+        resumed = Mock(get_html=Mock(side_effect=responses.__getitem__))
+        with patch.dict(os.environ, force):
+            result = pipeline.run(self.root, resumed)
+
+        self.assertEqual([review_urls[0], spec_urls[0], review_urls[2], spec_urls[2]],
+                         [call.args[0] for call in resumed.get_html.call_args_list])
+        self.assertEqual(["LTE", "GSM", "GSM"], [row["Network"]["Technology"] for row in result])
+        self.assertTrue(load_json(state_path, dict)["complete"])
+
+    def test_forced_resume_rechecks_an_article_relinked_in_a_newer_publication(self):
+        other_url = "https://www.gsmarena.com/other-review-2222.php"
+        other_spec_url = "https://www.gsmarena.com/other-22345.php"
+        new_spec_url = "https://www.gsmarena.com/corrected-32345.php"
+        index = index_html() + index_html(other_url)
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        corrected = self.article("Phone review", f'<li class="meta-link-specs"><a href="{new_spec_url}">Phone</a></li>')
+        other = self.article("Other review", f'<li class="meta-link-specs"><a href="{other_spec_url}">Other</a></li>',
+                             canonical=other_url)
+        self.run_review_pipeline(Mock(get_html=Mock(side_effect=[index, article, SPEC_HTML, other, SPEC_HTML])))
+        published = self.root / "src/main/assets/devices/specifications.json"
+        published.parent.mkdir(parents=True)
+        initial = load_json(self.root / "gsmarena_specifications.json", list)
+        save_json(initial, published)
+        force = {"GSMARENA_FORCE_REFRESH": "1", "GSMARENA_SPECS_ONLY": "0", "GSMARENA_FULL_INDEX": "0"}
+        with patch.dict(os.environ, force):
+            stopped = Mock(get_html=Mock(side_effect=[index, article, SPEC_HTML, ScrapeError("HTTP 403")]))
+            with self.assertRaisesRegex(ScrapeError, "HTTP 403"):
+                pipeline.run(self.root, stopped)
+            initial[0]["_metadata"]["spec_url"] = new_spec_url
+            save_json(initial, published)
+            responses = {REVIEW_URL: corrected, new_spec_url: SPEC_HTML, other_url: other, other_spec_url: SPEC_HTML}
+            resumed = Mock(get_html=Mock(side_effect=responses.__getitem__))
+            result = pipeline.run(self.root, resumed)
+
+        self.assertEqual([REVIEW_URL, new_spec_url, other_url, other_spec_url],
+                         [call.args[0] for call in resumed.get_html.call_args_list])
+        self.assertEqual(new_spec_url, result[0]["_metadata"]["spec_url"])
+
     def test_forced_resume_rechecks_an_index_that_no_longer_matches_its_checkpoint(self):
         article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
         index_path = self.root / "gsmarena_reviews.json"

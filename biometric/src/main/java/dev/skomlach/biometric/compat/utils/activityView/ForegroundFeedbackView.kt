@@ -26,6 +26,20 @@ import dev.skomlach.biometric.compat.utils.DialogMainColor
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.biometric.compat.utils.themes.DarkLightThemes
 
+internal fun biometricTextTimeout(context: Context, originalMillis: Int): Long {
+    val original = originalMillis.toLong()
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return original
+    return try {
+        val manager = context.getSystemService(AccessibilityManager::class.java)
+        manager?.getRecommendedTimeoutMillis(originalMillis, AccessibilityManager.FLAG_CONTENT_TEXT)
+            ?.toLong()?.coerceAtLeast(original) ?: original
+    } catch (_: RuntimeException) {
+        original
+    } catch (_: LinkageError) {
+        original
+    }
+}
+
 /** App-window content only. No window creation, overlay permissions, focus or auth ownership. */
 internal class ForegroundFeedbackView(
     private val builder: BiometricPromptCompat.Builder,
@@ -158,7 +172,7 @@ internal class ForegroundFeedbackView(
                 val id = message.id
                 timeout = Runnable {
                     if (attached) { session.state.expire(id); render() }
-                }.also { root.postDelayed(it, accessibleTimeout()) }
+                }.also { root.postDelayed(it, biometricTextTimeout(context, options.timeoutMillis.toInt())) }
             }
         }
         val dark = DarkLightThemes.isNightModeCompatWithInscreen(context)
@@ -172,17 +186,6 @@ internal class ForegroundFeedbackView(
         card.setTextColor(if (message?.status?.terminal == true) ContextCompat.getColor(context, R.color.material_red_500)
             else DialogMainColor.getColor(context, !dark))
         showCard(message != null && top != null)
-    }
-
-    private fun accessibleTimeout(): Long {
-        val original = options.timeoutMillis.toInt()
-        return if (Build.VERSION.SDK_INT >= 29) {
-            try {
-                (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)
-                    ?.getRecommendedTimeoutMillis(original, AccessibilityManager.FLAG_CONTENT_TEXT)?.toLong()
-                    ?.coerceAtLeast(options.timeoutMillis) ?: options.timeoutMillis
-            } catch (_: LinkageError) { options.timeoutMillis }
-        } else options.timeoutMillis
     }
 
     private fun showCard(show: Boolean) {

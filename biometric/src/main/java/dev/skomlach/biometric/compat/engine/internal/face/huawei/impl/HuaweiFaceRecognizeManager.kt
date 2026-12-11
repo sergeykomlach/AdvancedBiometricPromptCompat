@@ -292,5 +292,5 @@ class HuaweiFaceRecognizeManager {
         requests.dispatch(requestId, terminal = true) { it.onAuthenticationError(error) }
     }
 
-    internal fun cancelAuthentication(): Int? = requests.cancel()
+    internal fun cancelAuthentication(requestId: Int): Int? = requests.cancel(requestId)
 }

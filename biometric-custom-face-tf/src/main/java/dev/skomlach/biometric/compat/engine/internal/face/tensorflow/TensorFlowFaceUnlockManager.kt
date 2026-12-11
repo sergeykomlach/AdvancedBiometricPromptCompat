@@ -57,7 +57,7 @@ class TensorFlowFaceUnlockManager(
     override val securityProfile: SoftwareBiometricSecurityProfile
         get() = captureSecurityProfile(trustedCaptureForAuthentication)
     override val trustedCaptureForAuthentication: Boolean
-        get() = frameProvider is RealCameraProvider
+        get() = (frameProvider as? RealCameraProvider)?.reportsTrustedCapture() == true
 
     private fun captureSecurityProfile(trustedCapture: Boolean): SoftwareBiometricSecurityProfile =
         SoftwareBiometricSecurityProfile(
@@ -247,7 +247,9 @@ class TensorFlowFaceUnlockManager(
         }
         val ts = System.currentTimeMillis()
         try {
-            FaceAntiSpoofing.create(context.assets, antiSpoofingBackend).also {
+            FaceAntiSpoofing.createManaged(
+                context.assets, antiSpoofingBackend, effectiveConfig.antiSpoofingCpuThreads
+            ).also {
                 LogCat.log(TAG, "AntiSpoofingModel init takes ${System.currentTimeMillis() - ts}ms")
             }
         } catch (e: Throwable) {
@@ -260,13 +262,14 @@ class TensorFlowFaceUnlockManager(
     private val detectorState = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         try {
             val ts = System.currentTimeMillis()
-            TFLiteObjectDetectionAPIModel.create(
+            TFLiteObjectDetectionAPIModel.createManaged(
                 context.assets,
                 TF_OD_API_MODEL_FILE,
                 TF_OD_API_INPUT_SIZE,
                 TF_OD_API_IS_QUANTIZED,
-                TfLiteBackendHelper.createOptions(recognitionBackend)
-            ).let { it as TFLiteObjectDetectionAPIModel }.also {
+                recognitionBackend,
+                effectiveConfig.recognitionCpuThreads
+            ).also {
                 LogCat.log(
                     TAG,
                     "TFLiteObjectDetectionAPIModel init takes ${System.currentTimeMillis() - ts}ms"
@@ -312,8 +315,8 @@ class TensorFlowFaceUnlockManager(
         this.frameProvider = provider
     }
 
-    private fun checkLockoutState(): Int? {
-        if (!frameProvider.isHardwareSupported()) {
+    private fun checkLockoutState(hardwareSupported: Boolean = frameProvider.isHardwareSupported()): Int? {
+        if (!hardwareSupported) {
             return CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
         }
 
@@ -608,7 +611,10 @@ class TensorFlowFaceUnlockManager(
         consecutiveMatchCounter = 0
         lastMatchedId = null
 
-        val lockoutError = checkLockoutState()
+        val camera = provider as? RealCameraProvider
+        val captureSource = camera?.selectCaptureCamera()
+        val hardwareSupported = if (camera != null) captureSource != null else provider.isHardwareSupported()
+        val lockoutError = checkLockoutState(hardwareSupported)
         if (lockoutError != null) {
             val msg = if (lockoutError == CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT) {
                 LocalizationHelper.getLocalizedString(
@@ -631,8 +637,9 @@ class TensorFlowFaceUnlockManager(
         autoEnrollmentId = requestedId == null || extra?.getBoolean(AUTO_ENROLLMENT_ID_KEY) == true
         enrollmentTag = requestedId ?: newFaceEnrollmentId()
 
-        val usesRealCameraProvider = provider is RealCameraProvider
-        if (!permitsCaptureForRequest(extra, captureSecurityProfile(usesRealCameraProvider), usesRealCameraProvider)) {
+        val usesRealCameraProvider = camera != null
+        val trustedCapture = captureSource?.trusted == true
+        if (!permitsCaptureForRequest(extra, captureSecurityProfile(trustedCapture), trustedCapture)) {
             onAuthenticationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
                 context.getString(dev.skomlach.biometric.compat.R.string.biometriccompat_authentication_trust_required))
             stopAuthentication()
@@ -640,7 +647,7 @@ class TensorFlowFaceUnlockManager(
         }
         when (
             resolveTensorFlowFacePreflightIssue(
-                isHardwareDetected = isHardwareDetected(),
+                isHardwareDetected = recognitionModelAvailable && provider.isHardwareCapabilityAvailable(),
                 usesRealCameraProvider = usesRealCameraProvider,
                 isCameraBlocked = usesRealCameraProvider && SensorPrivacyCheck.isCameraBlocked(),
                 isCameraInUse = usesRealCameraProvider && SensorPrivacyCheck.isCameraInUse(),
@@ -744,10 +751,10 @@ class TensorFlowFaceUnlockManager(
             }
         }
         val detector = requireNotNull(faceDetector)
-        if (provider is RealCameraProvider) {
-            provider.startWithDeferredBitmap(detector, { faces, createBitmap ->
+        if (camera != null) {
+            camera.startWithDeferredBitmap(detector, { faces, createBitmap ->
                 enqueueFrame(session, faces, createBitmap)
-            }, onError)
+            }, onError, source = checkNotNull(captureSource))
         } else {
             provider.start(detector, { bitmap, faces ->
                 var submitted = false

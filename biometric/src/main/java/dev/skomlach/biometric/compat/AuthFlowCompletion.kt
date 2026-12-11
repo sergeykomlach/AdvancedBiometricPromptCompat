@@ -3,7 +3,23 @@ package dev.skomlach.biometric.compat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+
+/** Lets cancellation retire a queued start, including while Main installs its flow owner. */
+internal class AuthStartup(private val dispatch: (() -> Unit) -> Unit) {
+    private val cancellationVersion = AtomicLong()
+
+    fun submit(onCanceled: () -> Unit, start: (isCanceled: () -> Boolean) -> Unit) {
+        val version = cancellationVersion.get()
+        val isCanceled = { cancellationVersion.get() != version }
+        dispatch { if (isCanceled()) onCanceled() else start(isCanceled) }
+    }
+
+    fun cancelQueued() {
+        cancellationVersion.incrementAndGet()
+    }
+}
 
 /** Cancellation and publication compete at the final commit check, before the marker is renamed. */
 internal class EnrollmentPublication : DefaultLifecycleObserver {

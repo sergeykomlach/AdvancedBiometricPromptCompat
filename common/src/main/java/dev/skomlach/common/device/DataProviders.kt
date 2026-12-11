@@ -133,6 +133,15 @@ object DataProviders {
         }
     }
 
+    internal fun catalogueCacheRevision(urls: List<String>): String = urls.joinToString("|") { url ->
+        try {
+            val file = cacheFile(url)
+            if (file.isFile) "${file.lastModified()}:${file.length()}" else "-"
+        } catch (_: Exception) {
+            "-"
+        }
+    }
+
     fun getOrCacheJSON(url: String): String? = findInCacheOrAsset(url) { it }
 
     internal fun <T> findInCacheOrAsset(

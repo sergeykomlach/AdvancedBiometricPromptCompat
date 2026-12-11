@@ -141,7 +141,8 @@ local catalogue as long as there is no unfinished review audit. Verified downloa
 `gsmarena_device_specs_state.sqlite3` for resuming an interrupted run. The finished local exports
 are `gsmarena_device_specifications.json` and `gsmarena_device_specifications.csv`.
 The next ordinary refresh carries forward a published specs-only result for matching standalone
-sources. A running full audit retains its own progress until it finishes.
+sources. A resumed full audit rechecks already completed reviews whose published device sheets
+changed. It retains the other completed work.
 
 ## Verification
 

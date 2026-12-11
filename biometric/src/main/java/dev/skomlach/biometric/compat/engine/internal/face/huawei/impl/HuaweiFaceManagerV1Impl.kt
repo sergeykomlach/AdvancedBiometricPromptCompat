@@ -19,10 +19,14 @@
 
 package dev.skomlach.biometric.compat.engine.internal.face.huawei.impl
 
+import android.os.CancellationSignal
 import android.view.Surface
 import com.huawei.facerecognition.FaceRecognizeManager
-import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
+import dev.skomlach.common.misc.ExecutorHelper
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 class HuaweiFaceManagerV1Impl : HuaweiFaceManagerV1() {
 
@@ -32,6 +36,12 @@ class HuaweiFaceManagerV1Impl : HuaweiFaceManagerV1() {
         private const val HUAWEI_OP_SUCCESS = 0
         private const val TAG = "HuaweiFaceManagerV1Impl"
         private const val TYPE_AUTH = FaceRecognizeManager.TYPE_CALLBACK_AUTH
+        private const val SDK_START_TIMEOUT_MS = 5_000L
+        private val sdkWorker = ThreadPoolExecutor(0, 1, 5L, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+            Thread(task, "BiometricCompat-HuaweiFace").apply { isDaemon = true }
+        }
+        private val sdkWork = HuaweiFaceSdkWork(sdkWorker::execute, sdkWorker::remove,
+            { ExecutorHelper.postDelayed(it, SDK_START_TIMEOUT_MS) }, ExecutorHelper::removeCallbacks)
     }
 
     init {
@@ -39,51 +49,62 @@ class HuaweiFaceManagerV1Impl : HuaweiFaceManagerV1() {
     }
 
     override fun authenticate(callback: AuthenticatorCallback?, surface: Surface?) {
-        val type = TYPE_AUTH
-        val frManager: HuaweiFaceRecognizeManager? =
-            HuaweiFaceRecognizeManager.instance
-        if (frManager == null) {
-            e(TAG, "HuaweiFaceRecognizeManager is null")
-        } else if (callback == null) {
-            e(TAG, "callback empty")
-        } else {
-            val reqID = frManager.beginAuthentication(callback)
-            val str = TAG
-            val stringBuilder = StringBuilder()
-            stringBuilder.append("reqID is ")
-            stringBuilder.append(reqID)
-            stringBuilder.append(" flag is ")
-            stringBuilder.append(type)
-            d(str, stringBuilder.toString())
-            val ret = frManager.init()
-            if (ret != HUAWEI_OP_SUCCESS) {
-                val str2 = TAG
-                val stringBuilder2 = StringBuilder()
-                stringBuilder2.append("init failed returning ")
-                stringBuilder2.append(ret)
-                e(str2, stringBuilder2.toString())
-                frManager.failAuthentication(reqID, HuaweiFaceRecognizeManager.HUAWEI_FACE_AUTH_ERROR_HW_UNAVAILABLE)
-                return
-            }
-            d(TAG, "authenicating... ")
-            if (frManager.isAuthenticationActive(reqID)) {
-                HuaweiFaceRecognizeManager.fRManager?.authenticate(reqID, type, surface)
-            }
+        if (callback != null) authenticateOwned(callback, surface, CancellationSignal())
+    }
+
+    internal fun authenticateOwned(
+        callback: AuthenticatorCallback,
+        surface: Surface?,
+        owner: CancellationSignal,
+        onSdkStart: () -> Unit = {}
+    ) {
+        val frManager = HuaweiFaceRecognizeManager.instance
+        val vendor = HuaweiFaceRecognizeManager.fRManager
+        val unavailable = HuaweiFaceRecognizeManager.HUAWEI_FACE_AUTH_ERROR_HW_UNAVAILABLE
+        if (frManager == null || vendor == null) {
+            ExecutorHelper.post { if (!owner.isCanceled) callback.onAuthenticationError(unavailable) }
+            return
+        }
+        sdkWork.start(owner, { owner.isCanceled }) {
+            val requestId = frManager.beginAuthentication(callback)
+            HuaweiFaceSdkWork.Operation(
+                start = {
+                    if (frManager.isAuthenticationActive(requestId)) {
+                        runCatching {
+                            check(vendor.init() == HUAWEI_OP_SUCCESS) { "Huawei face SDK initialization failed" }
+                            if (frManager.isAuthenticationActive(requestId)) {
+                                onSdkStart()
+                                vendor.authenticate(requestId, TYPE_AUTH, surface)
+                            }
+                        }.onFailure { error ->
+                            e(error, TAG)
+                            frManager.failAuthentication(requestId, unavailable)
+                        }
+                    }
+                },
+                retire = { frManager.cancelAuthentication(requestId) != null },
+                stop = { cancelCapture ->
+                    runCatching {
+                        try {
+                            if (cancelCapture) vendor.cancelAuthenticate(requestId)
+                        } finally {
+                            vendor.release()
+                        }
+                    }.onFailure { e(it, TAG) }
+                },
+                onStartTimeout = {
+                    // A wedged SDK cannot start another capture just by submitting a retry.
+                    if (!owner.isCanceled) callback.onAuthenticationError(unavailable)
+                }
+            )
         }
     }
 
+    internal fun cancelOwned(owner: CancellationSignal) = sdkWork.cancel(owner)
+
     override fun cancel(): Int {
-        d(TAG, "canceling...")
-        if (HuaweiFaceRecognizeManager.instance == null) {
-            e(TAG, "HuaweiFaceRecognizeManager is null")
-            return -1
-        }
-        val requestId = HuaweiFaceRecognizeManager.instance?.cancelAuthentication()
-        if (requestId != null) {
-            HuaweiFaceRecognizeManager.fRManager?.cancelAuthenticate(requestId)
-        }
-        HuaweiFaceRecognizeManager.fRManager?.release()
-        HuaweiFaceRecognizeManager.createInstance()
+        if (HuaweiFaceRecognizeManager.instance == null) return HUAWEI_OP_FAIL
+        sdkWork.cancel()
         return HUAWEI_OP_SUCCESS
     }
 

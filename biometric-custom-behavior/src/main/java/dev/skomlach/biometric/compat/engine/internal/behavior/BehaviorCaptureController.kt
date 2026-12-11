@@ -76,6 +76,7 @@ internal class BehaviorCaptureController(
     private var externalSignatureContainer: ViewGroup? = null
     private var textWatcher: TextWatcher? = null
     private var overlayView: View? = null
+    private var mirroredHostAction: Button? = null
     private var typingPolicy: BehaviorTypingInputPolicy? = null
     private var sessionToken: BehaviorCaptureSessionToken? = null
     private var accessibilityPending = false
@@ -112,11 +113,16 @@ internal class BehaviorCaptureController(
         installIn(container)
     }
 
-    internal fun installIn(container: FrameLayout) {
+    internal fun installIn(container: FrameLayout, hostAction: Button? = null) {
         if (overlayView != null || disposed || prepared) return
         prepareInputs(container.context)
         resetCapturedSample()
-        overlayView = createContent(container).also { container.addView(it) }
+        val alternate = hostAction?.takeIf {
+            isStrictBuiltInCapture() && it.visibility == View.VISIBLE && it.hasOnClickListeners()
+        }
+        overlayView = createContent(container, alternate).also { container.addView(it) }
+        mirroredHostAction = alternate
+        alternate?.visibility = View.GONE
         startCaptureSession()
     }
 
@@ -244,7 +250,7 @@ internal class BehaviorCaptureController(
         showInputError(localized(R.string.biometriccompat_behavior_error_accessibility))
     }
 
-    private fun createContent(container: FrameLayout): View {
+    private fun createContent(container: FrameLayout, hostAction: Button?): View {
         val context = container.context
         val density = context.resources.displayMetrics.density
         val accent = TypedValue().let {
@@ -322,6 +328,17 @@ internal class BehaviorCaptureController(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
+            if (hostAction != null) {
+                // Use the host's existing cancel/fallback route without submitting capture evidence.
+                addView(Button(context).apply {
+                    text = hostAction.text
+                    minHeight = (48 * density).toInt()
+                    setOnClickListener {
+                        if (!disposed && isShown && hostAction.isEnabled) hostAction.performClick()
+                    }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
             if (builder.getBehaviorTypingView() == null) {
                 (phraseInput.parent as? ViewGroup)?.removeView(phraseInput)
                 addView(phraseInput, LinearLayout.LayoutParams(
@@ -418,6 +435,8 @@ internal class BehaviorCaptureController(
     private fun hideOverlay(invalidateSession: Boolean = true) {
         overlayView?.let { (it.parent as? ViewGroup)?.removeView(it) }
         overlayView = null
+        mirroredHostAction?.visibility = View.VISIBLE
+        mirroredHostAction = null
         if (ownsTypingView && ::phraseInput.isInitialized) (phraseInput.parent as? ViewGroup)?.removeView(phraseInput)
         if (externalSignatureContainer == null && ::signaturePad.isInitialized)
             (signaturePad.parent as? ViewGroup)?.removeView(signaturePad)

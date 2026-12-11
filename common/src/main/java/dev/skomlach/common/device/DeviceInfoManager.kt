@@ -20,12 +20,15 @@
 package dev.skomlach.common.device
 
 import android.os.Build
+import androidx.annotation.RestrictTo
 import androidx.core.content.edit
 import dev.skomlach.common.device.DeviceSpecManager.getSensors
 import dev.skomlach.common.logging.LogCat
 import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.network.LibraryNetworkPolicy
 import dev.skomlach.common.storage.SharedPreferenceProvider.getPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.Date
 import java.util.concurrent.TimeUnit
 
@@ -36,9 +39,25 @@ object DeviceInfoManager {
     const val OUTDATE_TIME_DAYS = 30L
     const val OUTDATE_TIME_CACHE_DAYS = 7L
     const val OUTDATE_TIME_DAYS_FILES = OUTDATE_TIME_DAYS - OUTDATE_TIME_CACHE_DAYS
+    private const val CATALOGUE_REVISION_KEY = "catalogueCacheRevision"
+    private val catalogueUrls = listOf(
+        "https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true",
+        "https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/common/src/main/assets/devices/specifications.json?raw=true",
+        "https://github.com/nowrom/devices/blob/main/devices.json?raw=true"
+    )
 
     private var running = false
     private val listeners = mutableListOf<OnDeviceInfoListener>()
+    private val snapshots = DeviceInfoSnapshots(
+        catalogueRevision = { DataProviders.catalogueCacheRevision(catalogueUrls) },
+        readCache = ::readCachedDeviceInfo
+    ) { revision, previous ->
+        val emulator = if (previous == null) runCatching { detectEmulatorKind }.getOrNull() else previous.emulatorKind
+        getCurrentDeviceInfo(emulator).also { setCachedDeviceInfo(it, revision) }
+    }
+
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    val deviceInfoUpdates = snapshots.updates
 
     fun getDeviceInfo(listener: OnDeviceInfoListener?) {
         synchronized(listeners) {
@@ -49,24 +68,16 @@ object DeviceInfoManager {
         ExecutorHelper.startOnBackground {
             var deviceInfo: DeviceInfo? = null
             try {
-                try {
-                    checkCache()
-                } catch (e: Exception) {
-                    LogCat.logException(e, "DeviceInfoManager cache refresh")
-                }
-                val cached = try {
-                    cachedDeviceInfo
-                } catch (e: Exception) {
-                    LogCat.logException(e, "DeviceInfoManager cached device")
-                    null
-                }
-                deviceInfo = cached ?: getCurrentDeviceInfo(
-                    runCatching { detectEmulatorKind }.getOrNull()
-                ).also(::setCachedDeviceInfo)
+                deviceInfo = snapshots.get()
             } catch (e: Exception) {
                 LogCat.logException(e, "DeviceInfoManager")
             } finally {
                 notifyListeners(deviceInfo)
+            }
+            try {
+                checkCache()
+            } catch (e: Exception) {
+                LogCat.logException(e, "DeviceInfoManager cache refresh")
             }
         }
     }
@@ -93,50 +104,34 @@ object DeviceInfoManager {
     private fun checkCache() {
         if (!LibraryNetworkPolicy.deviceDatasetRefreshEnabled) return
         val sharedPreferences = getPreferences(PREF_NAME)
-        val urls = listOf(
-            "https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true",
-            "https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/common/src/main/assets/devices/specifications.json?raw=true",
-            "https://github.com/nowrom/devices/blob/main/devices.json?raw=true"
-        )
-        cacheRefresh.startIfDue(sharedPreferences, ExecutorHelper.scope, urls.map { url ->
-            suspend { DataProviders.checkCacheAwaited(url) }
+        val refreshes = catalogueUrls.map { url -> suspend { DataProviders.checkCacheAwaited(url) } }
+        cacheRefresh.startIfDue(sharedPreferences, ExecutorHelper.scope, refreshes, onCompleted = {
+            snapshots.get()
         })
     }
 
-    @Volatile
-    private var cachedDeviceInfo: DeviceInfo? = null
-        get() {
-            if (field == null) {
-                val sharedPreferences = getPreferences(PREF_NAME)
-                val checked = sharedPreferences.getLong("timestamp", 0)
-                if (Date().time - checked <= TimeUnit.DAYS.toMillis(OUTDATE_TIME_DAYS)) {
-                    val model =
-                        sharedPreferences.getString("model", null)
-                            ?: return null
-                    val sensors =
-                        sharedPreferences.getStringSet("sensors", null)
-                            ?: HashSet<String>()
-                    val emu = sharedPreferences.getString("emulatorKind", null)
-                    val emulatorKind =
-                        emu?.let { runCatching { EmulatorKind.valueOf(it) }.getOrNull() }
-                    field =
-                        DeviceSensorMetadata.complete(Build.MANUFACTURER, Build.MODEL,
-                            DeviceInfo(model, fixModelAsAnsi(model), sensors, checked, emulatorKind))
-                }
-            } else {
-                if (Date().time - (field?.timeStamp ?: 0) >= TimeUnit.DAYS.toMillis(
-                        OUTDATE_TIME_DAYS
-                    )
-                ) {
-                    field = null
-                }
-            }
-            return field
+    private fun readCachedDeviceInfo(revision: String): DeviceInfo? {
+        try {
+            val sharedPreferences = getPreferences(PREF_NAME)
+            val checked = sharedPreferences.getLong("timestamp", 0)
+            if (sharedPreferences.getString(CATALOGUE_REVISION_KEY, null) != revision ||
+                System.currentTimeMillis() - checked > TimeUnit.DAYS.toMillis(OUTDATE_TIME_DAYS)
+            ) return null
+            val model = sharedPreferences.getString("model", null) ?: return null
+            val sensors = sharedPreferences.getStringSet("sensors", null)?.toSet().orEmpty()
+            val emulatorKind = sharedPreferences.getString("emulatorKind", null)
+                ?.let { runCatching { EmulatorKind.valueOf(it) }.getOrNull() }
+            return DeviceSensorMetadata.complete(Build.MANUFACTURER, Build.MODEL,
+                DeviceInfo(model, fixModelAsAnsi(model), sensors, checked, emulatorKind))
+        } catch (e: Exception) {
+            LogCat.logException(e, "DeviceInfoManager cached device")
+            return null
         }
+    }
 
     private fun getCurrentDeviceInfo(emulatorKind: EmulatorKind?): DeviceInfo {
         var ts = System.currentTimeMillis()
-        val deviceModel = DeviceModelManager.getDeviceModel()
+        val deviceModel = DeviceModelManager.refreshDeviceModel()
         LogCat.log("DeviceInfoManager: ts=${System.currentTimeMillis() - ts}; deviceModel=$deviceModel")
         ts = System.currentTimeMillis()
         val deviceSpec = DeviceSpecManager.getDeviceSpecCompat(deviceModel)
@@ -152,18 +147,17 @@ object DeviceInfoManager {
             emulatorKind
         ).let { DeviceSensorMetadata.complete(Build.MANUFACTURER, Build.MODEL, it) }.also {
             LogCat.log("DeviceInfoManager: ts=${System.currentTimeMillis() - ts}; DeviceInfo=$it")
-            cachedDeviceInfo = it
         }
     }
 
-    private fun setCachedDeviceInfo(deviceInfo: DeviceInfo) {
-        cachedDeviceInfo = deviceInfo
+    private fun setCachedDeviceInfo(deviceInfo: DeviceInfo, revision: String) {
         try {
             getPreferences(PREF_NAME).edit {
                 putStringSet("sensors", deviceInfo.sensors)
                     .putString("model", deviceInfo.model)
                     .putString("emulatorKind", deviceInfo.emulatorKind?.name)
-                    .putLong("timestamp", Date().time)
+                    .putLong("timestamp", deviceInfo.timeStamp)
+                    .putString(CATALOGUE_REVISION_KEY, revision)
             }
         } catch (e: Throwable) {
             LogCat.logException(e)
@@ -173,5 +167,21 @@ object DeviceInfoManager {
 
     interface OnDeviceInfoListener {
         fun onReady(deviceInfo: DeviceInfo?)
+    }
+}
+
+/** Serializes initial reads and refreshes so a cached snapshot cannot win over a rebuilt one. */
+internal class DeviceInfoSnapshots(
+    private val catalogueRevision: () -> String,
+    private val readCache: (revision: String) -> DeviceInfo?,
+    private val resolve: (revision: String, previous: DeviceInfo?) -> DeviceInfo
+) {
+    private val current = MutableStateFlow<DeviceInfo?>(null)
+    val updates = current.asStateFlow()
+
+    @Synchronized
+    fun get(): DeviceInfo {
+        val revision = catalogueRevision()
+        return (readCache(revision) ?: resolve(revision, current.value)).also { current.value = it }
     }
 }

@@ -512,6 +512,7 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
     complete = start_from == 0 and max_phones is None
     if complete and force_refresh_id:
         state.pop("force_refresh_id", None)
+        state.pop("force_audit_asset_sha256", None)
         for check in review_checks.values():
             check.pop("force_refresh_id", None)
             check.pop("standalone_spec_revision", None)

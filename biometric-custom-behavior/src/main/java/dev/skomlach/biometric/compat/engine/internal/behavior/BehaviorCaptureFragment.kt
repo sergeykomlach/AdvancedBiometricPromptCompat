@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.DialogFragment
+import dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialog
 
 /** A child of the compat prompt: shares its window, title, cancellation and theme. */
 class BehaviorCaptureFragment : Fragment() {
@@ -15,7 +16,7 @@ class BehaviorCaptureFragment : Fragment() {
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View =
         FrameLayout(inflater.context).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            controller?.installIn(this)
+            controller?.installIn(this, (parentFragment as? BiometricPromptCompatDialog)?.negativeButton)
         }
 
     override fun onDestroyView() {

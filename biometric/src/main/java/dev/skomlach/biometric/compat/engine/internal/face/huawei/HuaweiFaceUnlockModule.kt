@@ -33,6 +33,7 @@ import dev.skomlach.biometric.compat.engine.internal.EnrollmentSnapshot
 import dev.skomlach.biometric.compat.engine.internal.readIntegerHardwareEnrollments
 import dev.skomlach.biometric.compat.engine.internal.face.huawei.impl.HuaweiFaceManager
 import dev.skomlach.biometric.compat.engine.internal.face.huawei.impl.HuaweiFaceManagerFactory
+import dev.skomlach.biometric.compat.engine.internal.face.huawei.impl.HuaweiFaceManagerV1Impl
 import dev.skomlach.biometric.compat.engine.internal.face.huawei.impl.HuaweiFaceRecognizeManager
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
@@ -43,12 +44,12 @@ import java.lang.ref.WeakReference
 class HuaweiFaceUnlockModule(listener: LegacyBiometricInitListener?) :
     AbstractBiometricModule(BiometricMethod.FACE_HUAWEI) {
     //EMUI 10.1.0
-    private var huaweiFaceManagerLegacy: HuaweiFaceManager? = null
+    private var huaweiFaceManagerLegacy: HuaweiFaceManagerV1Impl? = null
     private var viewWeakReference = WeakReference<SurfaceView?>(null)
 
     init {
         try {
-            huaweiFaceManagerLegacy = HuaweiFaceManagerFactory.getHuaweiFaceManager()
+            huaweiFaceManagerLegacy = HuaweiFaceManagerFactory.getHuaweiFaceManager() as? HuaweiFaceManagerV1Impl
             d("$name.huaweiFaceManagerLegacy - $huaweiFaceManagerLegacy")
         } catch (e: Throwable) {
             if (DEBUG_MANAGERS)
@@ -155,7 +156,7 @@ class HuaweiFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                     listener
                 )
                 signalObject.setOnCancelListener {
-                    it.cancel()
+                    it.cancelOwned(signalObject)
                 }
                 // Occasionally, an NPE will bubble up out of FingerprintManager.authenticate
                 startWithLegacyCameraPreview(
@@ -174,8 +175,9 @@ class HuaweiFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                 ) { view ->
                     synchronized(this@HuaweiFaceUnlockModule) {
                         if (!isAuthenticationActive(listener) || cancellationSignal.isCanceled) return@synchronized
-                        authCallTimestamp.set(System.currentTimeMillis())
-                        it.authenticate(callback, view?.holder?.surface)
+                        it.authenticateOwned(callback, view?.holder?.surface, signalObject) {
+                            authCallTimestamp.set(System.currentTimeMillis())
+                        }
                     }
                 }
                 return
