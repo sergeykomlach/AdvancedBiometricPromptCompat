@@ -20,8 +20,6 @@
 package dev.skomlach.biometric.compat.engine.internal.face.huawei
 
 import androidx.core.os.CancellationSignal
-import com.huawei.facerecognition.FaceManager
-import com.huawei.facerecognition.HwFaceManagerFactory
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.engine.BiometricMethod
@@ -30,6 +28,7 @@ import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListen
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
 import dev.skomlach.biometric.compat.engine.internal.face.huawei.impl.HuaweiFaceRecognizeManager
+import dev.skomlach.biometric.compat.engine.internal.face.huawei.impl.HuaweiLocalAuthentication
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.misc.ExecutorHelper
@@ -37,19 +36,9 @@ import dev.skomlach.common.misc.ExecutorHelper
 
 class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
     AbstractBiometricModule(BiometricMethod.FACE_HUAWEI3D) {
-    private var huawei3DFaceManager: FaceManager? = null
+    private val huawei3DFaceManager = HuaweiLocalAuthentication.load(context)
 
     init {
-
-        try {
-            huawei3DFaceManager = HwFaceManagerFactory.getFaceManager(context)
-            d("$name.huawei3DFaceManager - $huawei3DFaceManager")
-        } catch (e: Throwable) {
-            if (DEBUG_MANAGERS)
-                e(e, name)
-            huawei3DFaceManager = null
-        }
-
         listener?.initFinished(biometricMethod, this@Huawei3DFaceUnlockModule)
 
     }
@@ -58,7 +47,7 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
     override fun getManagers(): Set<Any> {
         val managers = HashSet<Any>()
         //pass only EMUI 10.1.0 manager
-        huawei3DFaceManager?.let {
+        huawei3DFaceManager?.manager?.let {
             managers.add(it)
         }
         return managers
@@ -139,16 +128,6 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                     (cancellationSignal.cancellationSignalObject as android.os.CancellationSignal?)
                         ?: throw IllegalArgumentException("CancellationSignal can't be null")
 
-                val crypto = if (biometricCryptoObject == null) null else {
-                    if (biometricCryptoObject.cipher != null)
-                        FaceManager.CryptoObject(biometricCryptoObject.cipher)
-                    else if (biometricCryptoObject.mac != null)
-                        FaceManager.CryptoObject(biometricCryptoObject.mac)
-                    else if (biometricCryptoObject.signature != null)
-                        FaceManager.CryptoObject(biometricCryptoObject.signature)
-                    else
-                        null
-                }
                 val callback = AuthCallback3DFace(
                     biometricCryptoObject,
                     restartPredicate,
@@ -157,12 +136,11 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                 )
 
                 // Occasionally, an NPE will bubble up out of FingerprintManager.authenticate
-                d("$name.authenticate:  Crypto=$crypto")
+                d("$name.authenticate")
                 authCallTimestamp.set(System.currentTimeMillis())
                 it.authenticate(
-                    crypto,
+                    biometricCryptoObject,
                     signalObject,
-                    0,
                     callback,
                     ExecutorHelper.handler
                 )
@@ -183,13 +161,15 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
         private val restartPredicate: RestartPredicate?,
         private val cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
-    ) : FaceManager.AuthenticationCallback() {
+    ) : HuaweiLocalAuthentication.Callback {
         private var errorTs = 0L
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)
 
         private var selfCanceled = false
-        override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
+        override fun onAuthenticationError(code: Int, message: CharSequence?) {
+            val errMsgId = code
+            val errString = message
             if (!isAuthenticationCurrent(listener)) return
             d("$name.onAuthenticationError: $errMsgId-$errString")
             val tmp = System.currentTimeMillis()
@@ -272,26 +252,19 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                 }
         }
 
-        override fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?) {
-            if (helpString.isNullOrBlank()) return
-            d("$name.onAuthenticationHelp: $helpMsgId-$helpString")
-            listener?.onHelp(helpString)
+        override fun onAuthenticationHelp(code: Int, message: CharSequence?) {
+            if (message.isNullOrBlank()) return
+            d("$name.onAuthenticationHelp: $code-$message")
+            listener?.onHelp(message)
         }
 
-        override fun onAuthenticationSucceeded(result: FaceManager.AuthenticationResult?) {
-            d("$name.onAuthenticationSucceeded: $result; Crypto=${result?.cryptoObject}")
+        override fun onAuthenticationSucceeded(crypto: BiometricCryptoObject) {
+            d("$name.onAuthenticationSucceeded")
             val tmp = System.currentTimeMillis()
             if (tmp - errorTs <= skipTimeout || tmp - authCallTimestamp.get() <= skipTimeout)
                 return
             errorTs = tmp
-            listener?.onSuccess(
-                tag(),
-                BiometricCryptoObject(
-                    result?.cryptoObject?.signature,
-                    result?.cryptoObject?.cipher,
-                    result?.cryptoObject?.mac
-                )
-            )
+            listener?.onSuccess(tag(), crypto)
         }
 
         override fun onAuthenticationFailed() {

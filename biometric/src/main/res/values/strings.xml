@@ -122,6 +122,8 @@
     <string name="biometriccompat_verify_another_way_title">Verify another way</string>
     <string name="biometriccompat_fallback_back">Back</string>
     <string name="biometriccompat_screen_lock_prompt_message">Enter your screen lock to continue</string>
+    <string name="biometriccompat_reenrollment_credentials_title">Confirm your screen lock</string>
+    <string name="biometriccompat_reenrollment_credentials_message">Use your device PIN, pattern, or password before registering biometrics again.</string>
 
     <string name="biometriccompat_fingerprint_error_lockout">Too many attempts. Please try again later.</string>
     <string name="biometriccompat_fingerprint_not_recognized">Not recognized</string>

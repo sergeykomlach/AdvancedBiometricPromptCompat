@@ -3,6 +3,9 @@
 The supported release entry point is `:publishRelease` with `releaseCandidateRepository` set to the absolute path of the validated Maven candidate.
 Root `:publish` is an alias. These are real network operations; run only with release authorization.
 
+Public distribution is currently blocked by the [unresolved GSMArena catalogue grant](third-party-licenses.md#device-catalogues).
+The local Maven candidate and consumer checks can run while that decision is pending.
+
 The coordinator uploads eight selected library modules, then runs exactly one
 `:common:postRelease` request. The transfer depends on all uploads succeeding, including when
 Gradle runs with `--continue`. There are no deployment finalizers. A failed upload leaves remote
@@ -11,7 +14,7 @@ staging state for operator inspection; there is no automatic cleanup or rollback
 - `:uploadReleaseArtifacts` uploads the batch without transferring it.
 - `:module:publish` uploads only that module; it does not transfer the namespace.
 - `:common:postRelease` also depends on the complete upload batch; it is not a transfer-only shortcut.
-- Generic `publish` excludes experimental `biometric-custom-behavior` and `app`. Explicit low-level
+- Generic `publish` excludes experimental `biometric-custom-behavior`, `app` and private Huawei API declarations. Explicit low-level
   publishing tasks are not a supported release workflow and can bypass the coordinator.
 - `biometric-custom-voice` is part of the standard release module set.
 - Do not run concurrent releases for the same Sonatype namespace. The staging API operates on
@@ -34,9 +37,9 @@ Missing or failed candidate verification blocks signing and uploading, including
 
 Every library publication attaches sources and a `javadoc`-classified documentation JAR before
 signing. The latter contains generated Dokka HTML API reference, documentation/source pointers,
-module README and existing third-party notices where available. The core and FaceTF AARs also
-carry their notices under `META-INF/`. Resolve the open items in the [licence audit](../license-audit-2026-09-20.md)
-before distributing those binaries.
+module README and third-party notices where available. The core and FaceTF AARs carry their notices
+under `META-INF/` and supply runtime license assets that also propagate to the consuming APK.
+See the [current third-party inventory](third-party-licenses.md) for artifact provenance and release checks.
 
 ## Maven signing inputs
 
@@ -72,6 +75,7 @@ the tagged release. Include the applicable third-party notices and licence texts
 Use a reviewed source revision containing the version and all new source/test files together.
 In particular, a working-tree change that references an untracked helper is not a complete release revision.
 Do not include local APKs/AARs, signing material, device dumps or `vendor-sdk/` in that source revision.
+The Gradle Wrapper and distribution checksum are pinned to [Gradle 8.13](https://gradle.org/release-checksums/).
 
 Adapter compilation needs these separately supplied files:
 
@@ -144,7 +148,8 @@ sources and Dokka JARs without signing or uploading:
 ```
 
 This verifies the eight POM dependency sets, matching versions, documentation/source JAR contents,
-the core Parcelize runtime dependency and absence of vendor classes/native payloads in the two adapter AARs.
+the core Parcelize runtime dependency, pinned FaceTF and Soter payloads and notices, and absence of
+vendor SDK classes or native payloads in the corresponding AARs.
 It reports a new `build/maven-consumer/<version>/candidate-<id>` directory only after validating
 the entire set. Before resolving the artifacts, the consumer checks the candidate's SHA-256 manifest
 and independently hashes the publication's build and module inputs in the checkout. Use the same

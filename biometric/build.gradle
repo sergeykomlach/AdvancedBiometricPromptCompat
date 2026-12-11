@@ -17,6 +17,7 @@ android {
     }
 
     namespace 'dev.skomlach.biometric.compat'
+    sourceSets.main.assets.srcDir 'third-party-licenses'
     compileOptions {
         sourceCompatibility javaVersion
         targetCompatibility javaVersion
@@ -37,6 +38,7 @@ kotlin {
 dependencies {
     implementation project(":" + libArtifactId_common)
     compileOnly project(":" + libArtifactId_biometric_api)
+    compileOnly project(':biometric-huawei-sdk-stubs')
     // Export the runtime used by BiometricAuthRequest's @Parcelize in the Maven POM.
     implementation libs.kotlin.parcelize.runtime
     implementation fileTree(include: ['*.jar'], dir: 'libs')

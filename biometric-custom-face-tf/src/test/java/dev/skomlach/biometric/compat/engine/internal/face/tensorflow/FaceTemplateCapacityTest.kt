@@ -43,7 +43,7 @@ class FaceTemplateCapacityTest {
             model.register("face_0", recognition("replacement"))
             assertTrue(model.getEnrolls().contains("face_0"))
             assertFalse(model.getEnrolls().contains("face_new"))
-            TensorFlowFaceUnlockManager(context).remove(null)
+            model.delete(null)
             assertTrue(model.getEnrolls().isEmpty())
 
             val manager = TensorFlowFaceUnlockManager(context)

@@ -30,10 +30,12 @@ import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 import dev.skomlach.biometric.custom.face.tf.BuildConfig
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.logging.LogCat
+import dev.skomlach.common.misc.HexUtils
 import dev.skomlach.common.storage.SharedPreferenceProvider.getProtectedPreferences
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.ByteArrayOutputStream
 import java.io.FileInputStream
@@ -42,42 +44,59 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
+import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 
 internal class FaceTemplateCapacityException : IllegalStateException("Face template limit reached")
 
-class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier {
+class TFLiteObjectDetectionAPIModel private constructor(
+    private val embeddingSpace: FaceEmbeddingSpace
+) : SimilarityClassifier {
+    private constructor() : this(FaceEmbeddingSpace.LEGACY)
+
     companion object {
         internal const val STORAGE_NAME = "tf_storage_v2"
-        private const val OUTPUT_SIZE = 192
-        private const val IMAGE_MEAN = 128.0f
-        private const val IMAGE_STD = 128.0f
+        internal const val INTEL_STORAGE_NAME = "tf_storage_intel_0095_v1"
+        internal const val INTEL_INPUT_SIZE = INTEL_FACE_ALIGNMENT_SIZE
+        internal const val INTEL_MODEL_ASSET = "tf_bio/intel0095_float32.tflite"
+        private const val INTEL_MODEL_SHA256 = "0dd1addf3b165e61b1f1a1a957eeeaf1b9ce0c33472d48faa52b92a4fc9a83a0"
         private const val MODEL_INIT_TIMEOUT_MS = 3_000L
         private const val MAX_REGISTERED_TEMPLATES = 32
-        private const val MAX_EXTRA_ARRAYS = 4
         private const val MAX_DEBUG_CROP_BASE64_CHARS = 512 * 1024
         private const val MAX_TEMPLATE_NAME_LENGTH = 80
         private val templateStorageLock = Any()
 
-        internal fun deleteStoredTemplates(name: String?) {
+        internal fun hasLegacyStoredTemplates(): Boolean =
+            hasLegacyFaceEnrollmentState(getProtectedPreferences(STORAGE_NAME)
+                .getString(REGISTERED_TEMPLATES_PREF_KEY, null))
+
+        internal fun deleteStoredTemplates(name: String?) = deleteStoredTemplates(name, FaceEmbeddingSpace.LEGACY)
+
+        internal fun deleteIntelStoredTemplates(name: String?) = deleteStoredTemplates(name, FaceEmbeddingSpace.INTEL)
+
+        private fun deleteStoredTemplates(name: String?, space: FaceEmbeddingSpace) {
             synchronized(templateStorageLock) {
-                val prefs = getProtectedPreferences(STORAGE_NAME)
-                val templates = if (name == null && !BuildConfig.DEBUG) JSONObject() else {
+                val prefs = getProtectedPreferences(space.storageName)
+                val cleanLegacyDebugCrops = space == FaceEmbeddingSpace.LEGACY && BuildConfig.DEBUG
+                val templates = if (name == null && !cleanLegacyDebugCrops) JSONObject() else {
                     val stored = prefs.getString(REGISTERED_TEMPLATES_PREF_KEY, null)
                     if (name == null) runCatching { JSONObject(stored ?: "{}") }.getOrDefault(JSONObject())
                     else JSONObject(stored ?: "{}")
                 }
                 val removed = if (name == null) {
-                    prefs.editProtected { clear() }
+                    prefs.editProtected {
+                        if (space == FaceEmbeddingSpace.LEGACY) clear()
+                        else remove(REGISTERED_TEMPLATES_PREF_KEY)
+                    }
                     templates.keys().asSequence().mapNotNull(templates::optJSONObject).toList()
                 } else {
                     val entry = templates.remove(name) as? JSONObject
                     prefs.editProtected { putString(REGISTERED_TEMPLATES_PREF_KEY, templates.toString()) }
                     listOfNotNull(entry)
                 }
-                if (BuildConfig.DEBUG) removed.forEach { rec ->
+                if (cleanLegacyDebugCrops) removed.forEach { rec ->
                     val title = rec.optString("title")
                     val id = rec.optString("id")
                     if (title.isNotBlank() && id.isNotBlank()) {
@@ -110,18 +129,21 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
             inputSize: Int,
             isQuantized: Boolean,
             options: Interpreter.Options?
-        ): SimilarityClassifier = createModel(assetManager, modelFilename, inputSize, isQuantized) { model ->
+        ): SimilarityClassifier = createModel(assetManager, modelFilename, inputSize, isQuantized,
+            FaceEmbeddingSpace.LEGACY) { model ->
             FaceTfRuntime(openCpu = { Interpreter(model, options) })
         }
 
-        internal fun createManaged(
+        internal fun createIntelManaged(
             assetManager: AssetManager,
-            modelFilename: String,
-            inputSize: Int,
-            isQuantized: Boolean,
             selection: TfBackendSelection,
             cpuThreads: Int?
-        ): TFLiteObjectDetectionAPIModel = createModel(assetManager, modelFilename, inputSize, isQuantized) { model ->
+        ): TFLiteObjectDetectionAPIModel = createModel(assetManager, INTEL_MODEL_ASSET, INTEL_INPUT_SIZE, false,
+            FaceEmbeddingSpace.INTEL) { model ->
+            val digest = MessageDigest.getInstance("SHA-256").apply { update(model.asReadOnlyBuffer()) }
+            check(HexUtils.bytesToHex(digest.digest()).equals(INTEL_MODEL_SHA256, ignoreCase = true)) {
+                "Unexpected Intel face embedding model"
+            }
             TfLiteBackendHelper.openInterpreter(model, selection, cpuThreads)
         }
 
@@ -130,9 +152,10 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
             modelFilename: String,
             inputSize: Int,
             isQuantized: Boolean,
+            embeddingSpace: FaceEmbeddingSpace,
             open: (MappedByteBuffer) -> FaceTfRuntime<Interpreter>
         ): TFLiteObjectDetectionAPIModel {
-            val model = TFLiteObjectDetectionAPIModel()
+            val model = TFLiteObjectDetectionAPIModel(embeddingSpace)
             model.inputSize = inputSize
             model.isModelQuantized = isQuantized
             val numBytesPerChannel = if (isQuantized) 1 else 4
@@ -140,7 +163,7 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
                 ByteBuffer.allocateDirect(inputSize * inputSize * 3 * numBytesPerChannel)
             model.imgData.order(ByteOrder.nativeOrder())
             model.intValues = IntArray(inputSize * inputSize)
-            model.embeddings = Array(1) { FloatArray(OUTPUT_SIZE) }
+            model.embeddings = Array(1) { FloatArray(embeddingSpace.dimensions) }
             model.outputMap[0] = model.embeddings
             model.startModelInitialization { open(loadModelFile(assetManager, modelFilename)) }
             return model
@@ -148,7 +171,7 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
     }
 
     private val templateCache = FaceTemplateCache(
-        { getProtectedPreferences(STORAGE_NAME).getString(REGISTERED_TEMPLATES_PREF_KEY, null) },
+        { getProtectedPreferences(embeddingSpace.storageName).getString(REGISTERED_TEMPLATES_PREF_KEY, null) },
         ::decodeTemplates
     )
     private val registered: HashMap<String?, SimilarityClassifier.Recognition?>
@@ -197,6 +220,14 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
             try {
                 synchronized(interpreterLock) { if (closed) return@execute }
                 val interpreter = open()
+                if (embeddingSpace == FaceEmbeddingSpace.INTEL) {
+                    try {
+                        interpreter.run { checkIntelModelContract(it) }
+                    } catch (error: Throwable) {
+                        runCatching { interpreter.close() }.exceptionOrNull()?.let(error::addSuppressed)
+                        throw error
+                    }
+                }
                 synchronized(interpreterLock) {
                     if (closed) interpreter.close() else tfLite = interpreter
                 }
@@ -206,6 +237,19 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
             } finally {
                 initLatch.countDown()
             }
+        }
+    }
+
+    private fun checkIntelModelContract(interpreter: Interpreter) {
+        require(interpreter.inputTensorCount == 1 && interpreter.outputTensorCount == 1) {
+            "Unexpected number of Intel FaceTF tensors"
+        }
+        val input = interpreter.getInputTensor(0)
+        val output = interpreter.getOutputTensor(0)
+        require(input.dataType() == DataType.FLOAT32 && output.dataType() == DataType.FLOAT32 &&
+                input.shape().contentEquals(intArrayOf(1, INTEL_INPUT_SIZE, INTEL_INPUT_SIZE, 3)) &&
+                output.shape().contentEquals(intArrayOf(1, embeddingSpace.dimensions))) {
+            "Unexpected Intel FaceTF tensor type or shape"
         }
     }
 
@@ -222,6 +266,7 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
 
     @Throws(JSONException::class)
     private fun json2recognition(jsonObject: JSONObject): SimilarityClassifier.Recognition {
+        if (embeddingSpace == FaceEmbeddingSpace.INTEL) requireIntelFaceProfileMetadata(jsonObject)
         val id = jsonObject.getString("id")
         val title = jsonObject.getString("title")
         val distance = jsonObject.getDouble("distance").toFloat()
@@ -235,30 +280,8 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
         )
 
         val recognition = SimilarityClassifier.Recognition(id, title, distance, location)
-        if (jsonObject.has("extra")) {
-            val top = jsonObject.getJSONArray("extra")
-            if (top.length() > MAX_EXTRA_ARRAYS) {
-                throw JSONException("Too many embedding arrays")
-            }
-            val array = arrayOfNulls<FloatArray>(top.length())
-            for (i in 0 until top.length()) {
-                val inner = top.getJSONArray(i)
-                if (inner.length() != OUTPUT_SIZE) {
-                    throw JSONException("Unexpected embedding size")
-                }
-                val innerArray = FloatArray(inner.length())
-                for (j in 0 until inner.length()) {
-                    val value = inner.getDouble(j).toFloat()
-                    if (!value.isFinite()) {
-                        throw JSONException("Invalid embedding value")
-                    }
-                    innerArray[j] = value
-                }
-                array[i] = innerArray
-            }
-            recognition.extra = array
-        }
-        if (jsonObject.has("crop")) {
+        recognition.extra = embeddingSpace.readEmbeddings(jsonObject)
+        if (embeddingSpace == FaceEmbeddingSpace.LEGACY && jsonObject.has("crop")) {
             val base64Bitmap = jsonObject.getString("crop")
             if (base64Bitmap.length > MAX_DEBUG_CROP_BASE64_CHARS) {
                 throw JSONException("Debug crop is too large")
@@ -280,7 +303,18 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
         rect.put("right", rec.getLocation().right.toDouble())
         jsonObject.put("location", rect)
         jsonObject.put("distance", rec.distance?.toDouble())
-        val extra = rec.extra as? Array<FloatArray>
+        val rawExtra = rec.extra as? Array<FloatArray>
+        val extra = if (embeddingSpace == FaceEmbeddingSpace.INTEL) {
+            require(rawExtra != null && rawExtra.isNotEmpty() && rawExtra.size <= MAX_FACE_EMBEDDING_ARRAYS) {
+                "An Intel FaceTF enrollment requires valid embeddings"
+            }
+            jsonObject.put(FACE_EMBEDDING_MODEL_KEY, embeddingSpace.modelId)
+            Array(rawExtra.size) { index ->
+                rawExtra[index].copyOf().also {
+                    require(embeddingSpace.prepareEmbedding(it)) { "Invalid Intel FaceTF enrollment embedding" }
+                }
+            }
+        } else rawExtra
         if (extra != null) {
             val topArray = JSONArray()
             for (i in extra.indices) {
@@ -293,8 +327,9 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
             jsonObject.put("extra", topArray)
         }
         jsonObject.put("title", rec.title)
+        if (embeddingSpace == FaceEmbeddingSpace.INTEL) requireIntelFaceProfileMetadata(jsonObject)
 
-        if (BuildConfig.DEBUG) rec.crop?.let { crop ->
+        if (embeddingSpace == FaceEmbeddingSpace.LEGACY && BuildConfig.DEBUG) rec.crop?.let { crop ->
             val byteArrayOutputStream = ByteArrayOutputStream()
             crop.compress(Bitmap.CompressFormat.PNG, 100, byteArrayOutputStream)
             jsonObject.put(
@@ -311,7 +346,7 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
         .filterTo(LinkedHashSet(), SoftwareBiometricEnrollmentVisibility::isVisible)
 
     @Synchronized override fun delete(name: String?) {
-        deleteStoredTemplates(name)
+        deleteStoredTemplates(name, embeddingSpace)
     }
 
     @Synchronized override fun register(name: String, rec: SimilarityClassifier.Recognition) {
@@ -328,7 +363,7 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
     ): Boolean {
         synchronized(templateStorageLock) {
             val safeName = sanitizeName(name)
-            val sharedPreferences = getProtectedPreferences(STORAGE_NAME)
+            val sharedPreferences = getProtectedPreferences(embeddingSpace.storageName)
             val jsonString = sharedPreferences.getString(REGISTERED_TEMPLATES_PREF_KEY, null)
             val jsonObjectRoot = if (jsonString == null) JSONObject() else JSONObject(jsonString)
             if (!replaceExisting && jsonObjectRoot.has(safeName)) return false
@@ -380,6 +415,9 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
         bitmap: Bitmap,
         storeExtra: Boolean
     ): MutableList<SimilarityClassifier.Recognition> {
+        if (embeddingSpace == FaceEmbeddingSpace.INTEL && (bitmap.width != inputSize || bitmap.height != inputSize)) {
+            return mutableListOf()
+        }
         bitmap.getPixels(
             intValues,
             0,
@@ -399,9 +437,9 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
                     imgData.put(((pixelValue shr 8) and 0xFF).toByte())
                     imgData.put((pixelValue and 0xFF).toByte())
                 } else {
-                    imgData.putFloat((((pixelValue shr 16) and 0xFF) - IMAGE_MEAN) / IMAGE_STD)
-                    imgData.putFloat((((pixelValue shr 8) and 0xFF) - IMAGE_MEAN) / IMAGE_STD)
-                    imgData.putFloat(((pixelValue and 0xFF) - IMAGE_MEAN) / IMAGE_STD)
+                    imgData.putFloat(embeddingSpace.normalizeChannel((pixelValue shr 16) and 0xFF))
+                    imgData.putFloat(embeddingSpace.normalizeChannel((pixelValue shr 8) and 0xFF))
+                    imgData.putFloat(embeddingSpace.normalizeChannel(pixelValue and 0xFF))
                 }
             }
         }
@@ -420,6 +458,9 @@ class TFLiteObjectDetectionAPIModel private constructor() : SimilarityClassifier
                 embeddings[0].fill(0f)
                 interpreter.runForMultipleInputsOutputs(arrayOf<Any>(imgData), outputMap)
             }
+        }
+        if (embeddingSpace == FaceEmbeddingSpace.INTEL && !embeddingSpace.prepareEmbedding(embeddings[0])) {
+            return mutableListOf()
         }
 
         var distance = Float.MAX_VALUE

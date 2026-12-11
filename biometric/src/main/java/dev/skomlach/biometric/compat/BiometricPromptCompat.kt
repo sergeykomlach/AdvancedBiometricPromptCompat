@@ -578,6 +578,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                     readFlowStatus(authFlowId, callback, builder::prepareRoutes) {
                                         startAuth(callback, authFlowId, preflightCompleted = true)
                                     }
+                                } else if (builder.enroll) {
+                                    confirmRequiredEnrollmentCredential(callback, authFlowId)
                                 } else {
                                     startAuth(callback, authFlowId, preflightCompleted = true)
                                 }
@@ -605,6 +607,64 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 }
             } else {
                 continueSetup.invoke()
+            }
+        }
+    }
+
+    private fun confirmRequiredEnrollmentCredential(callback: AuthenticationCallback, authFlowId: Long) {
+        val context = builder.getContext()
+        val ownsFlow = authFlowOwner(authFlowId)
+
+        fun launchCredential(host: FragmentActivity, settingsGeneration: Long) {
+            val canConfirm = { ownsFlow() && settingsGeneration == A11yDetection.settingsGeneration }
+            val requestedAt = SystemClock.elapsedRealtime()
+            cancelOwnedUi = CredentialsRequestFragment.launchOwned(
+                host,
+                LocalizationHelper.getLocalizedString(host, R.string.biometriccompat_reenrollment_credentials_title),
+                LocalizationHelper.getLocalizedString(host, R.string.biometriccompat_reenrollment_credentials_message),
+                useSystemBiometricPrompt = true,
+                canLaunch = canConfirm
+            ) { verified ->
+                if (!ownsFlow()) return@launchOwned
+                cancelOwnedUi = null
+                val proof = EnrollmentCredentialProof.confirmed(verified, canConfirm, requestedAt)
+                if (proof == null) {
+                    val canceled = if (!canConfirm()) untrustedAccessibilityResults() else {
+                        emptyEffectiveBiometricCancellationResults(builder.getEnrollScopeTypes())
+                    }
+                    dispatchAfterFlowFinished({ finishAuthFlow(authFlowId) }, { callback.onCanceled(canceled) })
+                    return@launchOwned
+                }
+                builder.enrollmentCredentialProof = proof
+                startAuth(callback, authFlowId, preflightCompleted = true)
+            }
+        }
+
+        readFlowStatus(authFlowId, callback, read = {
+            val requiresConfirmation = builder.requiresEnrollmentCredential()
+            val generation = if (requiresConfirmation) trustedCredentialAccessibilityGeneration(context) else null
+            requiresConfirmation to generation
+        }, timeoutMillis = CREDENTIAL_STATUS_TIMEOUT_MS) { (requiresConfirmation, generation) ->
+            val host = builder.getActivity()
+            if (!requiresConfirmation) {
+                startAuth(callback, authFlowId, preflightCompleted = true)
+            } else if (host == null) {
+                cancelCurrentFlow()
+            } else if (generation != null && generation == A11yDetection.settingsGeneration) {
+                launchCredential(host, generation)
+            } else {
+                cancelOwnedUi = UntrustedAccessibilityFragment.launchOwned(host, null, canLaunchSettings = ownsFlow) {
+                    if (!ownsFlow()) return@launchOwned
+                    cancelOwnedUi = null
+                    val currentHost = builder.getActivity()
+                    if (it != null && currentHost != null) {
+                        launchCredential(currentHost, it)
+                    } else {
+                        dispatchAfterFlowFinished({ finishAuthFlow(authFlowId) }, {
+                            callback.onCanceled(untrustedAccessibilityResults())
+                        })
+                    }
+                }
             }
         }
     }
@@ -1213,10 +1273,12 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                         val ownsFlow = authFlowOwner(authFlowId)
                         val acceptedRoutes = successfulSoftwareRoutes
                         val acceptedCredential = successCredentialGeneration
+                        val enrollmentCredential = builder.enrollmentCredentialProof
                         val stillOwned = {
                             !cleanupTimedOut.get() && ownsFlow() &&
                                 credentialHost.get()?.let { !it.isFinishing && !it.isDestroyed } == true &&
                                 enrollmentPublication?.isCanceled != true &&
+                                enrollmentCredential?.isCurrent() != false &&
                                 acceptedRoutes.none { it.runtime?.isRetired == true } &&
                                 isCredentialAccessibilityCurrent(acceptedCredential, A11yDetection.settingsGeneration)
                         }
@@ -2661,6 +2723,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
         internal fun wasPermanentlyLocked(): Boolean = preparedCredentialStatus?.permanentlyLocked == true
         internal var enroll: Boolean = false
+        @Volatile internal var enrollmentCredentialProof: EnrollmentCredentialProof? = null
         internal var extras: Bundle? = null
         internal var behaviorAuthMode: BehaviorAuthMode = BehaviorAuthMode.EXPLICIT
         private var behaviorTypingView = WeakReference<TextView?>(null)
@@ -3111,6 +3174,11 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         internal fun hasSoftwareEnrollTargets(): Boolean = enroll &&
                 getPendingEnrollTypes().any { selectedRoute(it)?.provider == BiometricProviderType.SOFTWARE }
 
+        internal fun requiresEnrollmentCredential(): Boolean = getPendingEnrollTypes().any { type ->
+            val module = selectedRoute(type)?.module as? SoftwareBiometricModule
+            module?.manager?.requiresDeviceCredentialForEnrollment() == true
+        }
+
         internal fun getPreSatisfiedEnrollResults(): Set<AuthenticationResult> {
             if (!enroll) {
                 return emptySet()
@@ -3227,6 +3295,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             activeCryptoRequest = configuredCryptoRequest
             trustPolicyFlowId = authFlowId
             setupFlow = enroll
+            enrollmentCredentialProof = null
             activeFallbackOptions = fallbackOptions.takeUnless { setupFlow }
             flowCredentialOverride = null
             automaticCryptoVerification = false
@@ -3277,6 +3346,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 automaticCryptoVerification = false
                 preparedCredentialStatus = null
                 authFlowActive = { false }
+                enrollmentCredentialProof = null
                 activeFallbackOptions = null
                 onCompatFallbackSelected = null
                 deferredRoutes = DeferredRoutes()

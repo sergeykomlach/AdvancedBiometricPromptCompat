@@ -1,34 +1,71 @@
 # Third-party notices
 
-## MobileFaceNet and FaceAntiSpoofing assets
+## MiniFASNetV2 liveness asset
 
-`src/main/assets/tf_bio/FaceAntiSpoofing.tflite` is the asset published in
-[`syaringan357/Android-MobileFaceNet-MTCNN-FaceAntiSpoofing`](https://github.com/syaringan357/Android-MobileFaceNet-MTCNN-FaceAntiSpoofing).
+FaceTF uses LiteRT Community's [MiniFASNetV2 2.7× conversion](https://huggingface.co/litert-community/Silent-Face-Anti-Spoofing-LiteRT/blob/8a432bb71f31068a76238f059521f2a3d419faf3/silentface.tflite)
+under Apache-2.0. It is based on Minivision's
+[published checkpoint](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing/blob/b6d5f04ad78778917853b25c778acef6d5626d15/resources/anti_spoof_models/2.7_80x80_MiniFASNetV2.pth)
+and [Apache-2.0 license](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing/blob/b6d5f04ad78778917853b25c778acef6d5626d15/LICENSE).
+Copyright 2020 Minivision. The publisher does not identify the training dataset.
 
-Copyright (c) 2019 syaringan357
+The bundled `tf_bio/minifasnet_v2.tflite` preserves the converter's bytes. Its SHA-256 is
+`4ff758f470b757d9005b418c9978693f09b8f2a5e7b7ee848c160db21208e1b2`.
+The full license ships beside the model in `tf_bio/minifasnet_v2.LICENSE.txt`.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
-associated documentation files (the "Software"), to deal in the Software without restriction,
-including without limitation the rights to use, copy, modify, merge, publish, distribute,
-sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+## Legacy FaceAntiSpoofing asset
 
-The above copyright notice and this permission notice shall be included in all copies or
-substantial portions of the Software.
+`src/main/assets/tf_bio/FaceAntiSpoofing.tflite` is byte-identical to the
+[upstream asset](https://github.com/syaringan357/Android-MobileFaceNet-MTCNN-FaceAntiSpoofing/blob/d635649e711f5e16e6cd3dc06cbb329cd8d1d3b7/app/src/main/assets/FaceAntiSpoofing.tflite).
+Its SHA-256 is `a980757d55e2835aff69f2fa9b04914e21d426dd8a43588c2982d50e8038ec02`.
+It remains available for direct callers of the legacy scorer.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
-BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
-DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+Copyright (c) 2019 syaringan357. The [MIT license](https://github.com/syaringan357/Android-MobileFaceNet-MTCNN-FaceAntiSpoofing/blob/d635649e711f5e16e6cd3dc06cbb329cd8d1d3b7/LICENSE)
+ships beside the model in `tf_bio/FaceAntiSpoofing.LICENSE.txt`.
 
 The TensorFlow Lite and LiteRT runtime dependencies are resolved from their own artifacts. Their
 notices remain governed by those distributions; this project does not relabel them as its own
 Apache-2.0 code.
 
-## MobileFaceNet asset pending provenance
+## Previous MobileFaceNet embedding model
 
-`src/main/assets/tf_bio/mobile_face_net.tflite` does not byte-match the MobileFaceNet asset in
-the repository above, and this checkout contains no source URL, copyright notice or licence for
-it. It is therefore not covered by the notice above. Before the next public release, either record
-its original source and redistribution licence or replace it with an application-supplied model.
+The former `mobile_face_net.tflite` asset was byte-identical to [Esteban Uri's 2020 TFLite
+export](https://github.com/estebanuri/face_recognition/blob/101d2b404d5aeb381bcaa10b72bcc7e140d3ab97/android/app/src/main/assets/mobile_face_net.tflite).
+Its SHA-256 is `b67366e085ec9f6c2afb05c10397a46edeb823367abaec77f64f5ce946ac2847`.
+The [conversion article](https://medium.com/@estebanuri/real-time-face-recognition-with-android-tensorflow-lite-14e9c6cc53a5)
+identifies Sirius AI as the upstream project. Twenty-one trained constant buffers also match the
+[Sirius AI checkpoint](https://github.com/sirius-ai/MobileFaceNet_TF/commit/26021f6fb435f3d6082b55f94a0774bcf49bc65a),
+whose release identifies MS1M-V2 as its training dataset. [InsightFace's dataset and model terms](https://github.com/deepinsight/insightface#license)
+limit use to non-commercial research. Current AARs use the Intel embedding model below.
+
+## Intel face embedding asset
+
+Intel's `face-reidentification-retail-0095` is a mobile-sized face matching network. Intel's
+[model manifest](https://github.com/openvinotoolkit/open_model_zoo/blob/af810de42bcf460a18610481f639dcdc86249e69/models/intel/face-reidentification-retail-0095/model.yml)
+applies Apache-2.0 to its OpenVINO model files. The bundled `tf_bio/intel0095_float32.tflite` is
+Hugo Cornellier's
+[Apache-2.0 TFLite conversion](https://github.com/hugocornellier/face_detection_tflite/blob/4a533e273fcced0d9c0b2f272655b15d9e994d0a/assets/models/intel0095_float32.tflite).
+Its SHA-256 is `0dd1addf3b165e61b1f1a1a957eeeaf1b9ce0c33472d48faa52b92a4fc9a83a0`. The
+[conversion notice](https://github.com/hugocornellier/face_detection_tflite/blob/4a533e273fcced0d9c0b2f272655b15d9e994d0a/NOTICE)
+records the ONNX and LiteRT conversion and its RGB normalization. The original model is from
+Intel Corporation. The conversion is by Hugo Cornellier (copyright 2026). Intel does not
+identify the exact training dataset in its model card. The Apache-2.0 license and the applicable
+Intel section of the converter's notice ship as `tf_bio/intel0095.LICENSE.txt` and
+`tf_bio/intel0095.NOTICE.txt`. They are also included under `META-INF/third-party-licenses/`
+in the AAR and documentation JAR as `INTEL-APACHE-2.0.txt` and `INTEL-MODEL-NOTICE.txt`.
+
+The conversion takes `FLOAT32` RGB in `[-1, 1]` with shape `[1, 128, 128, 3]` and returns
+`FLOAT32` embeddings of shape `[1, 256]`. The matcher L2-normalizes the vectors and uses the
+[five-landmark crop](https://docs.openvino.ai/2023.3/omz_models_model_face_reidentification_retail_0095.html).
+The starting threshold is normalized Euclidean distance below `1.0`, equivalent to cosine
+similarity above `0.50`. A smaller configured maximum distance tightens the match. The
+threshold was checked offline on public NASA photos with LiteRT CPU and alternative landmark
+detection. It requires validation with Android capture and the presentation-attack checks on
+target devices before release.
+
+Legacy profiles remain in protected storage `tf_storage_v2`, under `registered`. Intel
+enrollments use `tf_storage_intel_0095_v1` and carry the model identifier in each record. To
+register again, use `BiometricPromptCompat.setupBiometric` with the FaceTF software route.
+When legacy profiles are present the flow asks for the system screen lock, then performs
+staged enrollment with Intel. Canceling or failing the new enrollment preserves the legacy
+records. Matching, enrollment counts, and lockout for the Intel model use its own store.
+Lockout counters in the previous store are preserved with the legacy records.

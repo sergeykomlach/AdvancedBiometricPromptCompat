@@ -4,6 +4,7 @@ import android.content.res.AssetManager
 import android.graphics.Bitmap
 import androidx.core.graphics.scale
 import dev.skomlach.common.logging.LogCat
+import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.FileInputStream
 import java.io.IOException
@@ -15,20 +16,17 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
-/**
- * Wrapper for AntiSpoofing detection
- * https://github.com/syaringan357/Android-MobileFaceNet-MTCNN-FaceAntiSpoofing/tree/master
- */
+/** FaceTF liveness inference and the shared image sharpness check. */
 class FaceAntiSpoofing private constructor(
     private val assetManager: AssetManager,
     private val selection: TfBackendSelection,
-    private val cpuThreads: Int?
+    private val cpuThreads: Int?,
+    private val model: Model
 ) {
 
     companion object {
-        private const val TAG = "FaceAntiSpoofing"
+        // Public create() retains the legacy model and its score scale for direct callers.
         const val MODEL_FILE = "tf_bio/FaceAntiSpoofing.tflite"
-
         const val INPUT_IMAGE_SIZE: Int = 256
         const val THRESHOLD: Float = 0.2f
         const val ROUTE_INDEX: Int = 6
@@ -55,27 +53,31 @@ class FaceAntiSpoofing private constructor(
         fun create(
             assetManager: AssetManager,
             selection: TfBackendSelection
-        ): FaceAntiSpoofing = createManaged(assetManager, selection, null)
+        ): FaceAntiSpoofing = FaceAntiSpoofing(assetManager, selection, null, Model.LEGACY)
 
         internal fun createManaged(
             assetManager: AssetManager,
             selection: TfBackendSelection,
             cpuThreads: Int?
-        ): FaceAntiSpoofing = FaceAntiSpoofing(assetManager, selection, cpuThreads)
+        ): FaceAntiSpoofing = FaceAntiSpoofing(assetManager, selection, cpuThreads, Model.MINI_FAS_NET_V2)
+    }
+
+    private enum class Model(val assetPath: String, val inputSize: Int) {
+        LEGACY(MODEL_FILE, INPUT_IMAGE_SIZE),
+        MINI_FAS_NET_V2("tf_bio/minifasnet_v2.tflite", MINI_FAS_NET_INPUT_SIZE)
     }
 
     @Volatile private var runtime: FaceTfRuntime<Interpreter>? = null
     private val interpreterLock = Any()
     private var closed = false
     private val imgData: ByteBuffer = ByteBuffer.allocateDirect(
-        1 * INPUT_IMAGE_SIZE * INPUT_IMAGE_SIZE * 3 * 4
+        model.inputSize * model.inputSize * 3 * Float.SIZE_BYTES
     ).apply {
         order(ByteOrder.nativeOrder())
     }
-    private val intValues = IntArray(INPUT_IMAGE_SIZE * INPUT_IMAGE_SIZE)
-    private val clssPred = Array(1) { FloatArray(8) }
-    private val leafNodeMask = Array(1) { FloatArray(8) }
-    private val outputs = HashMap<Int, Any>(2)
+    private val intValues = IntArray(model.inputSize * model.inputSize)
+    private val legacyOutputs = if (model == Model.LEGACY) LegacyOutputs() else null
+    private val probabilities = if (model == Model.MINI_FAS_NET_V2) Array(1) { FloatArray(3) } else null
     private val initLatch = CountDownLatch(1)
 
     @Volatile
@@ -90,12 +92,32 @@ class FaceAntiSpoofing private constructor(
             try {
                 synchronized(interpreterLock) { if (closed) return@execute }
                 val created = TfLiteBackendHelper.openInterpreter(
-                    loadModelFile(assetManager, MODEL_FILE),
+                    loadModelFile(assetManager, model.assetPath),
                     selection,
                     cpuThreads
                 )
-                synchronized(interpreterLock) {
-                    if (closed) created.close() else runtime = created
+                try {
+                    if (model == Model.MINI_FAS_NET_V2) {
+                        created.run { interpreter ->
+                            check(interpreter.inputTensorCount == 1 && interpreter.outputTensorCount == 1) {
+                                "Unexpected MiniFASNetV2 tensor count"
+                            }
+                            val input = interpreter.getInputTensor(0)
+                            val output = interpreter.getOutputTensor(0)
+                            check(
+                                input.dataType() == DataType.FLOAT32 &&
+                                    input.shape().contentEquals(intArrayOf(1, 3, model.inputSize, model.inputSize)) &&
+                                    output.dataType() == DataType.FLOAT32 &&
+                                    output.shape().contentEquals(intArrayOf(1, 3))
+                            ) { "Unexpected MiniFASNetV2 tensor format" }
+                        }
+                    }
+                    synchronized(interpreterLock) {
+                        if (closed) created.close() else runtime = created
+                    }
+                } catch (error: Throwable) {
+                    runCatching { created.close() }.exceptionOrNull()?.let(error::addSuppressed)
+                    throw error
                 }
             } catch (t: Throwable) {
                 initializationError = t
@@ -123,30 +145,32 @@ class FaceAntiSpoofing private constructor(
      * @return Score (Low score = Real face, High score = Spoof)
      */
     @Synchronized fun antiSpoofing(bitmap: Bitmap): Float {
-        val bitmapScale = bitmap.scale(INPUT_IMAGE_SIZE, INPUT_IMAGE_SIZE)
+        if (!waitUntilReady()) {
+            LogCat.logError(javaClass.simpleName, "Interpreter is not ready")
+            return Float.MAX_VALUE
+        }
+        val current = runtime ?: return Float.MAX_VALUE
+        val bitmapScale = bitmap.scale(model.inputSize, model.inputSize)
         try {
-            convertBitmapToByteBuffer(bitmapScale)
-            if (!waitUntilReady()) {
-                LogCat.logError(javaClass.simpleName, "Interpreter is not ready")
-                return Float.MAX_VALUE
+            bitmapScale.getPixels(intValues, 0, bitmapScale.width, 0, 0, bitmapScale.width, bitmapScale.height)
+            when (model) {
+                Model.LEGACY -> writeLegacyInput()
+                Model.MINI_FAS_NET_V2 -> writeMiniFasNetInput(intValues, imgData)
             }
-            val current = runtime ?: run {
-                LogCat.logError(javaClass.simpleName, "Interpreter is not initialized")
-                return Float.MAX_VALUE
-            }
-            FaceTfInference.call {
+            return FaceTfInference.call {
                 current.run { interpreter ->
                     imgData.rewind()
-                    clearOutputs()
-                    outputs.clear()
-                    outputs[runCatching { interpreter.getOutputIndex("Identity") }.getOrDefault(0)] = clssPred
-                    outputs[runCatching { interpreter.getOutputIndex("Identity_1") }.getOrDefault(1)] = leafNodeMask
-                    interpreter.runForMultipleInputsOutputs(arrayOf<Any>(imgData), outputs)
+                    when (model) {
+                        Model.LEGACY -> checkNotNull(legacyOutputs).run(interpreter, imgData)
+                        Model.MINI_FAS_NET_V2 -> {
+                            val output = checkNotNull(probabilities)
+                            output[0].fill(Float.NaN)
+                            interpreter.run(imgData, output)
+                            miniFasNetSpoofScore(output[0])
+                        }
+                    }
                 }
             }
-            LogCat.log(TAG, "ClssPred: ${clssPred[0].contentToString()}")
-            LogCat.log(TAG, "LeafNodeMask: ${leafNodeMask[0].contentToString()}")
-            return calculateLeafScore(clssPred, leafNodeMask)
         } finally {
             if (bitmapScale !== bitmap && !bitmapScale.isRecycled) {
                 bitmapScale.recycle()
@@ -154,18 +178,8 @@ class FaceAntiSpoofing private constructor(
         }
     }
 
-    private fun clearOutputs() {
-        java.util.Arrays.fill(clssPred[0], 0f)
-        java.util.Arrays.fill(leafNodeMask[0], 0f)
-    }
-
-    private fun convertBitmapToByteBuffer(bitmap: Bitmap) {
+    private fun writeLegacyInput() {
         imgData.rewind()
-        bitmap.getPixels(
-            intValues, 0, bitmap.width, 0, 0,
-            bitmap.width, bitmap.height
-        )
-
         val imageStd = 255.0f
         for (pixelValue in intValues) {
             val r = ((pixelValue shr 16) and 0xFF) / imageStd
@@ -177,15 +191,24 @@ class FaceAntiSpoofing private constructor(
         }
     }
 
-    private fun calculateLeafScore(
-        clssPred: Array<FloatArray>,
-        leafNodeMask: Array<FloatArray>
-    ): Float {
-        var score = 0f
-        for (i in 0..7) {
-            score += abs(clssPred[0][i]) * leafNodeMask[0][i]
+    private class LegacyOutputs {
+        private val classPredictions = Array(1) { FloatArray(8) }
+        private val leafMask = Array(1) { FloatArray(8) }
+        private val outputs = HashMap<Int, Any>(2)
+
+        fun run(interpreter: Interpreter, input: ByteBuffer): Float {
+            classPredictions[0].fill(0f)
+            leafMask[0].fill(0f)
+            outputs.clear()
+            outputs[runCatching { interpreter.getOutputIndex("Identity") }.getOrDefault(0)] = classPredictions
+            outputs[runCatching { interpreter.getOutputIndex("Identity_1") }.getOrDefault(1)] = leafMask
+            interpreter.runForMultipleInputsOutputs(arrayOf<Any>(input), outputs)
+            var score = 0f
+            for (i in classPredictions[0].indices) {
+                score += abs(classPredictions[0][i]) * leafMask[0][i]
+            }
+            return score
         }
-        return score
     }
 
     /**

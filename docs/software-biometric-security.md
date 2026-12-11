@@ -6,6 +6,10 @@ SoftwareBiometric providers return application-level matching results. They do n
 
 Anti-spoofing is required by default, including enrollment. Missing/disabled inference fails closed. Valid scores must fill the liveness window before enrollment or authentication can succeed; pending samples are not failures and not passes. The final candidate always receives a current check even when frame-stride sampling would skip it.
 
+FaceTF uses MiniFASNetV2 for passive PAD. Its effective spoof threshold is capped at
+`0.085`. Setting a lower `antiSpoofingScoreThreshold` tightens the gate, and the
+`STRICT` profile lowers the threshold further. The score is specific to this model.
+
 `TensorFlowFaceConfig(requireAntiSpoofingForAuthentication = false)` is an explicit compatibility opt-out: unavailable PAD may be accepted. To disable PAD entirely this opt-out must accompany `antiSpoofingEnabled = false` or the relevant flow/mode setting. This reduces assurance and should not be used for sensitive operations.
 
 Head-turn challenges remain opt-in (`faceChallengeEnabled`). The manager reports `ACTIVE_CHALLENGE` only when enabled, otherwise `PASSIVE_MATCH`. Neither label certifies resistance to presentation attacks; physical spoof evaluation remains necessary.

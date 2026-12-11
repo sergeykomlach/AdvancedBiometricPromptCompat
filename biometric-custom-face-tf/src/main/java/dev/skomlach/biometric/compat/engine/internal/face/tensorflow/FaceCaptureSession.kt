@@ -2,19 +2,41 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 
+private const val MULTIPLE_FACES_HINT_DELAY_MS = 250L
+
+internal enum class FaceCaptureGap { NO_FACE, AMBIGUOUS_ENROLLMENT, MULTIPLE_ENROLLMENT_FACES }
+
 /** One capture attempt plus continuity epochs; a gap also invalidates in-flight inference. */
 internal class FaceCaptureSession(val operation: SoftwareBiometricWorkSession) {
     private var generation = 0L
     private var framePending = false
     private var authenticationTicket: Long? = null
-    private var inCaptureGap = false
-    private var resetPending = false
+    private var captureGap: FaceCaptureGap? = null
+    private var pendingGap: FaceCaptureGap? = null
+    private var multipleFacesSinceMs: Long? = null
 
     @Synchronized fun acquireFrame(): Long? {
+        multipleFacesSinceMs = null
+        if (pendingGap == FaceCaptureGap.MULTIPLE_ENROLLMENT_FACES) {
+            // A clear frame cancels the queued hint even if the busy worker cannot process it.
+            pendingGap = FaceCaptureGap.AMBIGUOUS_ENROLLMENT
+        }
         if (!operation.isActive || framePending || authenticationTicket != null) return null
         framePending = true
-        inCaptureGap = false
+        captureGap = null
         return generation
+    }
+
+    fun enqueueEnrollmentFrame(
+        detectedFaceCount: Int,
+        nowMs: Long,
+        onDiscontinuity: () -> Unit,
+        submit: (Long) -> Unit
+    ): Boolean {
+        if (detectedFaceCount == 1) return enqueueFrame(submit)
+        val resetPending = if (detectedFaceCount > 1) pauseForMultipleFaces(nowMs) else discontinue()
+        if (resetPending) onDiscontinuity()
+        return false
     }
 
     /** Ownership of a submitted frame passes to the worker, including release of the slot. */
@@ -30,19 +52,28 @@ internal class FaceCaptureSession(val operation: SoftwareBiometricWorkSession) {
     }
 
     @Synchronized fun discontinue(): Boolean {
-        if (!operation.isActive || inCaptureGap) return false
-        inCaptureGap = true
-        generation++
-        if (resetPending) return false
-        resetPending = true
-        return true
+        multipleFacesSinceMs = null
+        return recordGap(FaceCaptureGap.NO_FACE)
     }
 
-    @Synchronized fun consumeDiscontinuity(): Boolean {
-        if (!resetPending) return false
-        resetPending = false
-        return true
+    @Synchronized private fun pauseForMultipleFaces(nowMs: Long): Boolean {
+        val startedAt = multipleFacesSinceMs ?: nowMs.also { multipleFacesSinceMs = it }
+        val gap = if (nowMs - startedAt >= MULTIPLE_FACES_HINT_DELAY_MS) {
+            FaceCaptureGap.MULTIPLE_ENROLLMENT_FACES
+        } else FaceCaptureGap.AMBIGUOUS_ENROLLMENT
+        return recordGap(gap)
     }
+
+    private fun recordGap(gap: FaceCaptureGap): Boolean {
+        if (!operation.isActive || captureGap == gap) return false
+        if (captureGap == null) generation++
+        captureGap = gap
+        val shouldScheduleReset = pendingGap == null
+        pendingGap = gap
+        return shouldScheduleReset
+    }
+
+    @Synchronized fun consumeDiscontinuity(): FaceCaptureGap? = pendingGap.also { pendingGap = null }
 
     @Synchronized fun reserveAuthentication(ticket: Long): Boolean {
         if (!owns(ticket) || authenticationTicket != null) return false

@@ -23,6 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Моделі розпізнавання обличчя недоступні</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Тег реєстрації не вказано</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Біометрію не зареєстровано</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Зареєструйте обличчя повторно. Для початку підтвердьте блокування екрана.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Обличчя розмите, не рухайтеся</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Виявлено підроблене обличчя</string>
     <string name="biometriccompat_tf_face_help_model_retry">Обличчя не розпізнано. Спробуйте ще раз</string>

@@ -22,7 +22,7 @@ gradle.projectsEvaluated {
         'biometric-sherpa-onnx': ['common', 'biometric'],
         'biometric-zkfinger': ['common', 'biometric']
     ]
-    assert root.subprojects.findAll { !(it.name in ['app', 'biometric-custom-behavior']) }*.name.toSet() == expectedDependencies.keySet() &&
+    assert root.subprojects.findAll { !(it.name in ['app', 'biometric-custom-behavior', 'biometric-huawei-sdk-stubs']) }*.name.toSet() == expectedDependencies.keySet() &&
             expectedDependencies.keySet() == fixture.ALL_MODULES :
             'Update the Maven consumer contract for the selected release module set'
     root.tasks.register('stageMavenConsumerRepository') {
@@ -50,7 +50,7 @@ gradle.projectsEvaluated {
                     def internal = dependencies.findAll { it.groupId.text() == root.ext.libsGroupId }
                     assert internal.collect { it.artifactId.text() }.toSet() == expected.toSet() : "Wrong internal dependencies in $name"
                     assert internal.every { it.version.text() == root.ext.libVersion && it.scope.text() == 'compile' }
-                    assert !coordinates.any { it =~ /(?i)(sherpa-onnx|zkandroid|zkteco)/ } : "Vendor SDK leaked into $name POM"
+                    assert !coordinates.any { it =~ /(?i)(sherpa-onnx|zkandroid|zkteco|localauthentication|huawei-sdk-stubs)/ } : "Vendor SDK leaked into $name POM"
                     if (name == 'biometric') {
                         def parcelize = dependencies.findAll {
                             it.groupId.text() == 'org.jetbrains.kotlin' && it.artifactId.text() == 'kotlin-parcelize-runtime'
@@ -72,8 +72,24 @@ gradle.projectsEvaluated {
                         if (name in ['biometric', 'biometric-custom-face-tf']) {
                             assert aar.getEntry('META-INF/THIRD_PARTY_NOTICES.md')?.size > 0 : "Missing binary notices for $name"
                         }
+                        if (name == 'biometric-custom-face-tf') fixture.verifyFaceTfAssets(aar, false)
                         if (name == 'biometric') {
-                            assert aar.getEntry('META-INF/third-party-licenses/TENCENT-SOTER-2.1.8-LICENSE.txt')?.size > 0
+                            fixture.verifySoterCore(aar)
+                            assert !aar.entries().any { it.name =~ /(?i)localauthentication[^\/]*\.jar$/ } :
+                                    'Huawei LocalAuthentication binary leaked into biometric AAR'
+                        }
+                        if (name in ['biometric', 'biometric-api']) {
+                            def classes = aar.getEntry('classes.jar')
+                            new ZipInputStream(aar.getInputStream(classes)).withCloseable { jar ->
+                                def entry
+                                while ((entry = jar.nextEntry) != null) {
+                                    assert !entry.name.startsWith('com/huawei/security/localauthentication/') &&
+                                            entry.name != 'com/huawei/facerecognition/HwFaceManagerFactory.class' &&
+                                            entry.name != 'com/huawei/facerecognition/FaceManager.class' &&
+                                            !entry.name.startsWith('com/huawei/facerecognition/FaceManager$') :
+                                            "Huawei SDK or its private declarations leaked into $name"
+                                }
+                            }
                         }
                         if (name in ['biometric-sherpa-onnx', 'biometric-zkfinger']) {
                             assert !aar.entries().any { it.name.startsWith('jni/') || it.name.startsWith('assets/') || it.name.startsWith('libs/') } : "Vendor payload in $name"

@@ -242,6 +242,10 @@ dependencies {
 
 Optional providers are discovered as part of the library lifecycle. Verify each selected provider and its required Android permissions on real target devices before releasing your app.
 
+For SDK-backed Huawei 3D face authentication, add [Huawei LocalAuthentication](docs/publishing/huawei-localauthentication.md) in the consuming app.
+
+To upgrade existing FaceTF profiles to the Intel model, call `setupBiometric` for the software face route. The user confirms their device screen lock before registering again. [FaceTF model and enrollment details](biometric-custom-face-tf/THIRD_PARTY_NOTICES.md#intel-face-embedding-asset)
+
 ### Stable IDs for custom providers
 
 Give each `SoftwareBiometricProvider` an explicit, unique `moduleId` and keep it stable across releases.
@@ -312,4 +316,6 @@ Bug reports and focused pull requests are welcome. For a device-specific issue, 
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+Project code is licensed under the [Apache License 2.0](LICENSE). The
+[third-party licence inventory](docs/publishing/third-party-licenses.md) identifies the bundled models,
+notices, and separately supplied SDKs.

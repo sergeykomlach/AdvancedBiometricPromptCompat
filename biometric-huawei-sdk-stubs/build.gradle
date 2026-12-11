@@ -1,0 +1,10 @@
+apply plugin: 'com.android.library'
+
+android {
+    namespace 'dev.skomlach.biometric.internal.huaweistubs'
+    defaultConfig { minSdkVersion minSDK }
+    compileOptions {
+        sourceCompatibility javaVersion
+        targetCompatibility javaVersion
+    }
+}

@@ -48,6 +48,9 @@ object BundleBuilder {
                 supplemental = biometricBuilderCompat.isBehaviorFirstStage() &&
                     BiometricType.BIOMETRIC_BEHAVIOR !in biometricBuilderCompat.getRequiredAuthenticationTypes(),
                 enrollment = biometricBuilderCompat.enroll)
+            EnrollmentCredentialProof.write(this, biometricBuilderCompat.enrollmentCredentialProof.takeIf {
+                biometricBuilderCompat.enroll
+            })
         }
     }
 }

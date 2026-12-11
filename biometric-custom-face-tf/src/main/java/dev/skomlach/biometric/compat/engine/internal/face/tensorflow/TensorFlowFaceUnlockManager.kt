@@ -3,21 +3,17 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 import android.Manifest
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Matrix
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.edit
-import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
-import androidx.core.graphics.scale
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetector
 import com.google.mlkit.vision.face.FaceDetectorOptions
-import com.google.mlkit.vision.face.FaceLandmark
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollment
@@ -33,7 +29,6 @@ import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.IF
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.RealCameraProvider
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.custom.face.tf.R
-import dev.skomlach.biometric.custom.face.tf.BuildConfig
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.logging.LogCat
 import dev.skomlach.common.misc.ExecutorHelper
@@ -45,9 +40,7 @@ import kotlinx.coroutines.launch
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.min
-import kotlin.math.sqrt
 
 class TensorFlowFaceUnlockManager(
     private val context: Context
@@ -78,10 +71,6 @@ class TensorFlowFaceUnlockManager(
         const val IS_ENROLLMENT_KEY = "is_enrollment"
         const val ENROLLMENT_TAG_KEY = "enrollment_tag"
         private const val AUTO_ENROLLMENT_ID_KEY = "auto_enrollment_id"
-
-        private const val TF_OD_API_INPUT_SIZE = 112
-        private const val TF_OD_API_IS_QUANTIZED = false
-        private const val TF_OD_API_MODEL_FILE = "tf_bio/mobile_face_net.tflite"
 
         private const val KEY_ERROR_ACTIVE_UNTIL_TIMESTAMP = "error_active_until_timestamp"
 
@@ -165,7 +154,7 @@ class TensorFlowFaceUnlockManager(
     }
 
     private val recognitionModelAvailable: Boolean by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        hasAssetFile(context.assets, TF_OD_API_MODEL_FILE)
+        hasAssetFile(context.assets, TFLiteObjectDetectionAPIModel.INTEL_MODEL_ASSET)
     }
 
     @Volatile private var frameProvider: IFrameProvider = RealCameraProvider(context)
@@ -262,11 +251,8 @@ class TensorFlowFaceUnlockManager(
     private val detectorState = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         try {
             val ts = System.currentTimeMillis()
-            TFLiteObjectDetectionAPIModel.createManaged(
+            TFLiteObjectDetectionAPIModel.createIntelManaged(
                 context.assets,
-                TF_OD_API_MODEL_FILE,
-                TF_OD_API_INPUT_SIZE,
-                TF_OD_API_IS_QUANTIZED,
                 recognitionBackend,
                 effectiveConfig.recognitionCpuThreads
             ).also {
@@ -298,8 +284,12 @@ class TensorFlowFaceUnlockManager(
     private var authCallback: AuthenticationCallback? = null
     private var deliverAuthentication: ((Long) -> Unit)? = null
     private var isEnrolling: Boolean = false
+    private var reenrollmentAuthorization: (() -> Boolean)? = null
     private var enrollmentTag: String = ""
     private var autoEnrollmentId = false
+
+    private val facePreferences
+        get() = getProtectedPreferences(TFLiteObjectDetectionAPIModel.INTEL_STORAGE_NAME)
 
     private val lockoutPolicy: LockoutPolicy
         get() = LockoutPolicy(
@@ -320,24 +310,19 @@ class TensorFlowFaceUnlockManager(
             return CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
         }
 
-        return getStoredLockoutError(
-            getProtectedPreferences(TFLiteObjectDetectionAPIModel.STORAGE_NAME),
-            lockoutPolicy
-        )
+        return getStoredLockoutError(facePreferences, lockoutPolicy)
     }
 
     override fun getLockoutError(): Int? = checkLockoutState()
 
     private fun handleFailedAttempt() {
         commitSessionState {
-            recordFailedAttempt(
-                getProtectedPreferences(TFLiteObjectDetectionAPIModel.STORAGE_NAME), lockoutPolicy
-            )
+            recordFailedAttempt(facePreferences, lockoutPolicy)
         }
     }
 
     private fun isErrorActive(): Boolean {
-        val prefs = getProtectedPreferences(TFLiteObjectDetectionAPIModel.STORAGE_NAME)
+        val prefs = facePreferences
         val activeUntil = prefs.getLong(KEY_ERROR_ACTIVE_UNTIL_TIMESTAMP, 0L)
         val now = System.currentTimeMillis()
         if (activeUntil <= now) {
@@ -351,7 +336,7 @@ class TensorFlowFaceUnlockManager(
 
     private fun setErrorActive(durationMs: Long = effectiveConfig.errorCooldownMs) {
         commitSessionState {
-            getProtectedPreferences(TFLiteObjectDetectionAPIModel.STORAGE_NAME).edit {
+            facePreferences.edit {
                 putLong(KEY_ERROR_ACTIVE_UNTIL_TIMESTAMP, System.currentTimeMillis() + durationMs)
             }
         }
@@ -390,6 +375,7 @@ class TensorFlowFaceUnlockManager(
         authCallback = null
         deliverAuthentication = null
         isEnrolling = false
+        reenrollmentAuthorization = null
     }
 
     override fun getTimeoutMessage(): CharSequence {
@@ -400,16 +386,18 @@ class TensorFlowFaceUnlockManager(
     }
 
     override fun resetLockOut() {
-        resetTemporaryLockoutState(getProtectedPreferences(TFLiteObjectDetectionAPIModel.STORAGE_NAME))
+        resetTemporaryLockoutState(facePreferences)
     }
 
     override fun resetPermanentLockOut() {
-        resetPermanentLockoutState(getProtectedPreferences(TFLiteObjectDetectionAPIModel.STORAGE_NAME))
+        resetPermanentLockoutState(facePreferences)
     }
 
     override fun getPermissions(): List<String> = listOf(Manifest.permission.CAMERA)
     override val biometricType: BiometricType = BiometricType.BIOMETRIC_FACE
     override val supportsStagedEnrollment: Boolean = true
+    override fun requiresDeviceCredentialForEnrollment(): Boolean =
+        TFLiteObjectDetectionAPIModel.hasLegacyStoredTemplates()
 
     override fun prepareForAuthentication(callback: PreparationCallback) {
         val mainHandler = Handler(Looper.getMainLooper())
@@ -501,8 +489,23 @@ class TensorFlowFaceUnlockManager(
     override fun getManagers(): Set<Any> = emptySet()
 
     override fun remove(extra: Bundle?) {
+        val name = extra?.getString(ENROLLMENT_TAG_KEY)
+        val enrollmentScoped = extra?.getBoolean(IS_ENROLLMENT_KEY) == true
+        if (enrollmentScoped && name.isNullOrBlank()) return
         sessionOwner.revoke {}
-        workScope.revoke { TFLiteObjectDetectionAPIModel.deleteStoredTemplates(extra?.getString(ENROLLMENT_TAG_KEY)) }
+        workScope.revoke {
+            if (enrollmentScoped) {
+                TFLiteObjectDetectionAPIModel.deleteIntelStoredTemplates(name)
+            } else {
+                val intel = runCatching { TFLiteObjectDetectionAPIModel.deleteIntelStoredTemplates(name) }
+                val legacy = runCatching { TFLiteObjectDetectionAPIModel.deleteStoredTemplates(name) }
+                intel.exceptionOrNull()?.let { error ->
+                    legacy.exceptionOrNull()?.takeUnless { it === error }?.let(error::addSuppressed)
+                    throw error
+                }
+                legacy.getOrThrow()
+            }
+        }
     }
 
     override fun getEnrollBundle(name: String?): Bundle {
@@ -515,12 +518,12 @@ class TensorFlowFaceUnlockManager(
     }
 
     override fun getEnrolls(): Collection<String> {
-        val namespace = TFLiteObjectDetectionAPIModel.STORAGE_NAME
-        val ids = readStoredFaceEnrollmentIds(
+        val namespace = TFLiteObjectDetectionAPIModel.INTEL_STORAGE_NAME
+        val ids = readIntelFaceEnrollmentIds(
             getProtectedPreferences(namespace).getString(REGISTERED_TEMPLATES_PREF_KEY, null)
         )
         return SoftwareBiometricEnrollmentVisibility.visibleIds(ids, namespace) { abandoned ->
-            abandoned.forEach { TFLiteObjectDetectionAPIModel.deleteStoredTemplates(it) }
+            abandoned.forEach { TFLiteObjectDetectionAPIModel.deleteIntelStoredTemplates(it) }
         }
     }
 
@@ -633,6 +636,16 @@ class TensorFlowFaceUnlockManager(
         }
 
         isEnrolling = extra?.getBoolean(IS_ENROLLMENT_KEY, false) ?: false
+        if (isEnrolling && requiresDeviceCredentialForEnrollment()) {
+            val authorization = enrollmentCredentialAuthorization(extra)
+            if (authorization?.invoke() != true) {
+                onAuthenticationError(CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
+                    context.getString(R.string.biometriccompat_tf_face_help_reenrollment_required))
+                stopAuthentication()
+                return
+            }
+            reenrollmentAuthorization = authorization
+        }
         val requestedId = sanitizeEnrollmentTag(extra?.getString(ENROLLMENT_TAG_KEY))
         autoEnrollmentId = requestedId == null || extra?.getBoolean(AUTO_ENROLLMENT_ID_KEY) == true
         enrollmentTag = requestedId ?: newFaceEnrollmentId()
@@ -699,7 +712,9 @@ class TensorFlowFaceUnlockManager(
                     CUSTOM_BIOMETRIC_ERROR_NO_BIOMETRIC,
                     LocalizationHelper.getLocalizedString(
                         context,
-                        R.string.biometriccompat_tf_face_help_model_not_registered
+                        if (TFLiteObjectDetectionAPIModel.hasLegacyStoredTemplates()) {
+                            R.string.biometriccompat_tf_face_help_reenrollment_required
+                        } else R.string.biometriccompat_tf_face_help_model_not_registered
                     )
                 )
                 stopAuthentication()
@@ -751,16 +766,17 @@ class TensorFlowFaceUnlockManager(
             }
         }
         val detector = requireNotNull(faceDetector)
+        val enrollment = isEnrolling
         if (camera != null) {
             camera.startWithDeferredBitmap(detector, { faces, createBitmap ->
-                enqueueFrame(session, faces, createBitmap)
+                enqueueFrame(session, faces, enrollment, createBitmap)
             }, onError, source = checkNotNull(captureSource))
         } else {
             provider.start(detector, { bitmap, faces ->
                 var submitted = false
                 try {
                     if (faces.isEmpty()) onCaptureDiscontinuity(session)
-                    else submitted = enqueueFrame(session, faces) { bitmap }
+                    else submitted = enqueueFrame(session, faces, enrollment) { bitmap }
                 } finally {
                     if (!submitted && !bitmap.isRecycled) bitmap.recycle()
                 }
@@ -798,47 +814,60 @@ class TensorFlowFaceUnlockManager(
     }
 
     private fun resetAfterCaptureGap(session: FaceCaptureSession) {
-        if (frameSession !== session || !session.operation.isActive || !isSessionActive.get() ||
-            !session.consumeDiscontinuity()) return
+        if (frameSession !== session || !session.operation.isActive || !isSessionActive.get()) return
+        val gap = session.consumeDiscontinuity() ?: return
         clearAntiSpoofingWindow()
         processedFrameCounter = 0
         consecutiveMatchCounter = 0
         lastMatchedId = null
         faceChallengeStepTimer.deferUntilMatch()
         restartFaceChallenge()
+        val help = when (gap) {
+            FaceCaptureGap.NO_FACE -> R.string.biometriccompat_tf_face_help_model_not_detected
+            FaceCaptureGap.AMBIGUOUS_ENROLLMENT -> return
+            FaceCaptureGap.MULTIPLE_ENROLLMENT_FACES -> R.string.biometriccompat_tf_face_help_model_too_many_faces
+        }
         authCallback?.onAuthenticationHelp(CUSTOM_BIOMETRIC_ACQUIRED_PARTIAL,
-            LocalizationHelper.getLocalizedString(context, R.string.biometriccompat_tf_face_help_model_not_detected))
+            LocalizationHelper.getLocalizedString(context, help))
     }
 
     private fun enqueueFrame(
-        session: FaceCaptureSession, faces: List<Face>, createBitmap: () -> Bitmap
-    ): Boolean = session.enqueueFrame { ticket ->
-        val fullBitmap = createBitmap()
-        worker.execute {
-            try {
-                useOwnedFrame(fullBitmap, { if (!it.isRecycled) it.recycle() }) { bitmap ->
-                    if (frameSession === session && session.owns(ticket) && isSessionActive.get()) {
-                        resetAfterCaptureGap(session)
-                        if (session.owns(ticket)) {
-                            frameTicket = ticket
-                            processFaces(bitmap, faces)
+        session: FaceCaptureSession, faces: List<Face>, enrollment: Boolean, createBitmap: () -> Bitmap
+    ): Boolean {
+        val submit: (Long) -> Unit = { ticket ->
+            val fullBitmap = createBitmap()
+            worker.execute {
+                try {
+                    useOwnedFrame(fullBitmap, { if (!it.isRecycled) it.recycle() }) { bitmap ->
+                        if (frameSession === session && session.owns(ticket) && isSessionActive.get()) {
+                            resetAfterCaptureGap(session)
+                            if (session.owns(ticket)) {
+                                frameTicket = ticket
+                                processFaces(bitmap, faces)
+                            }
                         }
                     }
+                } catch (error: ProtectedStorageUnavailableException) {
+                    onProtectedStorageUnavailable(error)
+                } catch (error: Exception) {
+                    LogCat.logException(error)
+                    onCaptureDiscontinuity(session)
+                } catch (error: LinkageError) {
+                    LogCat.logException(error)
+                    onAuthenticationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, getTimeoutMessage().toString())
+                    stopAuthentication()
+                } finally {
+                    frameTicket = null
+                    session.releaseFrame()
                 }
-            } catch (error: ProtectedStorageUnavailableException) {
-                onProtectedStorageUnavailable(error)
-            } catch (error: Exception) {
-                LogCat.logException(error)
-                onCaptureDiscontinuity(session)
-            } catch (error: LinkageError) {
-                LogCat.logException(error)
-                onAuthenticationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, getTimeoutMessage().toString())
-                stopAuthentication()
-            } finally {
-                frameTicket = null
-                session.releaseFrame()
             }
         }
+        if (!enrollment) return session.enqueueFrame(submit)
+        return session.enqueueEnrollmentFrame(
+            faces.size, SystemClock.elapsedRealtime(),
+            onDiscontinuity = { worker.execute { resetAfterCaptureGap(session) } },
+            submit = submit
+        )
     }
     private fun clearAntiSpoofingWindow() {
         spoofWindow.reset()
@@ -900,10 +929,15 @@ class TensorFlowFaceUnlockManager(
         }
     }
 
-    private fun readAntiSpoofingScore(bitmap: Bitmap): Float? {
+    private fun readAntiSpoofingScore(frame: Bitmap, face: Face): Float? {
         val engine = antiSpoofing ?: return null
         return try {
-            engine.antiSpoofing(bitmap)
+            val crop = createMiniFasNetCrop(frame, face.boundingBox) ?: return null
+            try {
+                engine.antiSpoofing(crop)
+            } finally {
+                crop.recycle()
+            }
         } catch (e: Throwable) {
             LogCat.logException(e, TAG)
             null
@@ -984,18 +1018,6 @@ class TensorFlowFaceUnlockManager(
                 return
             }
             if (isEnrolling) {
-                if (faces.size > 1) {
-                    clearAntiSpoofingWindow()
-                    onAuthenticationError(
-                        CUSTOM_BIOMETRIC_ERROR_NO_SPACE,
-                        LocalizationHelper.getLocalizedString(
-                            context,
-                            R.string.biometriccompat_tf_face_help_model_too_many_faces
-                        )
-                    )
-                    return
-                }
-
                 processedFrameCounter++
                 when (processSingleFace(bitmap, faces.first())) {
                     FaceAttemptResult.Success,
@@ -1148,18 +1170,14 @@ class TensorFlowFaceUnlockManager(
             return FaceAttemptResult.InvalidFace
         }
 
-        val livenessCrop = createScaledFaceCrop(
-            originalBitmap = bitmap,
-            face = face,
-            cropScale = effectiveConfig.livenessCropScale,
-            outputSize = FaceAntiSpoofing.INPUT_IMAGE_SIZE
+        val livenessCrop = createFaceLivenessCrop(
+            bitmap,
+            face.boundingBox,
+            effectiveConfig.livenessCropScale,
+            face.headEulerAngleZ
         ) ?: return FaceAttemptResult.InvalidFace
 
-        val alignedFace = getAlignedFace(
-            originalBitmap = bitmap,
-            face = face,
-            cropScale = effectiveConfig.recognitionCropScale
-        ) ?: run {
+        val alignedFace = alignIntelFace(bitmap, face) ?: run {
             livenessCrop.recycle()
             return FaceAttemptResult.InvalidFace
         }
@@ -1186,7 +1204,7 @@ class TensorFlowFaceUnlockManager(
                 candidateMatched = false
             )
             val measuredBefore = needsLiveness && antiSpoofStageBefore == AntiSpoofingStage.BEFORE_RECOGNITION
-            val scoreBefore = if (measuredBefore) readAntiSpoofingScore(livenessCrop) else null
+            val scoreBefore = if (measuredBefore) readAntiSpoofingScore(bitmap, face) else null
 
             val results = detector?.recognizeImage(alignedFace, isEnrolling)
             if (results.isNullOrEmpty()) {
@@ -1207,28 +1225,21 @@ class TensorFlowFaceUnlockManager(
             if (isEnrolling) {
                 if (needsLiveness) {
                     // Enrollment itself is terminal: frame stride cannot skip this security gate.
-                    checkFaceLiveness(if (measuredBefore) scoreBefore else readAntiSpoofingScore(livenessCrop))
+                    checkFaceLiveness(if (measuredBefore) scoreBefore else readAntiSpoofingScore(bitmap, face))
                         ?.let { return it }
                 }
 
                 try {
                     val saved = commitSessionState {
-                        val crop = if (BuildConfig.DEBUG) alignedFace.copy(
-                            alignedFace.config ?: Bitmap.Config.ARGB_8888, false
-                        ) else null
-                        try {
-                            result.crop = crop
-                            val classifier = checkNotNull(detector)
-                            if (autoEnrollmentId) {
-                                if (!classifier.registerNew(enrollmentTag, result)) return@commitSessionState false
-                            } else {
-                                classifier.register(enrollmentTag, result)
-                            }
-                            resetPermanentLockOut()
-                            true
-                        } finally {
-                            crop?.recycle()
+                        if (reenrollmentAuthorization?.invoke() == false) return@commitSessionState false
+                        val classifier = checkNotNull(detector)
+                        if (autoEnrollmentId) {
+                            if (!classifier.registerNew(enrollmentTag, result)) return@commitSessionState false
+                        } else {
+                            classifier.register(enrollmentTag, result)
                         }
+                        resetPermanentLockOut()
+                        true
                     } ?: return FaceAttemptResult.FatalError
                     if (!saved) {
                         onAuthenticationError(
@@ -1292,7 +1303,7 @@ class TensorFlowFaceUnlockManager(
                     antiSpoofStageForMatch == AntiSpoofingStage.AFTER_CANDIDATE ||
                     attempt.outcome == FaceAuthenticationAttemptOutcome.SUCCESS)) {
                 // Always measure the terminal candidate, even on a frame skipped by the stride.
-                checkFaceLiveness(if (measuredBefore) scoreBefore else readAntiSpoofingScore(livenessCrop))
+                checkFaceLiveness(if (measuredBefore) scoreBefore else readAntiSpoofingScore(bitmap, face))
                     ?.let { return it }
             }
             when (attempt.outcome) {
@@ -1404,99 +1415,6 @@ class TensorFlowFaceUnlockManager(
                 actionText
             )
         )
-    }
-
-    private fun getAlignedFace(
-        originalBitmap: Bitmap,
-        face: Face,
-        cropScale: Float = effectiveConfig.recognitionCropScale
-    ): Bitmap? {
-        val leftEye = face.getLandmark(FaceLandmark.LEFT_EYE)
-        val rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE)
-        if (leftEye == null || rightEye == null) return null
-
-        val cropRect = buildExpandedFaceRect(originalBitmap, face, cropScale)
-        val sourceBitmap = Bitmap.createBitmap(
-            originalBitmap,
-            cropRect.left,
-            cropRect.top,
-            cropRect.width(),
-            cropRect.height()
-        )
-
-        return transformFaceCrop(originalBitmap, sourceBitmap, { it.recycle() }) {
-            val leftEyePos = leftEye.position
-            val rightEyePos = rightEye.position
-            val deltaX = rightEyePos.x - leftEyePos.x
-            val deltaY = rightEyePos.y - leftEyePos.y
-            val angle = Math.toDegrees(atan2(deltaY.toDouble(), deltaX.toDouble())).toFloat()
-            val eyeDistance = sqrt((deltaX * deltaX + deltaY * deltaY).toDouble()).toFloat()
-            if (eyeDistance <= 0f) return@transformFaceCrop null
-
-            val eyeCenter = android.graphics.PointF(
-                ((leftEyePos.x + rightEyePos.x) / 2f) - cropRect.left,
-                ((leftEyePos.y + rightEyePos.y) / 2f) - cropRect.top
-            )
-
-            val desiredEyeDist = TF_OD_API_INPUT_SIZE * 0.38f
-            val scale = desiredEyeDist / eyeDistance
-
-            val matrix = Matrix().apply {
-                postTranslate(-eyeCenter.x, -eyeCenter.y)
-                postRotate(-angle)
-                postScale(scale, scale)
-                postTranslate(TF_OD_API_INPUT_SIZE / 2f, TF_OD_API_INPUT_SIZE * 0.45f)
-            }
-
-            createBitmap(TF_OD_API_INPUT_SIZE, TF_OD_API_INPUT_SIZE).also { destBitmap ->
-                val canvas = android.graphics.Canvas(destBitmap)
-                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    isFilterBitmap = true
-                    isDither = true
-                }
-                canvas.drawBitmap(sourceBitmap, matrix, paint)
-            }
-        }
-    }
-
-    private fun createScaledFaceCrop(
-        originalBitmap: Bitmap,
-        face: Face,
-        cropScale: Float,
-        outputSize: Int
-    ): Bitmap? {
-        val cropRect = buildExpandedFaceRect(originalBitmap, face, cropScale)
-        if (cropRect.width() <= 1 || cropRect.height() <= 1) return null
-        val croppedBitmap = Bitmap.createBitmap(
-            originalBitmap,
-            cropRect.left,
-            cropRect.top,
-            cropRect.width(),
-            cropRect.height()
-        )
-        return transformFaceCrop(originalBitmap, croppedBitmap, { it.recycle() }) {
-            val scaled = it.scale(outputSize, outputSize)
-            // The returned crop belongs to the consumer, never to the camera-frame owner.
-            if (scaled === originalBitmap) scaled.copy(scaled.config ?: Bitmap.Config.ARGB_8888, false)
-            else scaled
-        }
-    }
-
-    private fun buildExpandedFaceRect(
-        originalBitmap: Bitmap,
-        face: Face,
-        cropScale: Float
-    ): android.graphics.Rect {
-        val boundingBox = face.boundingBox
-        val centerX = boundingBox.exactCenterX()
-        val centerY = boundingBox.exactCenterY()
-        val cropWidth = (boundingBox.width() * cropScale).toInt().coerceAtLeast(2)
-        val cropHeight = (boundingBox.height() * cropScale).toInt().coerceAtLeast(2)
-        val left = (centerX - cropWidth / 2f).toInt().coerceIn(0, originalBitmap.width - 2)
-        val top = (centerY - cropHeight / 2f).toInt().coerceIn(0, originalBitmap.height - 2)
-        val right = (left + cropWidth).coerceIn(left + 1, originalBitmap.width)
-        val bottom = (top + cropHeight).coerceIn(top + 1, originalBitmap.height)
-        return android.graphics.Rect(left, top, right, bottom)
     }
 
     private fun isBitmapBrightEnough(bitmap: Bitmap, threshold: Int): Boolean {

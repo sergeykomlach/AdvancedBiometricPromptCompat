@@ -1,4 +1,5 @@
 import java.nio.file.Files
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -132,7 +133,65 @@ try {
     requireFailure('jni/x86_64/libabpc_hookprobe.so') {
         new ZipFile(archive(hookProbePaths.take(3))).withCloseable { fixture.verifyHookProbe(it) }
     }
-    println 'Maven staging integrity and APK vendor payload regressions passed.'
+
+    def faceAssetDir = 'assets/tf_bio/'
+    def faceAssets = ['intel0095_float32.tflite', 'intel0095.LICENSE.txt', 'intel0095.NOTICE.txt',
+                      'minifasnet_v2.tflite', 'minifasnet_v2.LICENSE.txt',
+                      'FaceAntiSpoofing.tflite', 'FaceAntiSpoofing.LICENSE.txt'].collectEntries { name ->
+        [("${faceAssetDir}$name".toString()): new File("biometric-custom-face-tf/src/main/$faceAssetDir$name").bytes]
+    }
+    def intelNotice = faceAssetDir + 'intel0095.NOTICE.txt'
+    def binaryArchive = { Map<String, byte[]> entries, boolean stored ->
+        File apk = File.createTempFile('binary-fixture-', '.zip', root)
+        new ZipOutputStream(apk.newOutputStream()).withCloseable { out ->
+            entries.each { path, bytes ->
+                def entry = new ZipEntry(path)
+                if (stored) {
+                    def crc = new CRC32()
+                    crc.update(bytes)
+                    entry.method = ZipEntry.STORED
+                    entry.size = bytes.length
+                    entry.crc = crc.value
+                }
+                out.putNextEntry(entry)
+                out.write(bytes)
+                out.closeEntry()
+            }
+        }
+        apk
+    }
+    def verifyFaceArchive = { Map<String, byte[]> entries, boolean stored, boolean requireUncompressed ->
+        new ZipFile(binaryArchive(entries, stored)).withCloseable { fixture.verifyFaceTfAssets(it, requireUncompressed) }
+    }
+    verifyFaceArchive(faceAssets, false, false)
+    verifyFaceArchive(faceAssets, true, true)
+    requireFailure('must be stored uncompressed') { verifyFaceArchive(faceAssets, false, true) }
+    requireFailure('intel0095.NOTICE.txt') {
+        verifyFaceArchive(faceAssets.findAll { path, bytes -> path != intelNotice }, false, false)
+    }
+    requireFailure('SHA-256 mismatch') {
+        def tampered = new LinkedHashMap(faceAssets)
+        tampered[faceAssetDir + 'minifasnet_v2.tflite'] = 'different model'.getBytes('UTF-8')
+        verifyFaceArchive(tampered, false, false)
+    }
+    requireFailure('Retired FaceTF model') {
+        def obsolete = new LinkedHashMap(faceAssets)
+        obsolete[faceAssetDir + 'mobile_face_net.tflite'] = 'retired model'.getBytes('UTF-8')
+        verifyFaceArchive(obsolete, false, false)
+    }
+    def soterLicense = 'TENCENT-SOTER-2.1.8-LICENSE.txt'
+    def soterLicenseBytes = new File('biometric/third-party-licenses', soterLicense).bytes
+    def soterJar = 'libs/soter-core2.1.8.jar'
+    def soterCore = [(soterJar): new File('biometric', soterJar).bytes,
+                     ("META-INF/third-party-licenses/$soterLicense".toString()): soterLicenseBytes,
+                     ("assets/$soterLicense".toString()): soterLicenseBytes]
+    new ZipFile(binaryArchive(soterCore, false)).withCloseable { fixture.verifySoterCore(it) }
+    requireFailure('SHA-256 mismatch') {
+        def tampered = new LinkedHashMap(soterCore)
+        tampered[soterJar] = 'different Soter binary'.getBytes('UTF-8')
+        new ZipFile(binaryArchive(tampered, false)).withCloseable { fixture.verifySoterCore(it) }
+    }
+    println 'Maven staging integrity, model and license assets, and APK vendor payload regressions passed.'
 } finally {
     assert temp.fileName.toString().startsWith('abpc-maven-fixture-')
     Files.walk(temp).withCloseable { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) } }

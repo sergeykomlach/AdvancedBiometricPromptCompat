@@ -120,6 +120,8 @@
     <string name="biometriccompat_verify_another_way_title">Підтвердити іншим способом</string>
     <string name="biometriccompat_fallback_back">Назад</string>
     <string name="biometriccompat_screen_lock_prompt_message">Введіть блокування екрана, щоб продовжити</string>
+    <string name="biometriccompat_reenrollment_credentials_title">Підтвердьте блокування екрана</string>
+    <string name="biometriccompat_reenrollment_credentials_message">Введіть PIN-код, графічний ключ або пароль пристрою перед повторною реєстрацією біометрії.</string>
     <string name="biometriccompat_fingerprint_error_lockout">Надто багато спроб. Спробуйте пізніше.</string>
     <string name="biometriccompat_fingerprint_not_recognized">Не розпізнано</string>
     <string name="biometriccompat_modality_unverifiable">Цей системний API не може підтвердити конкретний біометричний сенсор. Виберіть будь-яку біометрику або підтримуваний API конкретного сенсора.</string>

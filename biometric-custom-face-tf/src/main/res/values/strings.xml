@@ -23,6 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Face detection models not available</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Enrollment tag not provided</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometric not registered</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Register your face again. Confirm your device screen lock to start.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Face is blurry, hold still</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Fake face detected</string>
     <string name="biometriccompat_tf_face_help_model_retry">Face not recognized. Try again</string>

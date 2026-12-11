@@ -1,5 +1,5 @@
 // Root-only coordinator. Dependencies prevent transfer after any failed upload.
-def releaseExcludedModules = ['app', 'biometric-custom-behavior']
+def releaseExcludedModules = ['app', 'biometric-custom-behavior', 'biometric-huawei-sdk-stubs']
 def releaseProjects = subprojects.findAll { !releaseExcludedModules.contains(it.name) }
 
 def credentialEnvironment = [

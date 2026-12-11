@@ -91,6 +91,13 @@ abstract class AbstractSoftwareBiometricManager {
     @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
     open val supportsStagedEnrollment: Boolean = false
 
+    /** Require fresh system screen-lock confirmation before an enrollment controlled by the library. */
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY_GROUP)
+    open fun requiresDeviceCredentialForEnrollment(): Boolean = false
+
+    protected fun enrollmentCredentialAuthorization(request: Bundle?): (() -> Boolean)? =
+        dev.skomlach.biometric.compat.EnrollmentCredentialProof.authorization(request)
+
     protected fun permitsCaptureForRequest(
         request: Bundle?, profile: SoftwareBiometricSecurityProfile, trustedCapture: Boolean
     ): Boolean = dev.skomlach.biometric.compat.AuthenticationTrustContext.permits(request, profile, trustedCapture)

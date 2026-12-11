@@ -2,8 +2,21 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlin.math.sqrt
 
 class FaceAuthenticationAttemptPolicyTest {
+
+    @Test
+    fun `calibrated default requires cosine similarity above one half`() {
+        fun outcome(cosine: Float, limit: Float = TensorFlowFaceConfig().maxDistanceThresholds) =
+            evaluateFaceAuthenticationAttempt(
+                FaceAuthenticationAttemptState(), "enrolled-face", sqrt(2f * (1f - cosine)), limit, 1
+            ).outcome
+
+        assertEquals(FaceAuthenticationAttemptOutcome.SUCCESS, outcome(0.60f))
+        assertEquals(FaceAuthenticationAttemptOutcome.RETRY, outcome(0.49f))
+        assertEquals(FaceAuthenticationAttemptOutcome.RETRY, outcome(0.60f, limit = 0.76f))
+    }
 
     @Test
     fun `matching frames complete FaceTF authentication`() {

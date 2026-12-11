@@ -12,7 +12,7 @@ gradle.taskGraph.whenReady { graph ->
 
 gradle.projectsEvaluated {
     def root = gradle.rootProject
-    def published = root.subprojects.findAll { !(it.name in ['app', 'biometric-custom-behavior']) }
+    def published = root.subprojects.findAll { !(it.name in ['app', 'biometric-custom-behavior', 'biometric-huawei-sdk-stubs']) }
     def publicationNotices = [
         biometric: ['THIRD_PARTY_NOTICES.md', 'third-party-licenses/TENCENT-SOTER-2.1.8-LICENSE.txt'],
         'biometric-custom-face-tf': ['THIRD_PARTY_NOTICES.md'],
@@ -99,6 +99,10 @@ gradle.projectsEvaluated {
             def behaviorPublish = root.project(':biometric-custom-behavior').tasks.getByName('publish')
             if (closureOf(behaviorPublish).any { it instanceof PublishToMavenRepository }) {
                 failures += 'Generic publish selector includes Behavior upload'
+            }
+            def huaweiStubs = root.project(':biometric-huawei-sdk-stubs')
+            if (huaweiStubs.plugins.hasPlugin('maven-publish') || huaweiStubs.tasks.findByName('publish') != null) {
+                failures += 'Huawei compile-time declarations must have no Maven publication'
             }
             if (!failures.isEmpty()) throw new GradleException(failures.join('\n'))
             println "Publishing plan passed for ${published.size()} modules."

@@ -158,7 +158,7 @@ object TfLiteBackendHelper {
         var laplacian = base.minLaplacianScore
         var recognitionCrop = base.recognitionCropScale
         var livenessCrop = base.livenessCropScale
-        var antiThreshold = base.antiSpoofingScoreThreshold
+        var antiThreshold = base.antiSpoofingScoreThreshold.coerceAtMost(MINI_FAS_NET_MAX_SPOOF_SCORE)
         var antiWindow = base.antiSpoofingWindowSize
         var antiMinFrames = base.antiSpoofingMinFramesToDecide
         var antiStride = base.antiSpoofingFrameStride
@@ -243,7 +243,7 @@ object TfLiteBackendHelper {
         threshold = threshold.coerceIn(0.5f, 1.0f)
         angleX = angleX.coerceIn(10f, 35f)
         angleY = angleY.coerceIn(10f, 35f)
-        antiThreshold = antiThreshold.coerceIn(0.15f, 0.45f)
+        antiThreshold = antiThreshold.coerceAtLeast(0f)
         antiWindow = max(antiWindow, antiMinFrames)
 
         return EffectiveTensorFlowFaceConfig(

@@ -1,4 +1,5 @@
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import java.util.zip.ZipFile
 
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
@@ -108,8 +109,14 @@ dependencies {
                 assert modules*.module.toSet() == expected : "Unexpected Maven module set: $modules"
                 assert modules.every { it.version == libraryVersion }
                 def type = buildType.toLowerCase(Locale.ROOT)
-                def apk = layout.buildDirectory.file("outputs/apk/$flavor/$type/app-$flavor-$type.apk").get().asFile
+                def apk = layout.buildDirectory.file("outputs/apk/$flavor/$type/app-$flavor-${type}.apk").get().asFile
                 def apkHash = fixture.verifySdkPayload(apk, sherpa, zk, sdkHashes['assets/sherpa-onnx/speaker-embedding.onnx'])
+                new ZipFile(apk).withCloseable { archive ->
+                    fixture.verifySoterLicense(archive)
+                    if (expected.contains('biometric-custom-face-tf')) {
+                        fixture.verifyFaceTfAssets(archive, true)
+                    }
+                }
                 sdkHashes.each { name, hash -> println "Maven consumer $variant SDK input SHA-256: $hash $name" }
                 println "Maven consumer $variant APK SHA-256: $apkHash $apk"
                 println "Maven consumer $variant verified module versions and APK vendor payload. Run on device to verify discovery/authentication."

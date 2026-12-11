@@ -6,6 +6,7 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
 /** Contracts shared by the unsigned stage and the independent Maven consumers. */
@@ -16,18 +17,34 @@ class MavenConsumerFixture {
     private static final List<String> ARTIFACT_SUFFIXES = ['.pom', '.aar', '-sources.jar', '-javadoc.jar']
     private static final String MANIFEST = 'candidate-integrity.json'
     private static final String SHERPA_MODEL = 'sherpa-onnx/speaker-embedding.onnx'
+    private static final String FACE_TF_ASSETS = 'assets/tf_bio/'
+    private static final Map<String, String> FACE_TF_HASHES = [
+            'intel0095_float32.tflite': '0dd1addf3b165e61b1f1a1a957eeeaf1b9ce0c33472d48faa52b92a4fc9a83a0',
+            'intel0095.LICENSE.txt': 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
+            'intel0095.NOTICE.txt': '6be355984a8196e0f6a14df090e780d2168b4ac341e2a5fcebaef9efc81e7568',
+            'minifasnet_v2.tflite': '4ff758f470b757d9005b418c9978693f09b8f2a5e7b7ee848c160db21208e1b2',
+            'minifasnet_v2.LICENSE.txt': 'daf94bf1dc9cc5700fe5af2c7c0cbd1836e70d509ed78fd0bebef7432edee6fb',
+            'FaceAntiSpoofing.tflite': 'a980757d55e2835aff69f2fa9b04914e21d426dd8a43588c2982d50e8038ec02',
+            'FaceAntiSpoofing.LICENSE.txt': 'd04258d6b39d1b819edf55a0c92caeb81ad323fceb92f1f5c6f57948ada1ea72'
+    ]
+    private static final Set<String> RETIRED_FACE_TF_MODELS =
+            Set.of('mobile_face_net.tflite', 'deepfake_detection_model.tflite')
+    private static final String SOTER_LICENSE = 'TENCENT-SOTER-2.1.8-LICENSE.txt'
+    private static final String SOTER_LICENSE_HASH = 'd9dec48dc571ae98138b73f2c5e829235f0672cc5c753b6bb782cfd8553e9f3e'
+    private static final String SOTER_JAR_HASH = 'eca72ab98cec52f9d6049e1aec58eefe995cbb42273da4bd47e8ff9cd8a13f5d'
     private static final List<String> ARM_ABIS = ['arm64-v8a', 'armeabi-v7a']
     private static final List<String> SHERPA_ABIS = ARM_ABIS + ['x86', 'x86_64']
     private static final List<String> SHERPA_LIBS = ['libonnxruntime.so', 'libsherpa-onnx-c-api.so',
             'libsherpa-onnx-cxx-api.so', 'libsherpa-onnx-jni.so']
     private static final List<String> ZK_LIBS = ['libslkidcap.so', 'libzkalg12.so', 'libzkfinger10.so', 'libzksensorcore.so']
-    private static final List<String> BUILD_INPUTS = ['build.gradle', 'settings.gradle', 'gradle.properties', 'gradle',
+    private static final List<String> BUILD_INPUTS = ['.gitattributes', 'build.gradle', 'settings.gradle', 'gradle.properties', 'gradle',
             'gradlew', 'gradlew.bat', 'scripts/vendor-sdks.gradle', 'scripts/vendor-sdk-checksums.properties',
             'scripts/publish-mavencentral.gradle', 'scripts/publish-release.gradle', 'docs/publishing/JAVADOC-README.md']
 
     static String sourceFingerprint(File checkout, Set<String> modules) {
         Path root = checkout.toPath().toRealPath()
-        def inputs = BUILD_INPUTS + modules.collectMany { module ->
+        def sourceModules = modules.contains('biometric') ? modules + ['biometric-huawei-sdk-stubs'] : modules
+        def inputs = BUILD_INPUTS + sourceModules.collectMany { module ->
             def files = new File(checkout, module).listFiles()?.findAll { it.name.endsWith('.pro') } ?: []
             (['build.gradle', 'src/main', 'src/release', 'libs', 'README.md', 'THIRD_PARTY_NOTICES.md',
               'third-party-licenses'] + files*.name).collect { "$module/$it".toString() }
@@ -122,11 +139,18 @@ class MavenConsumerFixture {
     }
 
     static void verifyPublication(File repository, String module, String version, File pom, Collection artifacts) {
-        publicationInputs(module, pom, artifacts).each { suffix, file ->
+        def inputs = publicationInputs(module, pom, artifacts)
+        inputs.each { suffix, file ->
             def path = artifactPath(module, version, suffix)
             if (!file.isFile() || sha256(file) != sha256(new File(repository, path))) {
                 throw new IllegalStateException("Publication input differs from validated candidate: $path")
             }
+        }
+        if (module == 'biometric-custom-face-tf') {
+            new ZipFile(inputs['.aar']).withCloseable { verifyFaceTfAssets(it, false) }
+        }
+        if (module == 'biometric') {
+            new ZipFile(inputs['.aar']).withCloseable { verifySoterCore(it) }
         }
     }
 
@@ -182,6 +206,55 @@ class MavenConsumerFixture {
             if (!(aar.getEntry(name)?.size > 0)) {
                 throw new IllegalStateException("Missing or empty $name in ${aar.name}")
             }
+        }
+    }
+
+    static void verifyFaceTfAssets(ZipFile archive, boolean requireUncompressedModels) {
+        Map<String, ZipEntry> assets = [:]
+        archive.entries().each { entry ->
+            String path = entry.name
+            String fileName = path.substring(path.lastIndexOf('/') + 1)
+            if (RETIRED_FACE_TF_MODELS.contains(fileName.toLowerCase(Locale.ROOT))) {
+                throw new IllegalStateException("Retired FaceTF model $path in ${archive.name}")
+            }
+            if (path == FACE_TF_ASSETS + fileName && FACE_TF_HASHES.containsKey(fileName)) {
+                if (entry.directory || entry.size <= 0 || assets.putIfAbsent(fileName, entry) != null) {
+                    throw new IllegalStateException("Empty or duplicate $path in ${archive.name}")
+                }
+            }
+        }
+        def missing = FACE_TF_HASHES.keySet() - assets.keySet()
+        if (!missing.empty) {
+            throw new IllegalStateException("Missing FaceTF assets in ${archive.name}: $missing")
+        }
+        FACE_TF_HASHES.each { name, expected ->
+            def entry = assets[name]
+            if (archive.getInputStream(entry).withCloseable { sha256(it) } != expected) {
+                throw new IllegalStateException("SHA-256 mismatch for ${entry.name} in ${archive.name}")
+            }
+            if (requireUncompressedModels && name.endsWith('.tflite') && entry.method != ZipEntry.STORED) {
+                throw new IllegalStateException("FaceTF model ${entry.name} must be stored uncompressed in ${archive.name}")
+            }
+        }
+    }
+
+    static void verifySoterCore(ZipFile aar) {
+        verifyArchiveHash(aar, 'libs/soter-core2.1.8.jar', SOTER_JAR_HASH)
+        verifyArchiveHash(aar, 'META-INF/third-party-licenses/' + SOTER_LICENSE, SOTER_LICENSE_HASH)
+        verifySoterLicense(aar)
+    }
+
+    static void verifySoterLicense(ZipFile archive) {
+        verifyArchiveHash(archive, 'assets/' + SOTER_LICENSE, SOTER_LICENSE_HASH)
+    }
+
+    private static void verifyArchiveHash(ZipFile archive, String path, String expected) {
+        def entry = archive.getEntry(path)
+        if (!(entry?.size > 0)) {
+            throw new IllegalStateException("Missing or empty $path in ${archive.name}")
+        }
+        if (archive.getInputStream(entry).withCloseable { sha256(it) } != expected) {
+            throw new IllegalStateException("SHA-256 mismatch for $path in ${archive.name}")
         }
     }
 

@@ -57,8 +57,9 @@ enum class DevicePerformanceClass {
 }
 
 data class TensorFlowFaceConfig(
+    // Unit-normalized distance of 1 is cosine similarity 0.50 for Intel 0095.
     @FloatRange(from = 0.5, to = 1.0)
-    val maxDistanceThresholds: Float = 0.76f,
+    val maxDistanceThresholds: Float = 1.0f,
     @IntRange(from = 1)
     val requiredConsecutiveMatches: Int = 2,
     val performanceProfile: TensorFlowPerformanceProfile = TensorFlowPerformanceProfile.AUTO,
@@ -89,15 +90,18 @@ data class TensorFlowFaceConfig(
     val minBrightnessLuma: Int = 48,
     @IntRange(from = 0)
     val minLaplacianScore: Int = FaceAntiSpoofing.LAPLACIAN_THRESHOLD,
+    // Kept for configuration compatibility. Intel recognition uses a fixed five-point alignment.
     @FloatRange(from = 1.0, to = 2.5)
     val recognitionCropScale: Float = 1.30f,
+    // Margin around the square used for brightness and sharpness checks.
     @FloatRange(from = 1.0, to = 3.0)
-    val livenessCropScale: Float = 1.60f,
+    val livenessCropScale: Float = 1.0f,
     val antiSpoofingEnabled: Boolean = true,
     // Explicit false is a compatibility opt-out, not equivalent biometric assurance.
     val requireAntiSpoofingForAuthentication: Boolean = true,
+    // Lower values tighten the MiniFASNetV2 gate. Larger legacy values are capped at 0.085.
     @FloatRange(from = 0.0, to = 1.0)
-    val antiSpoofingScoreThreshold: Float = 0.28f,
+    val antiSpoofingScoreThreshold: Float = MINI_FAS_NET_MAX_SPOOF_SCORE,
     @IntRange(from = 1)
     val antiSpoofingWindowSize: Int = 5,
     @IntRange(from = 1)
