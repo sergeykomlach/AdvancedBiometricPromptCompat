@@ -11,10 +11,11 @@ Run manually from `common/`:
 python -X utf8 gsmarena_scrape.py
 ```
 
-The default device-ID refresh waits 4–6 seconds per request. The combined review pipeline
-waits 15–22.5 seconds, and a standalone review-index run waits 12–18 seconds. The connection
-timeout is 10 seconds and the read timeout is 20 seconds. Timeouts, connection failures and
-transient 5xx responses share a budget of five attempts per URL and retry with backoff.
+The default device-ID refresh randomly waits 8–12 seconds before each request.
+The combined review pipeline waits 15–22.5 seconds, and a standalone review-index run waits
+12–18 seconds. The connection timeout is 10 seconds and the read timeout is 20 seconds.
+Timeouts, connection failures and transient 5xx responses share a budget of five attempts
+per URL and retry with backoff.
 These settings override the default pacing and timeouts:
 
 ```powershell

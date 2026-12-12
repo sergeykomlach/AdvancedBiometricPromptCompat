@@ -620,7 +620,7 @@ class ScraperTests(unittest.TestCase):
         self.assertEqual(audit_bytes, audit.read_bytes())
         self.assertFalse((self.root / "gsmarena_reviews.json").exists())
 
-    def test_default_device_refresh_uses_fast_pacing_and_conservative_retry_waits(self):
+    def test_default_device_refresh_randomizes_pacing_and_respects_retry_after(self):
         published = self.root / "src/main/assets/devices/specifications.json"
         published.parent.mkdir(parents=True)
         save_json([self.record()], published)
@@ -637,11 +637,12 @@ class ScraperTests(unittest.TestCase):
                     patch("gsmarena_http.requests.Session", return_value=session) as session_factory,
                     patch("gsmarena_http.time.sleep") as sleep,
                     patch("gsmarena_http.time.time", return_value=0),
-                    patch("gsmarena_http.random.uniform", side_effect=lambda _minimum, maximum: maximum),
+                    patch("gsmarena_http.random.uniform", side_effect=lambda _minimum, maximum: maximum) as jitter,
                 ):
                     result = pipeline.run(self.root)
 
-                self.assertEqual([6, wait], [call.args[0] for call in sleep.call_args_list])
+                self.assertEqual((8, 12), jitter.call_args_list[0].args)
+                self.assertEqual([12, wait], [call.args[0] for call in sleep.call_args_list])
                 self.assertEqual([SPEC_URL, SPEC_URL], [call.args[0] for call in session.get.call_args_list])
                 session_factory.assert_called_once_with()
                 session.close.assert_called_once_with()
