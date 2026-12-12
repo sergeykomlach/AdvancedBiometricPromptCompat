@@ -1,12 +1,14 @@
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from contextlib import closing
 from pathlib import Path
+from textwrap import dedent
 from urllib.parse import parse_qs, urlparse
 from unittest.mock import Mock, patch
 
@@ -115,6 +117,13 @@ class HttpTests(unittest.TestCase):
         self.assertTrue(http.get_with_retry(REVIEW_URL).error)
         self.assertEqual(5, self.session.get.call_count)
         self.assertEqual(5, self.sleeper.call_count)
+
+    def test_backoff_including_jitter_stays_within_the_wait_budget(self):
+        self.session.get.side_effect = [response(503) for _ in range(4)] + [response()]
+        with patch("gsmarena_http.random.uniform", side_effect=lambda _minimum, maximum: maximum):
+            self.assertIsNone(PoliteHttpClient(session=self.session).get_with_retry(REVIEW_URL).error)
+
+        self.assertEqual([22.5, 35, 65, 125, 180], [call.args[0] for call in self.sleeper.call_args_list])
 
     def test_authentication_permanent_errors_and_redirect_are_not_retried(self):
         for status in (401, 404, 410, 451, 302):
@@ -611,6 +620,80 @@ class ScraperTests(unittest.TestCase):
         self.assertEqual(audit_bytes, audit.read_bytes())
         self.assertFalse((self.root / "gsmarena_reviews.json").exists())
 
+    def test_default_device_refresh_uses_fast_pacing_and_conservative_retry_waits(self):
+        published = self.root / "src/main/assets/devices/specifications.json"
+        published.parent.mkdir(parents=True)
+        save_json([self.record()], published)
+
+        for retry_after, wait in (("0", 35), ("Thu, 01 Jan 1970 00:01:30 GMT", 90)):
+            with self.subTest(retry_after=retry_after):
+                session = Mock(headers={})
+                session.get.side_effect = [
+                    response(429, **{"Retry-After": retry_after}),
+                    response(body=self.device_spec_page()),
+                ]
+                with (
+                    patch.dict(os.environ, {}, clear=True),
+                    patch("gsmarena_http.requests.Session", return_value=session) as session_factory,
+                    patch("gsmarena_http.time.sleep") as sleep,
+                    patch("gsmarena_http.time.time", return_value=0),
+                    patch("gsmarena_http.random.uniform", side_effect=lambda _minimum, maximum: maximum),
+                ):
+                    result = pipeline.run(self.root)
+
+                self.assertEqual([6, wait], [call.args[0] for call in sleep.call_args_list])
+                self.assertEqual([SPEC_URL, SPEC_URL], [call.args[0] for call in session.get.call_args_list])
+                session_factory.assert_called_once_with()
+                session.close.assert_called_once_with()
+                self.assertEqual("LTE", result[0]["Network"]["Technology"])
+
+    def test_device_refresh_resumes_after_asset_replace_failed(self):
+        published = self.root / "src/main/assets/devices/specifications.json"
+        published.parent.mkdir(parents=True)
+        save_json([self.record()], published)
+        previous_asset = published.read_bytes()
+        journal_path = self.root / "gsmarena_device_specs_state.sqlite3"
+        http = Mock(get_html=Mock(return_value=self.device_spec_page()))
+        publish_options = {"asset_max_bytes": 10 * 1024 * 1024}
+        replace = os.replace
+
+        def replace_unless_asset_is_locked(source, dest):
+            if Path(dest) == published:
+                raise PermissionError("locked asset")
+            replace(source, dest)
+
+        with patch.dict(os.environ, {}, clear=True):
+            with patch("gsmarena_io.os.replace", side_effect=replace_unless_asset_is_locked):
+                with self.assertRaisesRegex(PermissionError, "locked asset"):
+                    pipeline.run(self.root, http, **publish_options)
+
+            http.get_html.assert_called_once_with(SPEC_URL)
+            self.assertEqual(previous_asset, published.read_bytes())
+            with closing(sqlite3.connect(journal_path)) as journal:
+                self.assertEqual(1, journal.execute("SELECT COUNT(*) FROM sheets").fetchone()[0])
+            resumed = Mock(get_html=Mock(side_effect=AssertionError("already downloaded")))
+            result = pipeline.run(self.root, resumed, **publish_options)
+
+        resumed.get_html.assert_not_called()
+        self.assertEqual("LTE", result[0]["Network"]["Technology"])
+        self.assertEqual(result, load_json(published, list))
+        with closing(sqlite3.connect(journal_path)) as journal:
+            self.assertEqual(0, journal.execute("SELECT COUNT(*) FROM sheets").fetchone()[0])
+
+    def test_device_refresh_keeps_asset_and_checkpoint_if_export_exceeds_limit(self):
+        published = self.root / "src/main/assets/devices/specifications.json"
+        published.parent.mkdir(parents=True)
+        save_json([self.record()], published)
+        previous_asset = published.read_bytes()
+        http = Mock(get_html=Mock(return_value=self.device_spec_page()))
+
+        with patch.dict(os.environ, {}, clear=True), self.assertRaises(ScrapeError):
+            pipeline.run(self.root, http, asset_max_bytes=1)
+
+        self.assertEqual(previous_asset, published.read_bytes())
+        with closing(sqlite3.connect(self.root / "gsmarena_device_specs_state.sqlite3")) as journal:
+            self.assertEqual(1, journal.execute("SELECT COUNT(*) FROM sheets").fetchone()[0])
+
     def test_pipeline_review_flags_keep_the_review_path(self):
         article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
         for flag, value in (("GSMARENA_SPECS_ONLY", "0"), ("GSMARENA_FORCE_REFRESH", "1"),
@@ -783,7 +866,7 @@ class ScraperTests(unittest.TestCase):
         other_writer = Mock(get_html=Mock(side_effect=AssertionError("Second writer used the network")))
 
         def fetch_while_locked(url):
-            with self.assertRaisesRegex(ScrapeError, "checkpoint.*locked"):
+            with self.assertRaisesRegex(ScrapeError, "GSMArena refresh lock"):
                 self.run_device_specs_only(other_writer)
             return self.device_spec_page(url)
 
@@ -793,6 +876,75 @@ class ScraperTests(unittest.TestCase):
         owner.get_html.assert_called_once_with(SPEC_URL)
         other_writer.get_html.assert_not_called()
         self.assertEqual("LTE", result[0]["Network"]["Technology"])
+
+    def test_each_pipeline_holds_the_shared_writer_lock_through_asset_replacement(self):
+        module_dir = Path(pipeline.__file__).resolve().parent
+        child_script = dedent('''
+            import sys
+
+            sys.path.insert(0, sys.argv[1])
+            import gsmarena_scrape
+            from gsmarena_http import ScrapeError
+
+            class NoNetwork:
+                def get_html(self, *args, **kwargs):
+                    raise AssertionError("A competing writer used the network")
+
+            try:
+                gsmarena_scrape.run(sys.argv[2], NoNetwork(), asset_max_bytes=10 * 1024 * 1024)
+            except ScrapeError as exc:
+                if "GSMArena refresh lock" not in str(exc):
+                    raise
+            else:
+                raise AssertionError("A competing writer entered the pipeline")
+        ''')
+        environment = {name: value for name, value in os.environ.items() if not name.startswith("GSMARENA_")}
+        index_url = reviews.page_url(reviews.DEFAULT_BASE_URL, 1)
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        replace = os.replace
+
+        for specs_only in ("1", "0"):
+            with self.subTest(specs_only=specs_only):
+                folder = self.root / specs_only
+                published = folder / "src/main/assets/devices/specifications.json"
+                published.parent.mkdir(parents=True)
+                save_json([self.record()], published)
+                previous_asset = published.read_bytes()
+                pages = {SPEC_URL: self.device_spec_page()}
+                if specs_only == "0":
+                    pages.update({index_url: index_html(), REVIEW_URL: article})
+                stages = []
+                other_mode = "0" if specs_only == "1" else "1"
+
+                def require_competitor_rejection(stage):
+                    stages.append(stage)
+                    self.assertEqual(previous_asset, published.read_bytes())
+                    child = subprocess.run(
+                        [sys.executable, "-X", "utf8", "-B", "-c", child_script, str(module_dir), str(folder)],
+                        env=dict(environment, GSMARENA_SPECS_ONLY=other_mode),
+                        capture_output=True, encoding="utf-8", timeout=20,
+                    )
+                    self.assertEqual(0, child.returncode, child.stdout + child.stderr)
+
+                def get_html(url):
+                    if not stages:
+                        require_competitor_rejection("network")
+                    return pages[url]
+
+                def replace_asset(source, destination):
+                    if Path(destination) == published:
+                        require_competitor_rejection("publication")
+                    return replace(source, destination)
+
+                env = dict(environment, GSMARENA_SPECS_ONLY=specs_only,
+                           GSMARENA_FORCE_REFRESH=other_mode, GSMARENA_PAGE_CACHE_DIR="")
+                with (patch.dict(os.environ, env, clear=True),
+                      patch("gsmarena_io.os.replace", side_effect=replace_asset)):
+                    result = pipeline.run(folder, Mock(get_html=get_html), asset_max_bytes=10 * 1024 * 1024)
+
+                self.assertEqual(["network", "publication"], stages)
+                self.assertEqual("LTE", result[0]["Network"]["Technology"])
+                self.assertEqual(result, load_json(published, list))
 
     def test_incremental_preserves_published_device_specs_only_refresh(self):
         review_environment = {"GSMARENA_SPECS_ONLY": "0", "GSMARENA_FORCE_REFRESH": "0",
@@ -1114,6 +1266,53 @@ class ScraperTests(unittest.TestCase):
         self.assertTrue(load_json(state, dict)["complete"])
         self.assertNotIn("force_refresh_id", load_json(state, dict))
 
+    def test_forced_review_publication_failure_resumes_without_refetching(self):
+        published = self.root / "src/main/assets/devices/specifications.json"
+        published.parent.mkdir(parents=True)
+        save_json([self.record()], published)
+        previous_asset = published.read_bytes()
+        state = self.root / "gsmarena_specs_state.json"
+        replace = os.replace
+        publish_options = {"asset_max_bytes": 10 * 1024 * 1024}
+        flags = {"GSMARENA_FORCE_REFRESH": "1", "GSMARENA_PAGE_CACHE_DIR": ""}
+        index_url = reviews.page_url(reviews.DEFAULT_BASE_URL, 1)
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        http = Mock(get_html=Mock(side_effect=[index_html(), article, self.device_spec_page()]))
+
+        def fail_asset_replacement(source, destination):
+            if Path(destination) == published:
+                raise PermissionError("locked asset")
+            return replace(source, destination)
+
+        with patch.dict(os.environ, flags, clear=True):
+            with (patch("gsmarena_io.os.replace", side_effect=fail_asset_replacement),
+                  self.assertRaisesRegex(PermissionError, "locked asset")):
+                pipeline.run(self.root, http, **publish_options)
+
+            self.assertEqual([index_url, REVIEW_URL, SPEC_URL], [call.args[0] for call in http.get_html.call_args_list])
+            self.assertEqual(previous_asset, published.read_bytes())
+            failed_state = load_json(state, dict)
+            audit_id = failed_state["force_refresh_id"]
+            self.assertIs(failed_state["complete"], False)
+            self.assertTrue(audit_id)
+            self.assertEqual(audit_id, failed_state["review_checks"][REVIEW_URL]["force_refresh_id"])
+
+            def replace_with_existing_audit(source, destination):
+                if Path(destination) == published:
+                    self.assertEqual(audit_id, load_json(state, dict)["force_refresh_id"])
+                return replace(source, destination)
+
+            resumed = Mock(get_html=Mock(side_effect=AssertionError("Audit was already downloaded")))
+            with patch("gsmarena_io.os.replace", side_effect=replace_with_existing_audit):
+                result = pipeline.run(self.root, resumed, **publish_options)
+
+        resumed.get_html.assert_not_called()
+        self.assertEqual("LTE", result[0]["Network"]["Technology"])
+        self.assertEqual(result, load_json(published, list))
+        completed_state = load_json(state, dict)
+        self.assertIs(completed_state["complete"], True)
+        self.assertNotIn("force_refresh_id", completed_state)
+
     def test_forced_resume_rechecks_changed_device_publication_and_keeps_other_progress(self):
         review_urls = [REVIEW_URL, "https://www.gsmarena.com/other-review-2222.php",
                        "https://www.gsmarena.com/third-review-3333.php"]
@@ -1331,8 +1530,15 @@ class ScraperTests(unittest.TestCase):
         self.assertEqual([old], specs.load_existing_specs(output))
 
     def test_main_returns_nonzero_on_failure_even_with_old_output(self):
-        with patch("gsmarena_scrape.run", side_effect=ScrapeError("HTTP 403")):
-            self.assertEqual(1, pipeline.main())
+        with patch("gsmarena_scrape.run", side_effect=ScrapeError("HTTP 403")) as run:
+            self.assertEqual(1, pipeline.main([]))
+            run.assert_called_once_with(asset_max_bytes=None)
+
+    def test_main_passes_asset_size_limit_for_current_and_legacy_options(self):
+        for option in ("--asset-max-bytes", "--device-asset-max-bytes"):
+            with self.subTest(option=option), patch("gsmarena_scrape.run", return_value=[]) as run:
+                self.assertEqual(0, pipeline.main([option, "10485760"]))
+                run.assert_called_once_with(asset_max_bytes=10 * 1024 * 1024)
 
 
 if __name__ == "__main__":

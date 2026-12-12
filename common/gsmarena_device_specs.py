@@ -8,11 +8,11 @@ from contextlib import closing, nullcontext
 from fixed_phone_review_url_scraper import fingerprint
 from fixed_phone_specs_scraper import (load_existing_specs, save_specs_to_csv, scrape_specifications,
                                        standalone_device_reference)
-from gsmarena_http import PoliteHttpClient, ScrapeError
+from gsmarena_http import DEFAULT_REQUEST_DELAY_SECONDS, PoliteHttpClient, ScrapeError
 from gsmarena_io import save_json
 
 
-def refresh_device_specs(source_file, output_file, output_csv, state_file, client=None):
+def refresh_device_specs(source_file, output_file, output_csv, state_file, client=None, *, publish=None):
     records = load_existing_specs(source_file)
     associated = defaultdict(list)
     preferred_urls = defaultdict(Counter)
@@ -55,7 +55,8 @@ def refresh_device_specs(source_file, output_file, output_csv, state_file, clien
                     journal.execute("INSERT INTO plan VALUES (?)", (revision,))
 
             reused = 0
-            with nullcontext(client) if client is not None else PoliteHttpClient() as http:
+            with (nullcontext(client) if client is not None else PoliteHttpClient(
+                    base_delay=4.0, retry_base_delay=DEFAULT_REQUEST_DELAY_SECONDS)) as http:
                 for count, (device_id, url) in enumerate(targets.items(), 1):
                     saved = journal.execute("SELECT payload, digest FROM sheets WHERE device_id = ?",
                                             (device_id,)).fetchone()
@@ -73,9 +74,11 @@ def refresh_device_specs(source_file, output_file, output_csv, state_file, clien
                     for index in associated[device_id]:
                         records[index] = dict(sheet, _metadata=records[index]["_metadata"])
 
-            # Keep the published JSON candidate absent or at its last successful version until export succeeds.
             save_specs_to_csv(records, output_csv)
             save_json(records, output_file)
+            # A failed asset publication must leave every completed device available for retry.
+            if publish is not None:
+                publish(output_file)
             with journal:
                 journal.execute("DELETE FROM sheets")
                 journal.execute("DELETE FROM plan")

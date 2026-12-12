@@ -11,10 +11,11 @@ Run manually from `common/`:
 python -X utf8 gsmarena_scrape.py
 ```
 
-The combined run waits 15–22.5 seconds per request. A single-stage review run waits
-12–18 seconds by default. The connection timeout is 10 seconds and the read timeout is
-20 seconds. Timeouts, connection failures and transient 5xx responses share a budget of
-five attempts per URL and retry with backoff. Both entry points read these settings:
+The default device-ID refresh waits 4–6 seconds per request. The combined review pipeline
+waits 15–22.5 seconds, and a standalone review-index run waits 12–18 seconds. The connection
+timeout is 10 seconds and the read timeout is 20 seconds. Timeouts, connection failures and
+transient 5xx responses share a budget of five attempts per URL and retry with backoff.
+These settings override the default pacing and timeouts:
 
 ```powershell
 $env:GSMARENA_DELAY_MIN_SECONDS = '20'
@@ -29,9 +30,11 @@ setting takes its first entry as a fixed value.
 
 HTTP 403, CAPTCHA/JS challenges, authentication errors such as 401, permanent errors such
 as 404/410/451, and redirects stop the run. HTTP 429 retries in the same session only when
-the server sends a usable `Retry-After` within the 180-second wait budget. The retry takes
-place after that delay or the regular backoff, whichever is longer, and shares the same
-five-attempt budget.
+the server sends a usable `Retry-After` within the 180-second wait budget. Both an HTTP date
+and a delay in seconds are supported. The retry waits for the longer of the server's delay
+and local backoff, including jitter, and shares the same five-attempt budget. In device-ID
+mode the first retry still waits at least 30 seconds. If the server asks for more than
+180 seconds, the run stops and retains its checkpoint for a later retry.
 
 Use `-PgsmarenaSpecsOnly=false` with Gradle or `GSMARENA_SPECS_ONLY=0` with Python to select
 the review-based incremental refresh. After a verified full scan, incremental runs compare the first
@@ -67,10 +70,15 @@ still matches its checkpoint. Set `GSMARENA_FULL_INDEX=1` to scan the index agai
 Within the same forced refresh, reviews that point to the same specification URL share one
 verified response, including across a resume with a matching specification checkpoint.
 
-Network/parsing/checkpoint errors exit with a nonzero code. Gradle therefore stops before
-copying partial or stale output into device assets. It also validates the output structure
-and replaces the asset from a temporary file. The JSON in `common/` remains a checkpoint
-on failure; only a completed run is eligible for copying.
+Network, parsing and checkpoint errors exit with a nonzero code. For either Gradle mode,
+Python validates the completed JSON against the same size and structure limits and atomically
+replaces the Android asset before finalizing that mode's checkpoint. A failed publication
+retains the previous asset and the downloaded work for a retry.
+
+Standard refreshes, review audits and the standalone scraper commands share one exclusive
+SQLite lock per output directory. Each run acquires it before reading its baseline or
+checkpoint and holds it through publication or export. A competing scraper exits immediately.
+The lock is released when the owning process exits, including after interruption.
 
 JSON/CSV/state writes use temporary files and replacement. The index is saved after its scan
 succeeds, and each successful phone is saved as it is processed. Before scraping, the pipeline
@@ -140,6 +148,9 @@ The mode uses the published asset as its baseline. If the asset is unavailable, 
 local catalogue as long as there is no unfinished review audit. Verified downloads are saved in
 `gsmarena_device_specs_state.sqlite3` for resuming an interrupted run. The finished local exports
 are `gsmarena_device_specifications.json` and `gsmarena_device_specifications.csv`.
+After a failed publication, the next run can reuse the sheets already downloaded against the
+same baseline. A direct Python invocation clears the checkpoint after writing the local exports.
+
 The next ordinary refresh carries forward a published specs-only result for matching standalone
 sources. A resumed full audit rechecks already completed reviews whose published device sheets
 changed. It retains the other completed work.

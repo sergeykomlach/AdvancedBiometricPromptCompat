@@ -14,6 +14,7 @@ import requests
 
 BASE_DOMAIN = "https://www.gsmarena.com/"
 DEFAULT_USER_AGENT = "AdvancedBiometricPromptCompat-DeviceCatalog/1.0 (+https://github.com/sergeykomlach/AdvancedBiometricPromptCompat)"
+DEFAULT_REQUEST_DELAY_SECONDS = 15.0
 
 
 class ScrapeError(RuntimeError):
@@ -51,12 +52,16 @@ class FetchOutcome:
 
 
 class PoliteHttpClient:
-    def __init__(self, base_delay=15.0, max_delay=180.0, timeout=20, *, session=None, session_factory=None):
+    def __init__(self, base_delay=DEFAULT_REQUEST_DELAY_SECONDS, max_delay=180.0, timeout=20, *,
+                 retry_base_delay=1.0, session=None, session_factory=None):
         minimum = float(os.environ.get("GSMARENA_DELAY_MIN_SECONDS", base_delay))
         maximum = float(os.environ.get("GSMARENA_DELAY_MAX_SECONDS", minimum * 1.5))
         if not all(math.isfinite(x) for x in (minimum, maximum, max_delay)) or minimum < 0 or maximum < minimum or max_delay <= 0:
             raise ValueError("Invalid request delay range")
+        if not math.isfinite(retry_base_delay) or retry_base_delay <= 0:
+            raise ValueError("Retry base delay must be finite and positive")
         self.base_delay, self.delay_max, self.max_delay = minimum, maximum, max_delay
+        self.retry_base_delay = max(minimum, retry_base_delay)
         default_connect, default_read = timeout if isinstance(timeout, tuple) else (min(timeout, 10), timeout)
         connect_timeout = float(os.environ.get("GSMARENA_CONNECT_TIMEOUT_SECONDS", default_connect))
         read_timeout = float(os.environ.get("GSMARENA_READ_TIMEOUT_SECONDS", default_read))
@@ -143,8 +148,9 @@ class PoliteHttpClient:
             if outcome.retry_after_seconds is not None and outcome.retry_after_seconds > self.max_delay:
                 outcome.error += f"; Retry-After={outcome.retry_after_seconds:.0f}s exceeds this run's wait budget; resume later"
                 return outcome
-            backoff = min(max(self.base_delay, 1.0) * 2 ** (attempt + 1), self.max_delay)
-            wait = max(backoff + random.uniform(0, min(5.0, backoff * 0.2)), outcome.retry_after_seconds or 0)
+            backoff = min(self.retry_base_delay * 2 ** (attempt + 1), self.max_delay)
+            local_wait = min(backoff + random.uniform(0, min(5.0, backoff * 0.2)), self.max_delay)
+            wait = max(local_wait, outcome.retry_after_seconds or 0)
             if outcome.response is not None:
                 outcome.response.close()
             print(f"Request failed ({outcome.error}); attempt {attempt + 2}/{max_attempts} no sooner than {wait:.1f}s")

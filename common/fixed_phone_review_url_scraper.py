@@ -11,7 +11,7 @@ from urllib.parse import urljoin, parse_qs, urlparse, urlencode, urlunparse
 from bs4 import BeautifulSoup
 
 from gsmarena_http import BASE_DOMAIN, PoliteHttpClient, ScrapeError, validate_url
-from gsmarena_io import load_json, save_json, save_csv
+from gsmarena_io import exclusive_gsmarena_refresh, load_json, save_json, save_csv
 
 DEFAULT_BASE_URL = BASE_DOMAIN + "reviews.php3"
 DEFAULT_STATE_FILE = "gsmarena_reviews_state.json"
@@ -233,8 +233,9 @@ def scrape_gsmarena_reviews(base_url=DEFAULT_BASE_URL, start_page=1, max_pages=N
 
 def main():
     try:
-        reviews = scrape_gsmarena_reviews()
-        save_to_csv(reviews)
+        with exclusive_gsmarena_refresh():
+            reviews = scrape_gsmarena_reviews()
+            save_to_csv(reviews)
         return 0
     except (ScrapeError, OSError, ValueError) as exc:
         print(f"Scrape failed: {exc}", file=sys.stderr)

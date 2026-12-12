@@ -2,10 +2,28 @@
 import csv
 import json
 import os
+import sqlite3
 import tempfile
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from gsmarena_http import ScrapeError
+
+
+@contextmanager
+def exclusive_gsmarena_refresh(root="."):
+    lock_file = Path(root) / "gsmarena_refresh_lock.sqlite3"
+    try:
+        connection = sqlite3.connect(lock_file, timeout=0)
+    except sqlite3.Error as exc:
+        raise ScrapeError(f"Cannot open the GSMArena refresh lock {lock_file}: {exc}") from exc
+    with closing(connection):
+        try:
+            connection.execute("BEGIN EXCLUSIVE")
+        except sqlite3.Error as exc:
+            raise ScrapeError(f"Cannot acquire the GSMArena refresh lock {lock_file}: {exc}") from exc
+        # The connection owns the lock. Leave the lock file in place for other processes.
+        yield
 
 
 def atomic_write(filename, write, mode="w"):

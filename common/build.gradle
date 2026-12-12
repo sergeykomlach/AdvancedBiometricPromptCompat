@@ -78,51 +78,16 @@ ext.gsmarenaScrapeAndCopy = { boolean specsOnly, boolean forceRefresh ->
     println("Running GSMArena scraper...")
 
     String python = System.getProperty("os.name").toLowerCase().contains("win") ? "python" : "python3"
-    // Both stages share cookies, connection pooling, one UA and per-request pacing.
-    // A nonzero exit stops before copying; partial JSON is only a resumable checkpoint.
     exec {
         workingDir projectRoot
         environment "PYTHONIOENCODING", "utf-8"
         environment("GSMARENA_SPECS_ONLY", specsOnly ? "1" : "0")
         environment("GSMARENA_FORCE_REFRESH", forceRefresh ? "1" : "0")
-        commandLine python, "-X", "utf8", scraper.absolutePath
+        commandLine python, "-X", "utf8", scraper.absolutePath,
+                "--asset-max-bytes", deviceAssetMaxBytes.toString()
     }
 
-    // ---- copy result ----
-    File result = new File(projectRoot, specsOnly ? "gsmarena_device_specifications.json" : "gsmarena_specifications.json")
-
-    if (!result.isFile() || result.length() > deviceAssetMaxBytes)
-        throw new GradleException("Missing or oversized GSMArena specifications")
-
-    File assetsDir = file("${project.projectDir}/src/main/assets/devices")
-
-    if (!assetsDir.exists() && !assetsDir.mkdirs())
-        throw new GradleException("Failed to create assets dir")
-
-    File outFile = new File(assetsDir, "specifications.json")
-
-    println("Copying ${result.absolutePath}")
-    println("To ${outFile.absolutePath}")
-
-    def data = new groovy.json.JsonSlurper().parse(result)
-    if (!(data instanceof List) || data.isEmpty() || data.any {
-        !(it instanceof Map) || !(it._metadata instanceof Map) || !(it.phone_name ?: it._metadata.phone_name) ||
-                !it._metadata.review_url || !it._metadata.spec_url ||
-                !it.any { key, value -> key != '_metadata' && value instanceof Map && !value.isEmpty() }
-    }) throw new GradleException("Invalid specifications; keeping current device assets")
-
-    def temporary = Files.createTempFile(assetsDir.toPath(), "specifications-", ".tmp")
-    try {
-        Files.copy(result.toPath(), temporary, StandardCopyOption.REPLACE_EXISTING)
-        replaceDeviceAsset(temporary.toFile(), outFile)
-    } finally {
-        Files.deleteIfExists(temporary)
-    }
-
-    if (!outFile.exists() || outFile.length() == 0)
-        throw new GradleException("Copied file invalid: ${outFile}")
-
-    return outFile
+    return new File(projectRoot, "src/main/assets/devices/specifications.json")
 }
 ext.sha256Hex = { File file ->
     MessageDigest digest = MessageDigest.getInstance("SHA-256")

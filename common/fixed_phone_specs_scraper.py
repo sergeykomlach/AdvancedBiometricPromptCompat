@@ -14,7 +14,7 @@ from bs4 import BeautifulSoup, NavigableString, CData
 
 from fixed_phone_review_url_scraper import fingerprint, review_revision
 from gsmarena_http import BASE_DOMAIN, PoliteHttpClient, ScrapeError, validate_url
-from gsmarena_io import load_json, save_json, save_csv
+from gsmarena_io import exclusive_gsmarena_refresh, load_json, save_json, save_csv
 from gsmarena_review_policy import NonDeviceReview, non_device_reason, PROSE_ONLY_REVIEW_TITLES
 from gsmarena_cache import fetch_page
 
@@ -370,7 +370,8 @@ def schedule_rechecks(rows, review_checks, now, limit):
 
 def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
                           output_csv="gsmarena_specifications.csv", max_phones=None, delay=15,
-                          start_from=0, state_file=DEFAULT_STATE_FILE, client=None, *, force_refresh=False):
+                          start_from=0, state_file=DEFAULT_STATE_FILE, client=None, *, force_refresh=False,
+                          publish=None):
     if start_from < 0 or (max_phones is not None and max_phones < 1):
         raise ValueError("Invalid phone range")
     rows = read_phone_rows(csv_file)[start_from:]
@@ -510,6 +511,8 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
         raise ScrapeError("No specifications collected")
     save_specs_to_csv(all_specs, output_csv)
     complete = start_from == 0 and max_phones is None
+    if complete and publish is not None:
+        publish(output_file)
     if complete and force_refresh_id:
         state.pop("force_refresh_id", None)
         state.pop("force_audit_asset_sha256", None)
@@ -527,7 +530,8 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
 
 def main():
     try:
-        scrape_specs_from_csv("gsmarena_reviews.csv")
+        with exclusive_gsmarena_refresh():
+            scrape_specs_from_csv("gsmarena_reviews.csv")
         return 0
     except (ScrapeError, OSError, ValueError) as exc:
         print(f"Scrape failed: {exc}", file=sys.stderr)

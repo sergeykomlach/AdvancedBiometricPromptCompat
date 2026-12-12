@@ -1,18 +1,21 @@
-"""Gradle entry point: one paced HTTP session across review discovery and specifications."""
+"""Refresh GSMArena specifications and optionally publish the Android asset."""
+import argparse
 import hashlib
 import json
 import os
 import sys
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 
 from fixed_phone_review_url_scraper import (
     DEFAULT_BASE_URL, has_fresh_full_scan, load_existing_reviews, review_revision, scrape_gsmarena_reviews, save_to_csv,
 )
-from fixed_phone_specs_scraper import load_existing_specs, scrape_specs_from_csv, standalone_device_reference
+from fixed_phone_specs_scraper import (load_existing_specs, scrape_specs_from_csv, standalone_device_reference,
+                                       valid_specification)
 from gsmarena_device_specs import refresh_device_specs
 from gsmarena_http import PoliteHttpClient, ScrapeError
-from gsmarena_io import load_json, save_json
+from gsmarena_io import atomic_write, exclusive_gsmarena_refresh, load_json, save_json
 
 
 def _merge_device_publication(current, published, asset_bytes, publication_sha, device_output,
@@ -70,8 +73,27 @@ def _spec_source(metadata):
     return spec_url
 
 
-def run(output_dir=".", client=None):
+def _publish_specs(source, *, asset, max_bytes):
+    with source.open("rb") as stream:
+        payload = stream.read(max_bytes + 1)
+    if len(payload) > max_bytes:
+        raise ScrapeError(f"GSMArena specifications exceed {max_bytes} bytes")
+    records = json.loads(payload)
+    if not isinstance(records, list) or not records or any(not valid_specification(row) for row in records):
+        raise ScrapeError("Invalid GSMArena specifications")
+    asset.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(asset, lambda stream: stream.write(payload), mode="wb")
+
+
+def run(output_dir=".", client=None, *, asset_max_bytes=None):
+    if asset_max_bytes is not None and asset_max_bytes <= 0:
+        raise ScrapeError("Asset publication requires a positive byte limit")
     root = Path(output_dir)
+    with exclusive_gsmarena_refresh(root):
+        return _run_locked(root, client, asset_max_bytes)
+
+
+def _run_locked(root, client, asset_max_bytes):
     output = root / "gsmarena_specifications.json"
     device_output = root / "gsmarena_device_specifications.json"
     asset = root / "src/main/assets/devices/specifications.json"
@@ -80,20 +102,22 @@ def run(output_dir=".", client=None):
     full_index = os.environ.get("GSMARENA_FULL_INDEX") == "1"
     specs_only_override = os.environ.get("GSMARENA_SPECS_ONLY")
     specs_only = not (force_refresh or full_index) if specs_only_override is None else specs_only_override == "1"
+    publish = (partial(_publish_specs, asset=asset, max_bytes=asset_max_bytes)
+               if asset_max_bytes is not None else None)
     if specs_only:
         source = asset
         if not source.exists():
             if load_json(specs_state_file, dict).get("complete") is False:
                 raise ScrapeError("An unfinished review audit cannot seed the device specification refresh")
             source = output
-        with nullcontext(client) if client is not None else PoliteHttpClient() as http:
-            return refresh_device_specs(
-                source_file=source,
-                output_file=device_output,
-                output_csv=root / "gsmarena_device_specifications.csv",
-                state_file=root / "gsmarena_device_specs_state.sqlite3",
-                client=http,
-            )
+        return refresh_device_specs(
+            source_file=source,
+            output_file=device_output,
+            output_csv=root / "gsmarena_device_specifications.csv",
+            state_file=root / "gsmarena_device_specs_state.sqlite3",
+            client=client,
+            publish=publish,
+        )
 
     review_json = root / "gsmarena_reviews.json"
     reviews_state_file = root / "gsmarena_reviews_state.json"
@@ -161,16 +185,20 @@ def run(output_dir=".", client=None):
         return scrape_specs_from_csv(
             review_csv, output_file=output,
             output_csv=root / "gsmarena_specifications.csv", state_file=specs_state_file,
-            client=http, force_refresh=force_refresh)
+            client=http, force_refresh=force_refresh, publish=publish)
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--asset-max-bytes", "--device-asset-max-bytes", type=int,
+                        help="Publish the result to Android assets with this byte limit")
+    args = parser.parse_args(argv)
     try:
-        results = run()
-        print(f"Scrape completed: {len(results)} specifications available for copying")
+        results = run(asset_max_bytes=args.asset_max_bytes)
+        print(f"Scrape completed: {len(results)} specifications")
         return 0
     except (ScrapeError, OSError, ValueError) as exc:
-        print(f"Scrape failed; assets must not be replaced: {exc}", file=sys.stderr)
+        print(f"Scrape failed: {exc}", file=sys.stderr)
         return 1
 
 
