@@ -71,12 +71,10 @@ internal fun faceLivenessRollTransform(
     if (!rollDegrees.isFinite()) return null
     val angle = Math.toRadians(rollDegrees.toDouble())
     val radius = crop.width() / 2.0 * (abs(cos(angle)) + abs(sin(angle)))
-    val x = crop.exactCenterX()
-    val y = crop.exactCenterY()
-    // Keep padded corners out of the brightness and sharpness checks.
-    if (x - radius < 0 || x + radius > frameWidth || y - radius < 0 || y + radius > frameHeight) {
-        return null
-    }
+    if (2.0 * radius > minOf(frameWidth, frameHeight)) return null
+    // Move the rotated square inward just as the axis-aligned crop is moved at the frame edge.
+    val x = crop.exactCenterX().toDouble().coerceIn(radius, frameWidth - radius).toFloat()
+    val y = crop.exactCenterY().toDouble().coerceIn(radius, frameHeight - radius).toFloat()
     val size = FaceAntiSpoofing.INPUT_IMAGE_SIZE
     val scale = size.toFloat() / crop.width()
     return Matrix().apply {

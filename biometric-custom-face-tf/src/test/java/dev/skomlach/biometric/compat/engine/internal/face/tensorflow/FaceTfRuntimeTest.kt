@@ -2,96 +2,143 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 class FaceTfRuntimeTest {
+    private val gpu = FaceTfInferenceThread("FaceTfRuntimeTestGpu")
+
     @Test
-    fun delegateLifecycleRemainsOnOneThreadAcrossCallers() {
-        val events = ArrayList<Pair<String, Thread>>()
+    fun slowGpuStartupLeavesCpuReadyAndRetirementDisposesTheLateModel() {
+        val compiling = CountDownLatch(1)
+        val finishCompilation = CountDownLatch(1)
+        val released = CountDownLatch(1)
         val runtime = FaceTfInference.call {
-            events += "open delegate" to Thread.currentThread()
             FaceTfRuntime(
+                openCpu = { AutoCloseable {} },
+                gpuWorker = gpu,
                 openGpu = {
-                    FaceTfSession.openGpu(AutoCloseable {
-                        events += "close delegate" to Thread.currentThread()
-                    }) {
-                        events += "open interpreter" to Thread.currentThread()
-                        AutoCloseable { events += "close interpreter" to Thread.currentThread() }
-                    }
-                },
-                openCpu = { error("GPU unexpectedly lost") }
+                    compiling.countDown()
+                    check(finishCompilation.await(5, TimeUnit.SECONDS))
+                    AutoCloseable { released.countDown() }
+                }
             )
         }
-        val inference = FutureTask<Unit> {
+        try {
+            assertTrue(compiling.await(5, TimeUnit.SECONDS))
+            val cpuResult = FutureTask {
+                FaceTfInference.call {
+                    runtime.evaluate { "ready" }.also { runtime.close() }
+                }
+            }
+            Thread(cpuResult, "FaceTfRuntimeTestCaller").start()
+            assertEquals(FaceTfResult("ready", TfBackend.CPU), cpuResult.get(2, TimeUnit.SECONDS))
+        } finally {
+            finishCompilation.countDown()
+            FaceTfInference.call { runtime.close() }
+        }
+        assertTrue(released.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun gpuModelStaysOnItsOwnerAndInvocationFailureUsesExistingCpu() {
+        val operations = CopyOnWriteArrayList<String>()
+        val gpuThreads = CopyOnWriteArrayList<Thread>()
+        class Model(val backend: TfBackend) : AutoCloseable {
+            override fun close() {
+                operations += "close $backend"
+                if (backend == TfBackend.GPU) gpuThreads += Thread.currentThread()
+            }
+        }
+        val runtime = FaceTfInference.call {
+            FaceTfRuntime(
+                openCpu = { operations += "open CPU"; Model(TfBackend.CPU) },
+                gpuWorker = gpu,
+                openGpu = {
+                    operations += "open GPU"
+                    gpuThreads += Thread.currentThread()
+                    Model(TfBackend.GPU)
+                }
+            )
+        }
+        try {
+            gpu.call { }
             FaceTfInference.call {
-                runtime.run { events += "invoke" to Thread.currentThread() }
-            }
-        }
-        Thread(inference, "FaceTfTestCaller").start()
-        inference.get(5, TimeUnit.SECONDS)
-        FaceTfInference.call { runtime.close() }
-
-        assertEquals(
-            listOf("open delegate", "open interpreter", "invoke", "close interpreter", "close delegate"),
-            events.map { it.first }
-        )
-        events.forEach { assertSame(events.first().second, it.second) }
-    }
-
-    @Test
-    fun failedGpuInitializationReleasesDelegateBeforeOpeningSameModelOnCpu() {
-        val events = ArrayList<String>()
-        FaceTfInference.call {
-            FaceTfRuntime(
-                openGpu = {
-                    FaceTfSession.openGpu(AutoCloseable { events += "close GPU delegate" }) {
-                        error("GPU model initialization failed")
+                assertEquals(TfBackend.GPU, runtime.backend)
+                val score = runtime.evaluate {
+                    operations += "invoke ${it.backend}"
+                    if (it.backend == TfBackend.GPU) {
+                        gpuThreads += Thread.currentThread()
+                        error("GPU invocation failed")
                     }
-                },
-                openCpu = {
-                    events += "open CPU model"
-                    AutoCloseable { events += "close CPU model" }
-                }
-            ).use { runtime -> runtime.run { events += "evaluate model on CPU" } }
-        }
-        assertEquals(
-            listOf("close GPU delegate", "open CPU model", "evaluate model on CPU", "close CPU model"),
-            events
-        )
-    }
-
-    @Test
-    fun failedGpuInvocationRetriesCpuAndReturnsTheLivenessModelsDecision() {
-        val events = ArrayList<String>()
-        class LivenessModel(val backend: String) : AutoCloseable {
-            override fun close() { events += "close $backend model" }
-        }
-
-        FaceTfInference.call {
-            FaceTfRuntime(
-                openGpu = {
-                    FaceTfSession.openGpu(AutoCloseable { events += "close GPU delegate" }) {
-                        LivenessModel("GPU")
-                    }
-                },
-                openCpu = {
-                    events += "open CPU model"
-                    LivenessModel("CPU")
-                }
-            ).use { runtime ->
-                assertEquals(0.8f, runtime.run { model ->
-                    events += "invoke ${model.backend}"
-                    check(model.backend == "CPU") { "GPU invocation failed" }
                     0.8f
-                }, 0f)
-                assertEquals("CPU", runtime.run { it.backend })
+                }
+                assertEquals(FaceTfResult(0.8f, TfBackend.CPU), score)
+                assertEquals(TfBackend.CPU, runtime.backend)
             }
+        } finally {
+            FaceTfInference.call { runtime.close() }
+            gpu.call { }
         }
-        assertEquals(
-            listOf("invoke GPU", "close GPU model", "close GPU delegate", "open CPU model", "invoke CPU", "close CPU model"),
-            events
-        )
+        assertEquals(1, operations.count { it == "open CPU" })
+        assertEquals(1, operations.count { it == "close GPU" })
+        assertEquals(3, gpuThreads.size)
+        gpuThreads.forEach { assertSame(gpuThreads.first(), it) }
+    }
+
+    @Test
+    fun failedGpuInitializationLeavesCpuAsTheOnlyBackend() {
+        val failures = CopyOnWriteArrayList<Throwable>()
+        val runtime = FaceTfInference.call {
+            FaceTfRuntime(
+                openCpu = { AutoCloseable {} },
+                gpuWorker = gpu,
+                openGpu = { error("GPU initialization failed") },
+                onGpuFailure = failures::add
+            )
+        }
+        try {
+            gpu.call { }
+            assertEquals(1, failures.size)
+            assertEquals(TfBackend.CPU, FaceTfInference.call { runtime.evaluate { 0.2f } }.backend)
+        } finally {
+            FaceTfInference.call { runtime.close() }
+        }
+    }
+
+    @Test
+    fun busyGpuWorkerRunsTheCurrentFrameOnCpuWithoutDisablingGpu() {
+        val compiling = CountDownLatch(1)
+        val finishCompilation = CountDownLatch(1)
+        val runtime = FaceTfInference.call {
+            FaceTfRuntime(
+                openCpu = { AutoCloseable {} },
+                gpuWorker = gpu,
+                openGpu = { AutoCloseable {} }
+            )
+        }
+        try {
+            gpu.call { }
+            gpu.execute {
+                compiling.countDown()
+                check(finishCompilation.await(5, TimeUnit.SECONDS))
+            }
+            assertTrue(compiling.await(5, TimeUnit.SECONDS))
+            val frame = FutureTask { FaceTfInference.call { runtime.evaluate { 0.2f } } }
+            Thread(frame, "FaceTfRuntimeTestCaller").start()
+            assertEquals(TfBackend.CPU, frame.get(2, TimeUnit.SECONDS).backend)
+            assertEquals(TfBackend.GPU, runtime.backend)
+            finishCompilation.countDown()
+            gpu.call { }
+            assertEquals(TfBackend.GPU, FaceTfInference.call { runtime.evaluate { 0.2f } }.backend)
+        } finally {
+            finishCompilation.countDown()
+            FaceTfInference.call { runtime.close() }
+            gpu.call { }
+        }
     }
 }

@@ -53,6 +53,14 @@ Intel section of the converter's notice ship as `tf_bio/intel0095.LICENSE.txt` a
 `tf_bio/intel0095.NOTICE.txt`. They are also included under `META-INF/third-party-licenses/`
 in the AAR and documentation JAR as `INTEL-APACHE-2.0.txt` and `INTEL-MODEL-NOTICE.txt`.
 
+FaceTF also bundles an Apache-2.0 GPU overlay, `tf_bio/intel0095_gpu_prelu.patch`.
+It expands 48 scalar PReLU slope tensors by repeating their original Float32 values
+across activation channels. The stock model and embedding format are preserved.
+`python scripts/generate-intel0095-gpu-patch.py --check` verifies the overlay from the
+pinned upstream conversion. Its SHA-256 is
+`5531889efa4b5c6c11b3c7d71dcfb000fe866087b53a59d861bfcda5308c2316`, and the resulting
+GPU graph SHA-256 is `f9eb9d5829943cb6734f9e36193f8b5cb89e556331ba77fa4b1044a734ba43a7`.
+
 The conversion takes `FLOAT32` RGB in `[-1, 1]` with shape `[1, 128, 128, 3]` and returns
 `FLOAT32` embeddings of shape `[1, 256]`. The matcher L2-normalizes the vectors and uses the
 [five-landmark crop](https://docs.openvino.ai/2023.3/omz_models_model_face_reidentification_retail_0095.html).
@@ -69,3 +77,16 @@ When legacy profiles are present the flow asks for the system screen lock, then 
 staged enrollment with Intel. Canceling or failing the new enrollment preserves the legacy
 records. Matching, enrollment counts, and lockout for the Intel model use its own store.
 Lockout counters in the previous store are preserved with the legacy records.
+
+## Legacy LiteRT compatibility data
+
+`tf_bio/legacy_gpu_compatibility.bin` preserves the device rules the FaceTF performance
+profile used with the TensorFlow Authors' Apache-2.0 LiteRT 1.4.2 GPU delegate.
+The bytes come from the published
+[`com.google.ai.edge.litert:litert-gpu:1.4.2` AAR](https://maven.google.com/web/index.html#com.google.ai.edge.litert:litert-gpu:1.4.2)
+with SHA-256 `8ab4874ed6d1e028e2e4640176c35af6e92fcec4d1d8fbbb12dd9a38196eb224`.
+Read 132,604 bytes from offset 388,624 in `jni/arm64-v8a/libtensorflowlite_gpu_jni.so`
+to reproduce the snapshot, with SHA-256
+`30d5f4a5a98e82c2f2a9d67ab8b5a0459a64464d022e27af484a09e05c321d20`.
+The AAR's license ships as `tf_bio/legacy_gpu_compatibility.LICENSE.txt`. The snapshot
+only informs profile selection. Inference uses LiteRT 2.4.2 and its CPU fallback.

@@ -21,7 +21,10 @@ class MavenConsumerFixture {
     private static final Map<String, String> FACE_TF_HASHES = [
             'intel0095_float32.tflite': '0dd1addf3b165e61b1f1a1a957eeeaf1b9ce0c33472d48faa52b92a4fc9a83a0',
             'intel0095.LICENSE.txt': 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
-            'intel0095.NOTICE.txt': '6be355984a8196e0f6a14df090e780d2168b4ac341e2a5fcebaef9efc81e7568',
+            'intel0095.NOTICE.txt': 'a3aa97490af3766df7a781a7b44eb1aaad379cb5ed11b9727d1531278eb61afc',
+            'intel0095_gpu_prelu.patch': '5531889efa4b5c6c11b3c7d71dcfb000fe866087b53a59d861bfcda5308c2316',
+            'legacy_gpu_compatibility.bin': '30d5f4a5a98e82c2f2a9d67ab8b5a0459a64464d022e27af484a09e05c321d20',
+            'legacy_gpu_compatibility.LICENSE.txt': '71c6915d04265772a0339bed47276942c678b45cc01534210ebe6984fd1aec65',
             'minifasnet_v2.tflite': '4ff758f470b757d9005b418c9978693f09b8f2a5e7b7ee848c160db21208e1b2',
             'minifasnet_v2.LICENSE.txt': 'daf94bf1dc9cc5700fe5af2c7c0cbd1836e70d509ed78fd0bebef7432edee6fb',
             'FaceAntiSpoofing.tflite': 'a980757d55e2835aff69f2fa9b04914e21d426dd8a43588c2982d50e8038ec02',

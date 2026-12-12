@@ -43,8 +43,11 @@ class IntelFaceProfileStorageTest {
         val intelNamespace = TFLiteObjectDetectionAPIModel.INTEL_STORAGE_NAME
         val previousLegacy = cache.put(legacyNamespace, legacy)
         val previousIntel = cache.put(intelNamespace, intel)
-        val model = TFLiteObjectDetectionAPIModel::class.java.getDeclaredConstructor(FaceEmbeddingSpace::class.java)
-            .apply { isAccessible = true }.newInstance(FaceEmbeddingSpace.INTEL)
+        val model = TFLiteObjectDetectionAPIModel::class.java.getDeclaredConstructor(
+            FaceEmbeddingSpace::class.java,
+            Float::class.javaPrimitiveType,
+            Float::class.javaPrimitiveType
+        ).apply { isAccessible = true }.newInstance(FaceEmbeddingSpace.INTEL, 0.98f, 0.08f)
 
         fun recognition(dimensions: Int) =
             SimilarityClassifier.Recognition("id", "Face", 0f, RectF()).also {

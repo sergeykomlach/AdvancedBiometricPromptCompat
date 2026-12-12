@@ -135,7 +135,8 @@ try {
     }
 
     def faceAssetDir = 'assets/tf_bio/'
-    def faceAssets = ['intel0095_float32.tflite', 'intel0095.LICENSE.txt', 'intel0095.NOTICE.txt',
+    def faceAssets = ['intel0095_float32.tflite', 'intel0095.LICENSE.txt', 'intel0095.NOTICE.txt', 'intel0095_gpu_prelu.patch',
+                      'legacy_gpu_compatibility.bin', 'legacy_gpu_compatibility.LICENSE.txt',
                       'minifasnet_v2.tflite', 'minifasnet_v2.LICENSE.txt',
                       'FaceAntiSpoofing.tflite', 'FaceAntiSpoofing.LICENSE.txt'].collectEntries { name ->
         [("${faceAssetDir}$name".toString()): new File("biometric-custom-face-tf/src/main/$faceAssetDir$name").bytes]

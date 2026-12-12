@@ -37,12 +37,9 @@ dependencies {
     implementation project(":" + libArtifactId_biometric)
     implementation libs.androidx.appcompat
     implementation libs.material
-    implementation(libs.tensorflow.lite) { changing = true }
     implementation libs.face.detection
     implementation libs.litert
-    implementation libs.litert.support
     implementation libs.litert.gpu
-    implementation libs.litert.gpu.api
     testImplementation libs.junit
     testImplementation libs.robolectric
     testImplementation libs.json

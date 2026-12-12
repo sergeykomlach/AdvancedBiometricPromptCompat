@@ -60,4 +60,16 @@ class FaceAntiSpoofingWindowTest {
         assertEquals(true, isFaceLivenessAccepted(FaceAntiSpoofingDecision.UNAVAILABLE, false))
         assertEquals(true, isFaceLivenessAccepted(FaceAntiSpoofingDecision.PASS, true))
     }
+
+    @Test fun mixedGpuWindowNearMeanCutoffRequiresFreshCpuEvidence() {
+        val window = FaceAntiSpoofingWindow(4, 3, 0.085f)
+        for (score in listOf(0.05f, 0.05f, 0.1899f)) {
+            assertEquals(FaceAntiSpoofingDecision.PENDING, window.add(score, TfBackend.GPU))
+        }
+        val decision = window.add(0.05f, TfBackend.CPU)
+        assertEquals(FaceAntiSpoofingDecision.RETRY_ON_CPU, decision)
+        assertEquals(false, isFaceLivenessAccepted(decision, required = false))
+        repeat(2) { assertEquals(FaceAntiSpoofingDecision.PENDING, window.add(0.05f)) }
+        assertEquals(FaceAntiSpoofingDecision.PASS, window.add(0.05f))
+    }
 }

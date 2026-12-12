@@ -4,22 +4,58 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 
-/** The GPU delegate must be created, invoked and closed on the same OS thread. */
-internal object FaceTfInference {
+/** A native model stays on the thread that created it. */
+internal class FaceTfInferenceThread(name: String) {
     @Volatile private var owner: Thread? = null
+    private val queueLock = Any()
+    private var pending = 0
     private val executor = Executors.newSingleThreadExecutor { task ->
-        Thread(task, "FaceTfInference").apply {
+        Thread(task, name).apply {
             isDaemon = true
             owner = this
         }
     }
 
-    fun execute(action: () -> Unit) = executor.execute(action)
+    fun execute(action: () -> Unit) = synchronized(queueLock) {
+        pending++
+        executor.execute {
+            try {
+                action()
+            } finally {
+                finishTask()
+            }
+        }
+    }
 
     fun <T> call(action: () -> T): T {
         if (Thread.currentThread() === owner) return action()
-        val task = FutureTask { action() }
+        return await(checkNotNull(submit(action, onlyIfIdle = false)))
+    }
+
+    fun <T : Any> tryCall(action: () -> T): T? {
+        if (Thread.currentThread() === owner) return action()
+        return submit(action, onlyIfIdle = true)?.let(::await)
+    }
+
+    private fun <T> submit(action: () -> T, onlyIfIdle: Boolean): FutureTask<T>? = synchronized(queueLock) {
+        if (onlyIfIdle && pending != 0) return null
+        val task = FutureTask {
+            try {
+                action()
+            } finally {
+                finishTask()
+            }
+        }
+        pending++
         executor.execute(task)
+        task
+    }
+
+    private fun finishTask() {
+        synchronized(queueLock) { pending-- }
+    }
+
+    private fun <T> await(task: FutureTask<T>): T {
         var interrupted = false
         try {
             // The caller's model buffers must stay owned until native invocation returns.
@@ -38,33 +74,70 @@ internal object FaceTfInference {
     }
 }
 
-/** Accessed only on [FaceTfInference]. A failed GPU attempt retries the same model on CPU. */
+internal val FaceTfInference = FaceTfInferenceThread("FaceTfInference")
+internal val FaceTfRecognitionGpu = FaceTfInferenceThread("FaceTfRecognitionGpu")
+internal val FaceTfLivenessGpu = FaceTfInferenceThread("FaceTfLivenessGpu")
+
+internal data class FaceTfResult<T>(val value: T, val backend: TfBackend)
+
+/** CPU readiness and cancellation stay independent of GPU startup. */
 internal class FaceTfRuntime<Model : AutoCloseable>(
-    openGpu: (() -> FaceTfSession<Model>?)? = null,
-    private val openCpu: () -> Model,
+    openCpu: () -> Model,
+    private val gpuWorker: FaceTfInferenceThread? = null,
+    openGpu: (() -> Model)? = null,
     private val onGpuFailure: (Throwable) -> Unit = {}
 ) : AutoCloseable {
-    private var session: FaceTfSession<Model>? =
-        openGpu?.let { recoverGpuFailure(it) } ?: FaceTfSession(openCpu())
+    private var cpu: Model? = openCpu()
+    private val gpuLock = Any()
+    @Volatile private var gpu: Model? = null
+    private var allowGpu = openGpu != null
 
-    fun <Result> run(invoke: (Model) -> Result): Result {
-        val current = checkNotNull(session) { "FaceTF model is closed" }
-        if (current.delegate == null) return invoke(current.model)
-        return try {
-            invoke(current.model)
-        } catch (error: RuntimeException) {
-            retryOnCpu(error, invoke)
-        } catch (error: LinkageError) {
-            retryOnCpu(error, invoke)
+    init {
+        if (openGpu != null) {
+            checkNotNull(gpuWorker).execute {
+                if (!synchronized(gpuLock) { allowGpu }) return@execute
+                val candidate = recoverGpuFailure(openGpu) ?: return@execute
+                val installed = synchronized(gpuLock) {
+                    if (allowGpu) {
+                        gpu = candidate
+                        true
+                    } else false
+                }
+                if (!installed) recoverGpuFailure { candidate.close() }
+            }
         }
     }
 
-    private fun <Result> retryOnCpu(error: Throwable, invoke: (Model) -> Result): Result {
-        onGpuFailure(error)
-        recoverGpuFailure { close() }
-        val cpu = openCpu()
-        session = FaceTfSession(cpu)
-        return invoke(cpu)
+    val backend: TfBackend get() = if (gpu != null) TfBackend.GPU else TfBackend.CPU
+
+    fun <T> evaluate(invoke: (Model) -> T): FaceTfResult<T> {
+        val current = gpu
+        if (current != null) {
+            try {
+                checkNotNull(gpuWorker).tryCall { FaceTfResult(invoke(current), TfBackend.GPU) }
+                    ?.let { return it }
+            } catch (error: RuntimeException) {
+                disableGpu()
+                onGpuFailure(error)
+            } catch (error: LinkageError) {
+                disableGpu()
+                onGpuFailure(error)
+            }
+        }
+        return FaceTfResult(runCpu(invoke), TfBackend.CPU)
+    }
+
+    fun <T> runCpu(invoke: (Model) -> T): T =
+        invoke(checkNotNull(cpu) { "FaceTF model is closed" })
+
+    fun disableGpu() {
+        val previous = synchronized(gpuLock) {
+            allowGpu = false
+            gpu.also { gpu = null }
+        }
+        if (previous != null) checkNotNull(gpuWorker).execute {
+            recoverGpuFailure { previous.close() }
+        }
     }
 
     private fun <Result> recoverGpuFailure(action: () -> Result): Result? {
@@ -80,27 +153,9 @@ internal class FaceTfRuntime<Model : AutoCloseable>(
     }
 
     override fun close() {
-        val current = session ?: return
-        session = null
-        current.delegate.use { current.model.close() }
-    }
-}
-
-internal class FaceTfSession<Model : AutoCloseable>(
-    val model: Model,
-    val delegate: AutoCloseable? = null
-) {
-    companion object {
-        fun <Delegate : AutoCloseable, Model : AutoCloseable> openGpu(
-            delegate: Delegate,
-            open: (Delegate) -> Model
-        ): FaceTfSession<Model> {
-            try {
-                return FaceTfSession(open(delegate), delegate)
-            } catch (error: Throwable) {
-                runCatching { delegate.close() }.exceptionOrNull()?.let(error::addSuppressed)
-                throw error
-            }
-        }
+        disableGpu()
+        val current = cpu ?: return
+        cpu = null
+        current.close()
     }
 }

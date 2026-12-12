@@ -1,9 +1,11 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import android.graphics.Rect
+import android.graphics.Matrix
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -59,7 +61,25 @@ class FaceLivenessCropTest {
     }
 
     @Test
-    fun rotatedCropThatWouldNeedPaddingIsNotSentToTheModel() {
-        assertNull(faceLivenessRollTransform(Rect(0, 300, 240, 540), 720, 1280, 15f))
+    fun rotatedQualityCropShiftsInwardWithoutPaddingAtEitherEdge() {
+        for (crop in listOf(Rect(0, 0, 240, 240), Rect(480, 1040, 720, 1280))) {
+            val transform = checkNotNull(faceLivenessRollTransform(crop, 720, 1280, 15f))
+            val inverse = Matrix()
+            assertTrue(transform.invert(inverse))
+            val corners = floatArrayOf(0f, 0f, 256f, 0f, 256f, 256f, 0f, 256f)
+            inverse.mapPoints(corners)
+            for (index in corners.indices step 2) {
+                assertTrue(corners[index] in -0.001f..720.001f)
+                assertTrue(corners[index + 1] in -0.001f..1280.001f)
+            }
+            val center = floatArrayOf(crop.exactCenterX(), crop.exactCenterY())
+            transform.mapPoints(center)
+            assertTrue(center.all { it in 0f..256f })
+        }
+    }
+
+    @Test
+    fun rotatedQualityCropTooLargeToFitStillFails() {
+        assertNull(faceLivenessRollTransform(Rect(0, 280, 720, 1000), 720, 1280, 15f))
     }
 }

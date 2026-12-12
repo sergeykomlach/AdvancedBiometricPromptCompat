@@ -34,3 +34,11 @@ when an app calls a face embedding method.
 It replaces mobilefacenet.tflite (sirius-ai/MobileFaceNet_TF, trained on
 InsightFace MS1M-V2, non-commercial research use only), which this package no
 longer uses or publishes.
+
+ADVANCEDBIOMETRICPROMPTCOMPAT GPU OVERLAY (Apache License, Version 2.0)
+--------------------------------------------------------------------------------
+
+The separately distributed intel0095_gpu_prelu.patch changes the shape of 48
+scalar PReLU slopes to one equal coefficient per activation channel. The
+overlay repeats each original Float32 value exactly and leaves the original
+model file, inputs, outputs and all other computation intact.

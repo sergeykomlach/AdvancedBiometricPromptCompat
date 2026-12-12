@@ -9,6 +9,7 @@ import kotlin.math.abs
 
 internal const val MINI_FAS_NET_INPUT_SIZE = 80
 internal const val MINI_FAS_NET_MAX_SPOOF_SCORE = 0.085f
+internal const val MINI_FAS_NET_GPU_SCORE_TOLERANCE = 0.0001f
 private const val FACE_CROP_SCALE = 2.7
 private const val PROBABILITY_SUM_TOLERANCE = 0.001f
 

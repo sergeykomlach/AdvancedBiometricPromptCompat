@@ -11,6 +11,17 @@ class FaceEmbeddingSpaceTest {
     private val intel = FaceEmbeddingSpace.INTEL
 
     @Test
+    fun gpuDistanceNearTheMatchLockoutOrIdentityBoundaryRequiresCpu() {
+        val maximum = 0.98f
+        val grace = 0.10f
+        assertTrue(intelMatchNeedsCpu(0.97995f, 1.3f, maximum, grace))
+        assertTrue(intelMatchNeedsCpu(1.08005f, 1.3f, maximum, grace))
+        assertTrue(intelMatchNeedsCpu(0.6f, 0.60015f, maximum, grace))
+        assertFalse(intelMatchNeedsCpu(0.6f, 0.601f, maximum, grace))
+        assertFalse(intelMatchNeedsCpu(1.3f, Float.POSITIVE_INFINITY, maximum, grace))
+    }
+
+    @Test
     fun rgbChannelNormalizationAndUnitVectorsFollowTheIntelContract() {
         assertEquals(-1f, intel.normalizeChannel(0), 0f)
         assertEquals(1f, intel.normalizeChannel(255), 0f)

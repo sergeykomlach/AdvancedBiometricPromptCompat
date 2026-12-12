@@ -4,6 +4,7 @@ import android.content.res.AssetManager
 import android.graphics.Bitmap
 import androidx.core.graphics.scale
 import dev.skomlach.common.logging.LogCat
+import dev.skomlach.common.misc.HexUtils
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.FileInputStream
@@ -12,6 +13,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
+import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -21,7 +23,8 @@ class FaceAntiSpoofing private constructor(
     private val assetManager: AssetManager,
     private val selection: TfBackendSelection,
     private val cpuThreads: Int?,
-    private val model: Model
+    private val model: Model,
+    private val spoofThreshold: Float
 ) {
 
     companion object {
@@ -33,6 +36,8 @@ class FaceAntiSpoofing private constructor(
         const val LAPLACE_THRESHOLD: Int = 50
         const val LAPLACIAN_THRESHOLD: Int = 1000
         private const val MODEL_INIT_TIMEOUT_MS = 3_000L
+        private const val MINI_FAS_NET_SHA256 =
+            "4ff758f470b757d9005b418c9978693f09b8f2a5e7b7ee848c160db21208e1b2"
 
         @Throws(IOException::class)
         private fun loadModelFile(assets: AssetManager, modelFilename: String): MappedByteBuffer {
@@ -53,13 +58,15 @@ class FaceAntiSpoofing private constructor(
         fun create(
             assetManager: AssetManager,
             selection: TfBackendSelection
-        ): FaceAntiSpoofing = FaceAntiSpoofing(assetManager, selection, null, Model.LEGACY)
+        ): FaceAntiSpoofing = FaceAntiSpoofing(assetManager, selection, null, Model.LEGACY, THRESHOLD)
 
         internal fun createManaged(
             assetManager: AssetManager,
             selection: TfBackendSelection,
-            cpuThreads: Int?
-        ): FaceAntiSpoofing = FaceAntiSpoofing(assetManager, selection, cpuThreads, Model.MINI_FAS_NET_V2)
+            cpuThreads: Int?,
+            spoofThreshold: Float
+        ): FaceAntiSpoofing =
+            FaceAntiSpoofing(assetManager, selection, cpuThreads, Model.MINI_FAS_NET_V2, spoofThreshold)
     }
 
     private enum class Model(val assetPath: String, val inputSize: Int) {
@@ -67,7 +74,7 @@ class FaceAntiSpoofing private constructor(
         MINI_FAS_NET_V2("tf_bio/minifasnet_v2.tflite", MINI_FAS_NET_INPUT_SIZE)
     }
 
-    @Volatile private var runtime: FaceTfRuntime<Interpreter>? = null
+    @Volatile private var runtime: FaceTfRuntime<Inference>? = null
     private val interpreterLock = Any()
     private var closed = false
     private val imgData: ByteBuffer = ByteBuffer.allocateDirect(
@@ -77,7 +84,6 @@ class FaceAntiSpoofing private constructor(
     }
     private val intValues = IntArray(model.inputSize * model.inputSize)
     private val legacyOutputs = if (model == Model.LEGACY) LegacyOutputs() else null
-    private val probabilities = if (model == Model.MINI_FAS_NET_V2) Array(1) { FloatArray(3) } else null
     private val initLatch = CountDownLatch(1)
 
     @Volatile
@@ -91,33 +97,23 @@ class FaceAntiSpoofing private constructor(
         FaceTfInference.execute {
             try {
                 synchronized(interpreterLock) { if (closed) return@execute }
-                val created = TfLiteBackendHelper.openInterpreter(
-                    loadModelFile(assetManager, model.assetPath),
-                    selection,
-                    cpuThreads
+                val modelFile = loadModelFile(assetManager, model.assetPath)
+                if (model == Model.MINI_FAS_NET_V2) {
+                    val digest = MessageDigest.getInstance("SHA-256").apply { update(modelFile.asReadOnlyBuffer()) }
+                    check(HexUtils.bytesToHex(digest.digest()).equals(MINI_FAS_NET_SHA256, ignoreCase = true)) {
+                        "Unexpected MiniFASNetV2 model"
+                    }
+                }
+                val created = FaceTfRuntime(
+                    gpuWorker = FaceTfLivenessGpu,
+                    openGpu = if (model == Model.MINI_FAS_NET_V2 && selection.backend == TfBackend.GPU) {
+                        { openVerifiedGpu(modelFile) }
+                    } else null,
+                    openCpu = { openCpu(modelFile) },
+                    onGpuFailure = { LogCat.logException(it) }
                 )
-                try {
-                    if (model == Model.MINI_FAS_NET_V2) {
-                        created.run { interpreter ->
-                            check(interpreter.inputTensorCount == 1 && interpreter.outputTensorCount == 1) {
-                                "Unexpected MiniFASNetV2 tensor count"
-                            }
-                            val input = interpreter.getInputTensor(0)
-                            val output = interpreter.getOutputTensor(0)
-                            check(
-                                input.dataType() == DataType.FLOAT32 &&
-                                    input.shape().contentEquals(intArrayOf(1, 3, model.inputSize, model.inputSize)) &&
-                                    output.dataType() == DataType.FLOAT32 &&
-                                    output.shape().contentEquals(intArrayOf(1, 3))
-                            ) { "Unexpected MiniFASNetV2 tensor format" }
-                        }
-                    }
-                    synchronized(interpreterLock) {
-                        if (closed) created.close() else runtime = created
-                    }
-                } catch (error: Throwable) {
-                    runCatching { created.close() }.exceptionOrNull()?.let(error::addSuppressed)
-                    throw error
+                synchronized(interpreterLock) {
+                    if (closed) created.close() else runtime = created
                 }
             } catch (t: Throwable) {
                 initializationError = t
@@ -125,6 +121,90 @@ class FaceAntiSpoofing private constructor(
             } finally {
                 initLatch.countDown()
             }
+        }
+    }
+
+    private interface Inference : AutoCloseable {
+        fun score(input: ByteBuffer): Float
+    }
+
+    private fun openCpu(modelFile: ByteBuffer): Inference {
+        val threads = TfLiteBackendHelper.cpuThreadCount(selection, cpuThreads)
+        val buffer = modelFile.asReadOnlyBuffer().order(ByteOrder.nativeOrder())
+        val interpreter = Interpreter(buffer, Interpreter.Options().setNumThreads(threads))
+        try {
+            if (model == Model.MINI_FAS_NET_V2) {
+                check(interpreter.inputTensorCount == 1 && interpreter.outputTensorCount == 1) {
+                    "Unexpected MiniFASNetV2 tensor count"
+                }
+                val input = interpreter.getInputTensor(0)
+                val output = interpreter.getOutputTensor(0)
+                check(
+                    input.dataType() == DataType.FLOAT32 &&
+                        input.shape().contentEquals(intArrayOf(1, 3, model.inputSize, model.inputSize)) &&
+                        output.dataType() == DataType.FLOAT32 &&
+                        output.shape().contentEquals(intArrayOf(1, 3))
+                ) { "Unexpected MiniFASNetV2 tensor format" }
+            }
+        } catch (failure: Throwable) {
+            runCatching { interpreter.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+        return object : Inference {
+            private val probabilities = Array(1) { FloatArray(3) }
+
+            override fun score(input: ByteBuffer): Float {
+                input.rewind()
+                return when (model) {
+                    Model.LEGACY -> checkNotNull(legacyOutputs).run(interpreter, input)
+                    Model.MINI_FAS_NET_V2 -> {
+                        probabilities[0].fill(Float.NaN)
+                        interpreter.run(input, probabilities)
+                        miniFasNetSpoofScore(probabilities[0])
+                    }
+                }
+            }
+
+            override fun close() = interpreter.close()
+        }
+    }
+
+    private fun openVerifiedGpu(modelFile: ByteBuffer): Inference {
+        val compiled = FaceTfCompiledModel.open(assetManager, model.assetPath)
+        val gpu = object : Inference {
+            private val values = FloatArray(model.inputSize * model.inputSize * 3)
+
+            override fun score(input: ByteBuffer): Float {
+                input.rewind()
+                input.asFloatBuffer().get(values)
+                return miniFasNetSpoofScore(compiled.infer(values)).also {
+                    check(it != Float.MAX_VALUE) { "Invalid MiniFASNetV2 GPU output" }
+                }
+            }
+
+            override fun close() = compiled.close()
+        }
+        try {
+            val probeInput = ByteBuffer.allocateDirect(imgData.capacity()).order(ByteOrder.nativeOrder())
+            openCpu(modelFile).use { cpu ->
+                for (seed in 0..1) {
+                    // Vary both columns and channels to exercise GPU broadcast on startup.
+                    probeInput.clear()
+                    repeat(probeInput.capacity() / Float.SIZE_BYTES) { index ->
+                        val value = (index * (37 + seed * 10) + index / 79 + 53 * seed) and 255
+                        probeInput.putFloat(value.toFloat())
+                    }
+                    val reference = cpu.score(probeInput)
+                    check(reference != Float.MAX_VALUE &&
+                        abs(gpu.score(probeInput) - reference) <= MINI_FAS_NET_GPU_SCORE_TOLERANCE) {
+                        "MiniFASNetV2 GPU score differs from CPU"
+                    }
+                }
+            }
+            return gpu
+        } catch (failure: Throwable) {
+            runCatching { gpu.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
         }
     }
 
@@ -139,17 +219,23 @@ class FaceAntiSpoofing private constructor(
         }
     }
 
+    internal fun activeBackend(): TfBackend? = runtime?.backend
+
+    internal fun useCpu() = FaceTfInference.call { runtime?.disableGpu() }
+
     /**
      * Liveness Detection
      * @param bitmap Input face image
      * @return Score (Low score = Real face, High score = Spoof)
      */
-    @Synchronized fun antiSpoofing(bitmap: Bitmap): Float {
+    fun antiSpoofing(bitmap: Bitmap): Float = evaluate(bitmap)?.value ?: Float.MAX_VALUE
+
+    @Synchronized internal fun evaluate(bitmap: Bitmap): FaceTfResult<Float>? {
         if (!waitUntilReady()) {
             LogCat.logError(javaClass.simpleName, "Interpreter is not ready")
-            return Float.MAX_VALUE
+            return null
         }
-        val current = runtime ?: return Float.MAX_VALUE
+        val current = runtime ?: return null
         val bitmapScale = bitmap.scale(model.inputSize, model.inputSize)
         try {
             bitmapScale.getPixels(intValues, 0, bitmapScale.width, 0, 0, bitmapScale.width, bitmapScale.height)
@@ -158,18 +244,12 @@ class FaceAntiSpoofing private constructor(
                 Model.MINI_FAS_NET_V2 -> writeMiniFasNetInput(intValues, imgData)
             }
             return FaceTfInference.call {
-                current.run { interpreter ->
-                    imgData.rewind()
-                    when (model) {
-                        Model.LEGACY -> checkNotNull(legacyOutputs).run(interpreter, imgData)
-                        Model.MINI_FAS_NET_V2 -> {
-                            val output = checkNotNull(probabilities)
-                            output[0].fill(Float.NaN)
-                            interpreter.run(imgData, output)
-                            miniFasNetSpoofScore(output[0])
-                        }
-                    }
-                }
+                val result = current.evaluate { it.score(imgData) }
+                if (result.backend == TfBackend.GPU &&
+                    abs(result.value - spoofThreshold) <= MINI_FAS_NET_GPU_SCORE_TOLERANCE) {
+                    current.disableGpu()
+                    FaceTfResult(current.runCpu { it.score(imgData) }, TfBackend.CPU)
+                } else result
             }
         } finally {
             if (bitmapScale !== bitmap && !bitmapScale.isRecycled) {

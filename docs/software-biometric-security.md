@@ -10,6 +10,30 @@ FaceTF uses MiniFASNetV2 for passive PAD. Its effective spoof threshold is cappe
 `0.085`. Setting a lower `antiSpoofingScoreThreshold` tightens the gate, and the
 `STRICT` profile lowers the threshold further. The score is specific to this model.
 
+With bundled LiteRT 2.4.2, `AUTO` prefers FP32 GPU for Intel 0095 recognition
+and MiniFASNetV2 PAD on eligible devices. `CPU_ONLY` skips GPU preparation.
+The CPU models are ready while the GPU compiles in the background. GPU is used
+only after deterministic probes agree with the CPU reference. A busy GPU
+worker, unavailable GPU inference, or invalid GPU output falls back to CPU
+with the same input and policy.
+
+Adaptive FaceTF policy uses the LiteRT 1.4.2 compatibility database to preserve
+the existing `HIGH_END` classification. The database is evaluated from device
+and OpenGL ES facts on the FaceTF worker. The resulting match, PAD, and lockout
+settings apply equally to GPU and CPU inference. `forceDeviceClass` still takes
+precedence, and `CPU_ONLY` selects CPU inference.
+
+Intel 0095 expands 48 scalar PReLU coefficients across their channels for GPU.
+The original graph and normalized embedding format remain the CPU reference.
+Enrollment uses CPU embeddings for storage. GPU comparisons near the match,
+lockout, or identity-ranking boundaries are recalculated on CPU.
+
+PAD uses CPU for scores near the threshold. If the mean of a window containing
+GPU scores is within the GPU tolerance of the threshold, the window is reset
+and fresh CPU scores are required before making a decision.
+Bundled LiteRT 2.4.2 has native binaries for `arm64-v8a`, `armeabi-v7a`, and
+`x86_64`. FaceTF requires a compatible native library in the host process.
+
 `TensorFlowFaceConfig(requireAntiSpoofingForAuthentication = false)` is an explicit compatibility opt-out: unavailable PAD may be accepted. To disable PAD entirely this opt-out must accompany `antiSpoofingEnabled = false` or the relevant flow/mode setting. This reduces assurance and should not be used for sensitive operations.
 
 Head-turn challenges remain opt-in (`faceChallengeEnabled`). The manager reports `ACTIVE_CHALLENGE` only when enabled, otherwise `PASSIVE_MATCH`. Neither label certifies resistance to presentation attacks; physical spoof evaluation remains necessary.

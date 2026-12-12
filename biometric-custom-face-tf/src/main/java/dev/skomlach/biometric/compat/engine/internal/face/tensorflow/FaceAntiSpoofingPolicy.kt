@@ -1,6 +1,7 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricAssurance
+import kotlin.math.abs
 
 internal fun isFaceAntiSpoofingAccepted(
     decision: SoftwareBiometricAssurance,
@@ -29,7 +30,7 @@ internal fun classifyFaceAntiSpoofingScore(
     }
 }
 
-internal enum class FaceAntiSpoofingDecision { PENDING, PASS, SPOOF, UNAVAILABLE }
+internal enum class FaceAntiSpoofingDecision { PENDING, PASS, SPOOF, UNAVAILABLE, RETRY_ON_CPU }
 
 internal fun isFaceLivenessAccepted(
     decision: FaceAntiSpoofingDecision,
@@ -48,29 +49,36 @@ internal class FaceAntiSpoofingWindow(
         require(threshold.isFinite() && threshold in 0f..1f)
     }
 
-    private val scores = ArrayDeque<Float>()
+    private val scores = ArrayDeque<FaceTfResult<Float>>()
 
     @Synchronized
     fun reset() = scores.clear()
 
     @Synchronized
-    fun add(score: Float?): FaceAntiSpoofingDecision {
+    fun add(score: Float?, backend: TfBackend = TfBackend.CPU): FaceAntiSpoofingDecision {
         if (classifyFaceAntiSpoofingScore(score, threshold) == SoftwareBiometricAssurance.UNAVAILABLE) {
             reset()
             return FaceAntiSpoofingDecision.UNAVAILABLE
         }
         val validScore = requireNotNull(score)
-        scores.addLast(validScore)
+        scores.addLast(FaceTfResult(validScore, backend))
         while (scores.size > windowSize) scores.removeFirst()
         if (scores.size < minimumFrames) return FaceAntiSpoofingDecision.PENDING
-        val average = scores.average()
-        val spoof = average >= threshold && validScore >= threshold &&
-            scores.count { it >= threshold } >= minimumFrames
-        val live = average < threshold && validScore < threshold &&
-            scores.count { it < threshold } >= minimumFrames
+        val average = scores.sumOf { it.value.toDouble() } / scores.size
+        val spoofVotes = scores.count { it.value >= threshold }
+        val canDecideSpoof = validScore >= threshold && spoofVotes >= minimumFrames
+        val canDecideLive = validScore < threshold && scores.size - spoofVotes >= minimumFrames
+        if (canDecideSpoof || canDecideLive) {
+            val gpuVotes = scores.count { it.backend == TfBackend.GPU }
+            val meanError = MINI_FAS_NET_GPU_SCORE_TOLERANCE * gpuVotes / scores.size
+            if (gpuVotes > 0 && abs(average - threshold) <= meanError) {
+                reset()
+                return FaceAntiSpoofingDecision.RETRY_ON_CPU
+            }
+        }
         return when {
-            spoof -> FaceAntiSpoofingDecision.SPOOF
-            live -> FaceAntiSpoofingDecision.PASS
+            canDecideSpoof && average >= threshold -> FaceAntiSpoofingDecision.SPOOF
+            canDecideLive && average < threshold -> FaceAntiSpoofingDecision.PASS
             else -> FaceAntiSpoofingDecision.PENDING
         }
     }

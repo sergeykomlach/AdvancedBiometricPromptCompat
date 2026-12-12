@@ -1,11 +1,13 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import android.os.Build
+import androidx.annotation.WorkerThread
+import dalvik.system.BaseDexClassLoader
+import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.logging.LogCat
 import org.tensorflow.lite.Interpreter
-import org.tensorflow.lite.gpu.CompatibilityList
-import org.tensorflow.lite.gpu.GpuDelegate
-import java.nio.ByteBuffer
+import java.io.DataInputStream
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 
@@ -67,56 +69,50 @@ object TfLiteBackendHelper {
 
     private val cachedSelections = ConcurrentHashMap<String, TfBackendSelection>()
 
-    fun createOptions(selection: TfBackendSelection): Interpreter.Options {
-        return Interpreter.Options().apply {
-            when (selection.backend) {
-                TfBackend.GPU -> {
-                    val delegateOptions = gpuDelegateOptions()
-                    if (delegateOptions != null) {
-                        addDelegateFactory { GpuDelegate(delegateOptions) }
-                    } else {
-                        setNumThreads(fallbackCpuThreads())
-                    }
-                }
+    internal fun hasBundledCpuRuntime(): Boolean {
+        val loader = Interpreter::class.java.classLoader as? BaseDexClassLoader ?: return true
+        return loader.findLibrary("LiteRt") != null
+    }
 
-                TfBackend.CPU -> {
-                    setNumThreads(selection.threads.coerceAtLeast(1))
-                }
-            }
+    /** Compatibility entry point for callers using the CPU-only LiteRT Interpreter. */
+    fun createOptions(selection: TfBackendSelection): Interpreter.Options =
+        Interpreter.Options().setNumThreads(cpuThreadCount(selection, null))
+
+    internal fun cpuThreadCount(selection: TfBackendSelection, fallbackThreads: Int?): Int =
+        (if (selection.backend == TfBackend.CPU) selection.threads
+        else fallbackThreads ?: fallbackCpuThreads()).coerceAtLeast(1)
+
+    /** May query EGL on first use. This policy does not select the inference backend. */
+    @WorkerThread
+    fun detectDevicePerformanceClass(config: TensorFlowFaceConfig): DevicePerformanceClass =
+        detectDevicePerformanceClass(config, Build.VERSION.SDK_INT, availableCpuCores(), ::checkLegacyGpuSupport)
+
+    private fun detectDevicePerformanceClass(
+        config: TensorFlowFaceConfig,
+        sdk: Int,
+        cores: Int,
+        wasGpuDelegateSupported: () -> Boolean
+    ): DevicePerformanceClass {
+        config.forceDeviceClass?.let { return it }
+        return when {
+            sdk >= Build.VERSION_CODES.P && cores >= 8 && wasGpuDelegateSupported() ->
+                DevicePerformanceClass.HIGH_END
+            sdk >= Build.VERSION_CODES.O && cores >= 4 -> DevicePerformanceClass.MID_RANGE
+            else -> DevicePerformanceClass.LOW_END
         }
     }
 
-    internal fun openInterpreter(
-        model: ByteBuffer,
-        selection: TfBackendSelection,
-        cpuThreads: Int?
-    ): FaceTfRuntime<Interpreter> {
-        val openGpu = if (selection.backend == TfBackend.GPU) {
-            {
-                gpuDelegateOptions()?.let { options ->
-                    FaceTfSession.openGpu(GpuDelegate(options)) { delegate ->
-                        Interpreter(model, Interpreter.Options().addDelegate(delegate))
-                    }
-                }
-            }
-        } else null
-        return FaceTfRuntime(
-            openGpu = openGpu,
-            openCpu = {
-                val threads = if (selection.backend == TfBackend.CPU) selection.threads
-                else cpuThreads ?: fallbackCpuThreads()
-                Interpreter(model, Interpreter.Options().setNumThreads(threads.coerceAtLeast(1)))
-            },
-            onGpuFailure = { LogCat.logException(it) }
-        )
-    }
-
-    private fun gpuDelegateOptions() = CompatibilityList().use {
-        if (it.isDelegateSupportedOnThisDevice) it.bestOptionsForThisDevice else null
-    }
-
-    private fun isGpuSupported(): Boolean = try {
-        CompatibilityList().use { it.isDelegateSupportedOnThisDevice }
+    private fun checkLegacyGpuSupport(): Boolean = try {
+        val snapshot = ByteArray(LegacyFaceTfGpuCompatibility.SNAPSHOT_SIZE)
+        val assets = AndroidContext.appContext.assets
+        DataInputStream(assets.open(LegacyFaceTfGpuCompatibility.ASSET_PATH)).use { input ->
+            input.readFully(snapshot)
+            check(input.read() == -1) { "Unexpected FaceTF compatibility snapshot size" }
+        }
+        LegacyFaceTfGpuCompatibility.isSupported(snapshot, readLegacyFaceTfGpuDeviceInfo())
+    } catch (error: IOException) {
+        LogCat.logException(error)
+        false
     } catch (error: RuntimeException) {
         LogCat.logException(error)
         false
@@ -125,19 +121,17 @@ object TfLiteBackendHelper {
         false
     }
 
-    fun detectDevicePerformanceClass(config: TensorFlowFaceConfig): DevicePerformanceClass {
-        config.forceDeviceClass?.let { return it }
-        val cores = availableCpuCores()
-        val gpuSupported = isGpuSupported()
-        return when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cores >= 8 && gpuSupported -> DevicePerformanceClass.HIGH_END
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && cores >= 4 -> DevicePerformanceClass.MID_RANGE
-            else -> DevicePerformanceClass.LOW_END
-        }
-    }
+    @WorkerThread
+    fun resolveEffectiveConfig(base: TensorFlowFaceConfig): EffectiveTensorFlowFaceConfig =
+        resolveEffectiveConfig(base, Build.VERSION.SDK_INT, availableCpuCores(), ::checkLegacyGpuSupport)
 
-    fun resolveEffectiveConfig(base: TensorFlowFaceConfig): EffectiveTensorFlowFaceConfig {
-        val deviceClass = detectDevicePerformanceClass(base)
+    internal fun resolveEffectiveConfig(
+        base: TensorFlowFaceConfig,
+        sdk: Int,
+        cores: Int,
+        wasGpuDelegateSupported: () -> Boolean
+    ): EffectiveTensorFlowFaceConfig {
+        val deviceClass = detectDevicePerformanceClass(base, sdk, cores, wasGpuDelegateSupported)
         val profile = if (base.performanceProfile == TensorFlowPerformanceProfile.AUTO) {
             TensorFlowPerformanceProfile.BALANCED
         } else {
@@ -372,8 +366,9 @@ object TfLiteBackendHelper {
         purpose: String,
         allowGpuOnMidRange: Boolean
     ): TfBackendSelection {
-        val gpuSupported = preference != TensorFlowBackendPreference.CPU_ONLY && isGpuSupported()
         val cores = availableCpuCores()
+        // Actual driver and model support are checked when opening the GPU session off Main.
+        val gpuSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
         val canUseGpuHeuristically =
             gpuSupported && (allowGpuOnMidRange || isModernDeviceForGpuWorkloads(cores))
         val cpuThreads = customCpuThreads ?: fallbackCpuThreads()

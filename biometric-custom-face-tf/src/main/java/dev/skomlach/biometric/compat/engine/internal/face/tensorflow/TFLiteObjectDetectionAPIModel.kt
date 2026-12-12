@@ -38,6 +38,7 @@ import org.json.JSONObject
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -47,12 +48,36 @@ import java.nio.channels.FileChannel
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 internal class FaceTemplateCapacityException : IllegalStateException("Face template limit reached")
 
+private const val INTEL_GPU_EMBEDDING_TOLERANCE = 0.0001f
+
+internal fun intelMatchNeedsCpu(
+    distance: Float,
+    nextDistance: Float,
+    maximumDistance: Float,
+    mismatchGrace: Float
+): Boolean =
+    abs(distance - maximumDistance) <= INTEL_GPU_EMBEDDING_TOLERANCE ||
+        abs(distance - (maximumDistance + mismatchGrace)) <= INTEL_GPU_EMBEDDING_TOLERANCE ||
+        nextDistance - distance <= 2 * INTEL_GPU_EMBEDDING_TOLERANCE
+
+private fun faceEmbeddingDistance(first: FloatArray, second: FloatArray): Float {
+    var squared = 0f
+    for (i in first.indices) {
+        val delta = first[i] - second[i]
+        squared += delta * delta
+    }
+    return sqrt(squared.toDouble()).toFloat()
+}
+
 class TFLiteObjectDetectionAPIModel private constructor(
-    private val embeddingSpace: FaceEmbeddingSpace
+    private val embeddingSpace: FaceEmbeddingSpace,
+    private val maximumDistance: Float = 0f,
+    private val mismatchGrace: Float = 0f
 ) : SimilarityClassifier {
     private constructor() : this(FaceEmbeddingSpace.LEGACY)
 
@@ -131,20 +156,34 @@ class TFLiteObjectDetectionAPIModel private constructor(
             options: Interpreter.Options?
         ): SimilarityClassifier = createModel(assetManager, modelFilename, inputSize, isQuantized,
             FaceEmbeddingSpace.LEGACY) { model ->
-            FaceTfRuntime(openCpu = { Interpreter(model, options) })
+            FaceTfRuntime(openCpu = { openCpu(model, options, FaceEmbeddingSpace.LEGACY) })
         }
 
         internal fun createIntelManaged(
             assetManager: AssetManager,
+            cacheDir: File,
             selection: TfBackendSelection,
-            cpuThreads: Int?
+            cpuThreads: Int?,
+            maximumDistance: Float,
+            mismatchGrace: Float
         ): TFLiteObjectDetectionAPIModel = createModel(assetManager, INTEL_MODEL_ASSET, INTEL_INPUT_SIZE, false,
-            FaceEmbeddingSpace.INTEL) { model ->
+            FaceEmbeddingSpace.INTEL, maximumDistance, mismatchGrace) { model ->
             val digest = MessageDigest.getInstance("SHA-256").apply { update(model.asReadOnlyBuffer()) }
             check(HexUtils.bytesToHex(digest.digest()).equals(INTEL_MODEL_SHA256, ignoreCase = true)) {
                 "Unexpected Intel face embedding model"
             }
-            TfLiteBackendHelper.openInterpreter(model, selection, cpuThreads)
+            val threads = TfLiteBackendHelper.cpuThreadCount(selection, cpuThreads)
+            val openCpu = {
+                openCpu(model, Interpreter.Options().setNumThreads(threads), FaceEmbeddingSpace.INTEL)
+            }
+            FaceTfRuntime(
+                openCpu = openCpu,
+                gpuWorker = FaceTfRecognitionGpu,
+                openGpu = if (selection.backend == TfBackend.GPU) {
+                    { openVerifiedGpu(assetManager, cacheDir, model, openCpu) }
+                } else null,
+                onGpuFailure = { LogCat.logException(it) }
+            )
         }
 
         private fun createModel(
@@ -153,9 +192,11 @@ class TFLiteObjectDetectionAPIModel private constructor(
             inputSize: Int,
             isQuantized: Boolean,
             embeddingSpace: FaceEmbeddingSpace,
-            open: (MappedByteBuffer) -> FaceTfRuntime<Interpreter>
+            maximumDistance: Float = 0f,
+            mismatchGrace: Float = 0f,
+            open: (MappedByteBuffer) -> FaceTfRuntime<EmbeddingModel>
         ): TFLiteObjectDetectionAPIModel {
-            val model = TFLiteObjectDetectionAPIModel(embeddingSpace)
+            val model = TFLiteObjectDetectionAPIModel(embeddingSpace, maximumDistance, mismatchGrace)
             model.inputSize = inputSize
             model.isModelQuantized = isQuantized
             val numBytesPerChannel = if (isQuantized) 1 else 4
@@ -164,10 +205,97 @@ class TFLiteObjectDetectionAPIModel private constructor(
             model.imgData.order(ByteOrder.nativeOrder())
             model.intValues = IntArray(inputSize * inputSize)
             model.embeddings = Array(1) { FloatArray(embeddingSpace.dimensions) }
-            model.outputMap[0] = model.embeddings
             model.startModelInitialization { open(loadModelFile(assetManager, modelFilename)) }
             return model
         }
+
+        private fun openCpu(
+            model: ByteBuffer,
+            options: Interpreter.Options?,
+            space: FaceEmbeddingSpace
+        ): EmbeddingModel {
+            val buffer = model.asReadOnlyBuffer().order(ByteOrder.nativeOrder())
+            val interpreter = Interpreter(buffer, options)
+            try {
+                if (space == FaceEmbeddingSpace.INTEL) {
+                    check(interpreter.inputTensorCount == 1 && interpreter.outputTensorCount == 1) {
+                        "Unexpected number of Intel FaceTF tensors"
+                    }
+                    val input = interpreter.getInputTensor(0)
+                    val output = interpreter.getOutputTensor(0)
+                    check(input.dataType() == DataType.FLOAT32 && output.dataType() == DataType.FLOAT32 &&
+                        input.shape().contentEquals(intArrayOf(1, INTEL_INPUT_SIZE, INTEL_INPUT_SIZE, 3)) &&
+                        output.shape().contentEquals(intArrayOf(1, space.dimensions))) {
+                        "Unexpected Intel FaceTF tensor type or shape"
+                    }
+                }
+            } catch (failure: Throwable) {
+                runCatching { interpreter.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
+            }
+            return object : EmbeddingModel {
+                override fun infer(input: ByteBuffer, output: Array<FloatArray>): Boolean {
+                    input.rewind()
+                    output[0].fill(0f)
+                    interpreter.run(input, output)
+                    return space == FaceEmbeddingSpace.LEGACY || space.prepareEmbedding(output[0])
+                }
+
+                override fun close() = interpreter.close()
+            }
+        }
+
+        private fun openVerifiedGpu(
+            assets: AssetManager,
+            cacheDir: File,
+            model: ByteBuffer,
+            openCpu: () -> EmbeddingModel
+        ): EmbeddingModel {
+            val space = FaceEmbeddingSpace.INTEL
+            val compiled = IntelFaceGpuModel.open(assets, cacheDir, model)
+            val gpu = object : EmbeddingModel {
+                private val values = FloatArray(INTEL_INPUT_SIZE * INTEL_INPUT_SIZE * 3)
+
+                override fun infer(input: ByteBuffer, output: Array<FloatArray>): Boolean {
+                    input.rewind()
+                    input.asFloatBuffer().get(values)
+                    val embedding = compiled.infer(values)
+                    check(space.prepareEmbedding(embedding)) { "Invalid Intel GPU embedding" }
+                    embedding.copyInto(output[0])
+                    return true
+                }
+
+                override fun close() = compiled.close()
+            }
+            try {
+                val inputCount = INTEL_INPUT_SIZE * INTEL_INPUT_SIZE * 3
+                val input = ByteBuffer.allocateDirect(inputCount * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
+                val reference = Array(1) { FloatArray(space.dimensions) }
+                val candidate = Array(1) { FloatArray(space.dimensions) }
+                openCpu().use { cpu ->
+                    for (seed in 0..1) {
+                        input.clear()
+                        repeat(inputCount) { index ->
+                            val channel = (index * (41 + seed * 12) + index / 127 + seed * 79) and 255
+                            input.putFloat(space.normalizeChannel(channel))
+                        }
+                        check(cpu.infer(input, reference))
+                        gpu.infer(input, candidate)
+                        check(faceEmbeddingDistance(reference[0], candidate[0]) <= INTEL_GPU_EMBEDDING_TOLERANCE) {
+                            "Intel GPU embedding differs from CPU"
+                        }
+                    }
+                }
+                return gpu
+            } catch (failure: Throwable) {
+                runCatching { gpu.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
+            }
+        }
+    }
+
+    private interface EmbeddingModel : AutoCloseable {
+        fun infer(input: ByteBuffer, output: Array<FloatArray>): Boolean
     }
 
     private val templateCache = FaceTemplateCache(
@@ -206,28 +334,19 @@ class TFLiteObjectDetectionAPIModel private constructor(
     private var intValues: IntArray = IntArray(0)
     private var embeddings: Array<FloatArray> = emptyArray()
     private var imgData: ByteBuffer = ByteBuffer.allocate(0)
-    @Volatile private var tfLite: FaceTfRuntime<Interpreter>? = null
+    @Volatile private var tfLite: FaceTfRuntime<EmbeddingModel>? = null
     private val interpreterLock = Any()
     private var closed = false
-    private val outputMap: MutableMap<Int, Any> = HashMap(1)
     private val initLatch = CountDownLatch(1)
 
     @Volatile
     private var initializationError: Throwable? = null
 
-    private fun startModelInitialization(open: () -> FaceTfRuntime<Interpreter>) {
+    private fun startModelInitialization(open: () -> FaceTfRuntime<EmbeddingModel>) {
         FaceTfInference.execute {
             try {
                 synchronized(interpreterLock) { if (closed) return@execute }
                 val interpreter = open()
-                if (embeddingSpace == FaceEmbeddingSpace.INTEL) {
-                    try {
-                        interpreter.run { checkIntelModelContract(it) }
-                    } catch (error: Throwable) {
-                        runCatching { interpreter.close() }.exceptionOrNull()?.let(error::addSuppressed)
-                        throw error
-                    }
-                }
                 synchronized(interpreterLock) {
                     if (closed) interpreter.close() else tfLite = interpreter
                 }
@@ -237,19 +356,6 @@ class TFLiteObjectDetectionAPIModel private constructor(
             } finally {
                 initLatch.countDown()
             }
-        }
-    }
-
-    private fun checkIntelModelContract(interpreter: Interpreter) {
-        require(interpreter.inputTensorCount == 1 && interpreter.outputTensorCount == 1) {
-            "Unexpected number of Intel FaceTF tensors"
-        }
-        val input = interpreter.getInputTensor(0)
-        val output = interpreter.getOutputTensor(0)
-        require(input.dataType() == DataType.FLOAT32 && output.dataType() == DataType.FLOAT32 &&
-                input.shape().contentEquals(intArrayOf(1, INTEL_INPUT_SIZE, INTEL_INPUT_SIZE, 3)) &&
-                output.shape().contentEquals(intArrayOf(1, embeddingSpace.dimensions))) {
-            "Unexpected Intel FaceTF tensor type or shape"
         }
     }
 
@@ -263,6 +369,8 @@ class TFLiteObjectDetectionAPIModel private constructor(
             false
         }
     }
+
+    internal fun activeBackend(): TfBackend? = tfLite?.backend
 
     @Throws(JSONException::class)
     private fun json2recognition(jsonObject: JSONObject): SimilarityClassifier.Recognition {
@@ -392,23 +500,30 @@ class TFLiteObjectDetectionAPIModel private constructor(
             .ifBlank(::newFaceEnrollmentId)
     }
 
-    @Synchronized private fun findNearest(emb: FloatArray): Pair<String, Float>? {
-        var ret: Pair<String, Float>? = null
-        for ((name, recognition) in registered.entries) {
+    private data class FaceMatch(val id: String, val distance: Float, val nextDistance: Float)
+
+    private fun findNearest(
+        emb: FloatArray,
+        templates: Map<String?, SimilarityClassifier.Recognition?>
+    ): FaceMatch? {
+        var nearestId: String? = null
+        var nearestDistance = Float.POSITIVE_INFINITY
+        var nextDistance = Float.POSITIVE_INFINITY
+        for ((name, recognition) in templates) {
             val knownEmb = (recognition?.extra as? Array<FloatArray>)?.firstOrNull()
             if (knownEmb != null && name != null && SoftwareBiometricEnrollmentVisibility.isVisible(name)) {
-                var distance = 0f
-                for (i in emb.indices) {
-                    val diff = emb[i] - knownEmb[i]
-                    distance += diff * diff
-                }
-                distance = sqrt(distance.toDouble()).toFloat()
-                if (ret == null || distance < ret.second) {
-                    ret = Pair(name, distance)
+                val distance = faceEmbeddingDistance(emb, knownEmb)
+                if (nearestId == null || distance < nearestDistance ||
+                    (embeddingSpace == FaceEmbeddingSpace.INTEL && distance == nearestDistance && name < nearestId)) {
+                    nextDistance = nearestDistance
+                    nearestId = name
+                    nearestDistance = distance
+                } else {
+                    nextDistance = minOf(nextDistance, distance)
                 }
             }
         }
-        return ret
+        return nearestId?.let { FaceMatch(it, nearestDistance, nextDistance) }
     }
 
     @Synchronized override fun recognizeImage(
@@ -452,26 +567,28 @@ class TFLiteObjectDetectionAPIModel private constructor(
             LogCat.logError(javaClass.simpleName, "Interpreter is not initialized")
             return mutableListOf<SimilarityClassifier.Recognition>()
         }
-        FaceTfInference.call {
-            runtime.run { interpreter ->
-                imgData.rewind()
-                embeddings[0].fill(0f)
-                interpreter.runForMultipleInputsOutputs(arrayOf<Any>(imgData), outputMap)
-            }
+        val infer = { model: EmbeddingModel -> model.infer(imgData, embeddings) }
+        val inference = FaceTfInference.call {
+            if (storeExtra) FaceTfResult(runtime.runCpu(infer), TfBackend.CPU)
+            else runtime.evaluate(infer)
         }
-        if (embeddingSpace == FaceEmbeddingSpace.INTEL && !embeddingSpace.prepareEmbedding(embeddings[0])) {
-            return mutableListOf()
-        }
+        if (!inference.value) return mutableListOf()
 
         var distance = Float.MAX_VALUE
         var recognitionId = "unknown"
         var label: String? = "face"
 
-        val nearest = findNearest(embeddings[0])
+        val templates = registered
+        var nearest = findNearest(embeddings[0], templates)
+        if (inference.backend == TfBackend.GPU && nearest != null &&
+            intelMatchNeedsCpu(nearest.distance, nearest.nextDistance, maximumDistance, mismatchGrace)) {
+            if (!FaceTfInference.call { runtime.runCpu(infer) }) return mutableListOf()
+            nearest = findNearest(embeddings[0], templates)
+        }
         if (nearest != null) {
-            recognitionId = nearest.first
-            label = nearest.first
-            distance = nearest.second
+            recognitionId = nearest.id
+            label = nearest.id
+            distance = nearest.distance
             LogCat.log(javaClass.simpleName, "nearest match found")
         }
 

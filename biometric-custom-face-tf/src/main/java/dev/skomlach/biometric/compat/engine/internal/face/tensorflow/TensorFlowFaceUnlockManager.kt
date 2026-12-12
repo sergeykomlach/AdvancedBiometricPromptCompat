@@ -28,6 +28,7 @@ import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.Ca
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.IFrameProvider
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.RealCameraProvider
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
+import dev.skomlach.biometric.custom.face.tf.BuildConfig
 import dev.skomlach.biometric.custom.face.tf.R
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.logging.LogCat
@@ -57,7 +58,7 @@ class TensorFlowFaceUnlockManager(
             biometricType = BiometricType.BIOMETRIC_FACE,
             assurance = when {
                 !trustedCapture -> SoftwareBiometricAssuranceLevel.LEGACY_COMPATIBILITY
-                effectiveConfig.base.faceChallengeEnabled -> SoftwareBiometricAssuranceLevel.ACTIVE_CHALLENGE
+                baseConfig.faceChallengeEnabled -> SoftwareBiometricAssuranceLevel.ACTIVE_CHALLENGE
                 else -> SoftwareBiometricAssuranceLevel.PASSIVE_MATCH
             },
             requiresTrustedCapture = trustedCapture,
@@ -147,14 +148,17 @@ class TensorFlowFaceUnlockManager(
         private const val MAX_ENROLLMENT_TAG_LENGTH = 80
     }
 
+    private val baseConfig: TensorFlowFaceConfig by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { config }
+
     private val effectiveConfig: EffectiveTensorFlowFaceConfig by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        TfLiteBackendHelper.resolveEffectiveConfig(config).also {
+        TfLiteBackendHelper.resolveEffectiveConfig(baseConfig).also {
             LogCat.log(TAG, "Effective config: $it")
         }
     }
 
     private val recognitionModelAvailable: Boolean by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        hasAssetFile(context.assets, TFLiteObjectDetectionAPIModel.INTEL_MODEL_ASSET)
+        TfLiteBackendHelper.hasBundledCpuRuntime() &&
+            hasAssetFile(context.assets, TFLiteObjectDetectionAPIModel.INTEL_MODEL_ASSET)
     }
 
     @Volatile private var frameProvider: IFrameProvider = RealCameraProvider(context)
@@ -174,6 +178,7 @@ class TensorFlowFaceUnlockManager(
     }
     private var antiSpoofCandidateId: String? = null
     private var processedFrameCounter = 0
+    private val frameDiagnostics = if (BuildConfig.DEBUG) IntArray(FrameOutcome.entries.size) else null
     private var consecutiveMatchCounter = 0
     private var lastMatchedId: String? = null
     private val faceChallengeRandom = SecureRandom()
@@ -237,7 +242,10 @@ class TensorFlowFaceUnlockManager(
         val ts = System.currentTimeMillis()
         try {
             FaceAntiSpoofing.createManaged(
-                context.assets, antiSpoofingBackend, effectiveConfig.antiSpoofingCpuThreads
+                context.assets,
+                antiSpoofingBackend,
+                effectiveConfig.antiSpoofingCpuThreads,
+                effectiveConfig.antiSpoofingScoreThreshold
             ).also {
                 LogCat.log(TAG, "AntiSpoofingModel init takes ${System.currentTimeMillis() - ts}ms")
             }
@@ -253,8 +261,11 @@ class TensorFlowFaceUnlockManager(
             val ts = System.currentTimeMillis()
             TFLiteObjectDetectionAPIModel.createIntelManaged(
                 context.assets,
+                context.cacheDir,
                 recognitionBackend,
-                effectiveConfig.recognitionCpuThreads
+                effectiveConfig.recognitionCpuThreads,
+                effectiveConfig.maxDistanceThreshold,
+                effectiveConfig.mismatchGraceDistanceDelta
             ).also {
                 LogCat.log(
                     TAG,
@@ -293,9 +304,9 @@ class TensorFlowFaceUnlockManager(
 
     private val lockoutPolicy: LockoutPolicy
         get() = LockoutPolicy(
-            maxFailedAttemptsBeforeLockout = effectiveConfig.maxFailedAttemptsBeforeLockout,
-            maxTemporaryLockoutsBeforePermanent = effectiveConfig.maxTemporaryLockoutsBeforePermanent,
-            lockoutDurationMs = effectiveConfig.lockoutDurationMs
+            maxFailedAttemptsBeforeLockout = baseConfig.maxFailedAttemptsBeforeLockout,
+            maxTemporaryLockoutsBeforePermanent = baseConfig.maxTemporaryLockoutsBeforePermanent,
+            lockoutDurationMs = baseConfig.lockoutDurationMs
         )
 
     @Synchronized
@@ -352,6 +363,13 @@ class TensorFlowFaceUnlockManager(
     private fun stopAuthentication() {
         if (!isSessionActive.compareAndSet(true, false)) return
 
+        frameDiagnostics?.let { counts ->
+            val summary = FrameOutcome.entries.mapNotNull { outcome ->
+                counts[outcome.ordinal].takeIf { it > 0 }?.let { "${outcome.name}=$it" }
+            }
+            if (summary.isNotEmpty()) LogCat.log(TAG, "FaceTF frame outcomes (enrollment=$isEnrolling): $summary")
+            counts.fill(0)
+        }
         clearAntiSpoofingWindow()
 
         try {
@@ -401,6 +419,11 @@ class TensorFlowFaceUnlockManager(
 
     override fun prepareForAuthentication(callback: PreparationCallback) {
         val mainHandler = Handler(Looper.getMainLooper())
+        fun deliver(action: () -> Unit) {
+            mainHandler.post {
+                if (retired.get()) callback.onPreparationCanceled() else action()
+            }
+        }
         worker.execute {
             if (retired.get()) {
                 mainHandler.post { callback.onPreparationCanceled() }
@@ -408,7 +431,7 @@ class TensorFlowFaceUnlockManager(
             }
             try {
                 if (!recognitionModelAvailable) {
-                    mainHandler.post {
+                    deliver {
                         callback.onPreparationError(
                             CUSTOM_BIOMETRIC_ERROR_HW_NOT_PRESENT,
                             LocalizationHelper.getLocalizedString(
@@ -421,7 +444,7 @@ class TensorFlowFaceUnlockManager(
                 }
                 val recognition = detector
                 if (recognition == null || faceDetector == null || !frameProvider.isHardwareSupported()) {
-                    mainHandler.post {
+                    deliver {
                         callback.onPreparationError(
                             CUSTOM_BIOMETRIC_ERROR_HW_NOT_PRESENT,
                             LocalizationHelper.getLocalizedString(
@@ -433,10 +456,8 @@ class TensorFlowFaceUnlockManager(
                     return@execute
                 }
 
-                val recognitionReady = (recognition as? TFLiteObjectDetectionAPIModel)
-                    ?.waitUntilReady() ?: true
-                if (!recognitionReady) {
-                    mainHandler.post {
+                if (!recognition.waitUntilReady()) {
+                    deliver {
                         callback.onPreparationError(
                             CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
                             LocalizationHelper.getLocalizedString(
@@ -448,26 +469,23 @@ class TensorFlowFaceUnlockManager(
                     return@execute
                 }
 
-                if (antiSpoofingEnabled) {
-                    val liveness = antiSpoofing
-                    if (liveness != null && !liveness.waitUntilReady()) {
-                        mainHandler.post {
-                            callback.onPreparationError(
-                                CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
-                                LocalizationHelper.getLocalizedString(
-                                    context,
-                                    R.string.biometriccompat_tf_face_help_model_not_available
-                                )
+                if (antiSpoofingEnabled && antiSpoofing?.waitUntilReady() != true) {
+                    deliver {
+                        callback.onPreparationError(
+                            CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+                            LocalizationHelper.getLocalizedString(
+                                context,
+                                R.string.biometriccompat_tf_face_help_model_not_available
                             )
-                        }
-                        return@execute
+                        )
                     }
+                    return@execute
                 }
 
-                mainHandler.post { callback.onPrepared() }
+                deliver { callback.onPrepared() }
             } catch (e: Throwable) {
                 LogCat.logException(e)
-                mainHandler.post {
+                deliver {
                     callback.onPreparationError(
                         CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
                         LocalizationHelper.getLocalizedString(
@@ -816,6 +834,11 @@ class TensorFlowFaceUnlockManager(
     private fun resetAfterCaptureGap(session: FaceCaptureSession) {
         if (frameSession !== session || !session.operation.isActive || !isSessionActive.get()) return
         val gap = session.consumeDiscontinuity() ?: return
+        recordFrameOutcome(when (gap) {
+            FaceCaptureGap.NO_FACE -> FrameOutcome.NO_FACE
+            FaceCaptureGap.AMBIGUOUS_ENROLLMENT, FaceCaptureGap.MULTIPLE_ENROLLMENT_FACES ->
+                FrameOutcome.MULTIPLE_FACES
+        })
         clearAntiSpoofingWindow()
         processedFrameCounter = 0
         consecutiveMatchCounter = 0
@@ -884,6 +907,27 @@ class TensorFlowFaceUnlockManager(
         AFTER_CANDIDATE
     }
 
+    private enum class FrameOutcome {
+        NO_FACE,
+        MULTIPLE_FACES,
+        FACE_SIZE,
+        HEAD_POSE,
+        QUALITY_CROP,
+        BRIGHTNESS,
+        SHARPNESS,
+        LANDMARK_ALIGNMENT,
+        EMBEDDING_UNAVAILABLE,
+        IDENTITY_MISMATCH,
+        PAD_PENDING,
+        PAD_PASS,
+        PAD_SPOOF,
+        PAD_UNAVAILABLE
+    }
+
+    private fun recordFrameOutcome(outcome: FrameOutcome) {
+        frameDiagnostics?.let { it[outcome.ordinal]++ }
+    }
+
     private sealed class FaceAttemptResult {
         object Success : FaceAttemptResult()
         object MatchInProgress : FaceAttemptResult()
@@ -929,12 +973,12 @@ class TensorFlowFaceUnlockManager(
         }
     }
 
-    private fun readAntiSpoofingScore(frame: Bitmap, face: Face): Float? {
+    private fun readAntiSpoofingScore(frame: Bitmap, face: Face): FaceTfResult<Float>? {
         val engine = antiSpoofing ?: return null
         return try {
             val crop = createMiniFasNetCrop(frame, face.boundingBox) ?: return null
             try {
-                engine.antiSpoofing(crop)
+                engine.evaluate(crop)
             } finally {
                 crop.recycle()
             }
@@ -944,10 +988,20 @@ class TensorFlowFaceUnlockManager(
         }
     }
 
-    private fun checkFaceLiveness(score: Float?): FaceAttemptResult? {
+    private fun checkFaceLiveness(score: FaceTfResult<Float>?): FaceAttemptResult? {
         val required = effectiveConfig.base.requireAntiSpoofingForAuthentication
-        val decision = spoofWindow.add(score)
+        val decision = spoofWindow.add(score?.value, score?.backend ?: TfBackend.CPU)
+        recordFrameOutcome(when (decision) {
+            FaceAntiSpoofingDecision.PENDING, FaceAntiSpoofingDecision.RETRY_ON_CPU -> FrameOutcome.PAD_PENDING
+            FaceAntiSpoofingDecision.PASS -> FrameOutcome.PAD_PASS
+            FaceAntiSpoofingDecision.SPOOF -> FrameOutcome.PAD_SPOOF
+            FaceAntiSpoofingDecision.UNAVAILABLE -> FrameOutcome.PAD_UNAVAILABLE
+        })
         if (isFaceLivenessAccepted(decision, required)) return null
+        if (decision == FaceAntiSpoofingDecision.RETRY_ON_CPU) {
+            antiSpoofing?.useCpu()
+            return FaceAttemptResult.MatchInProgress
+        }
         if (decision == FaceAntiSpoofingDecision.PENDING) return FaceAttemptResult.MatchInProgress
         clearAntiSpoofingWindow()
         consecutiveMatchCounter = 0
@@ -995,7 +1049,7 @@ class TensorFlowFaceUnlockManager(
         val shouldCount = effectiveConfig.countFailedAttemptsForDistantMismatches ||
                 distance <= effectiveConfig.maxDistanceThreshold + effectiveConfig.mismatchGraceDistanceDelta
         if (!shouldCount) {
-            LogCat.log(TAG, "Mismatch ignored for lockout accounting; distance=$distance")
+            LogCat.log(TAG, "Mismatch ignored for lockout accounting")
             return
         }
         handleFailedAttempt()
@@ -1007,6 +1061,7 @@ class TensorFlowFaceUnlockManager(
         try {
             if (isErrorActive()) return
             if (faces.isEmpty()) {
+                recordFrameOutcome(FrameOutcome.NO_FACE)
                 clearAntiSpoofingWindow()
                 onAuthenticationError(
                     CUSTOM_BIOMETRIC_ERROR_NO_SPACE,
@@ -1161,12 +1216,14 @@ class TensorFlowFaceUnlockManager(
         if (face.boundingBox.width() < effectiveConfig.minFaceSizePx ||
             face.boundingBox.height() < effectiveConfig.minFaceSizePx
         ) {
+            recordFrameOutcome(FrameOutcome.FACE_SIZE)
             return FaceAttemptResult.InvalidFace
         }
 
         if (abs(face.headEulerAngleX) > effectiveConfig.maxHeadAngleX ||
             abs(face.headEulerAngleY) > effectiveConfig.maxHeadAngleY
         ) {
+            recordFrameOutcome(FrameOutcome.HEAD_POSE)
             return FaceAttemptResult.InvalidFace
         }
 
@@ -1175,15 +1232,14 @@ class TensorFlowFaceUnlockManager(
             face.boundingBox,
             effectiveConfig.livenessCropScale,
             face.headEulerAngleZ
-        ) ?: return FaceAttemptResult.InvalidFace
-
-        val alignedFace = alignIntelFace(bitmap, face) ?: run {
-            livenessCrop.recycle()
+        ) ?: run {
+            recordFrameOutcome(FrameOutcome.QUALITY_CROP)
             return FaceAttemptResult.InvalidFace
         }
 
         try {
             if (!isBitmapBrightEnough(livenessCrop, effectiveConfig.minBrightnessLuma)) {
+                recordFrameOutcome(FrameOutcome.BRIGHTNESS)
                 return FaceAttemptResult.InvalidFace
             }
 
@@ -1193,21 +1249,37 @@ class TensorFlowFaceUnlockManager(
                 effectiveConfig.minLaplacianScore
             }
             if (laplaceScore < effectiveConfig.minLaplacianScore) {
+                recordFrameOutcome(FrameOutcome.SHARPNESS)
                 return FaceAttemptResult.InvalidFace
             }
+        } finally {
+            livenessCrop.recycle()
+        }
 
+        val alignedFace = alignIntelFace(bitmap, face) ?: run {
+            recordFrameOutcome(FrameOutcome.LANDMARK_ALIGNMENT)
+            return FaceAttemptResult.InvalidFace
+        }
+
+        try {
             val needsLiveness = effectiveConfig.base.requireAntiSpoofingForAuthentication ||
                 isAntiSpoofingEnabledForFlow()
+            if (isEnrolling && needsLiveness) {
+                // Enrollment has no identity to compare. Embed only the current frame that passes PAD.
+                checkFaceLiveness(readAntiSpoofingScore(bitmap, face))?.let { return it }
+            }
             val antiSpoofStageBefore = resolveAntiSpoofingStage(
                 frameNumber = processedFrameCounter,
                 consecutiveMatches = consecutiveMatchCounter,
                 candidateMatched = false
             )
-            val measuredBefore = needsLiveness && antiSpoofStageBefore == AntiSpoofingStage.BEFORE_RECOGNITION
+            val measuredBefore = !isEnrolling && needsLiveness &&
+                antiSpoofStageBefore == AntiSpoofingStage.BEFORE_RECOGNITION
             val scoreBefore = if (measuredBefore) readAntiSpoofingScore(bitmap, face) else null
 
             val results = detector?.recognizeImage(alignedFace, isEnrolling)
             if (results.isNullOrEmpty()) {
+                recordFrameOutcome(FrameOutcome.EMBEDDING_UNAVAILABLE)
                 clearAntiSpoofingWindow()
                 onAuthenticationError(
                     CUSTOM_BIOMETRIC_ERROR_NO_SPACE,
@@ -1223,12 +1295,6 @@ class TensorFlowFaceUnlockManager(
                 ?: return FaceAttemptResult.InvalidFace
 
             if (isEnrolling) {
-                if (needsLiveness) {
-                    // Enrollment itself is terminal: frame stride cannot skip this security gate.
-                    checkFaceLiveness(if (measuredBefore) scoreBefore else readAntiSpoofingScore(bitmap, face))
-                        ?.let { return it }
-                }
-
                 try {
                     val saved = commitSessionState {
                         if (reenrollmentAuthorization?.invoke() == false) return@commitSessionState false
@@ -1264,6 +1330,7 @@ class TensorFlowFaceUnlockManager(
             val id = result.id
             val matched = distance.isFinite() && distance >= 0f && !id.isNullOrBlank() &&
                 distance < effectiveConfig.maxDistanceThreshold
+            if (!matched) recordFrameOutcome(FrameOutcome.IDENTITY_MISMATCH)
 
             if (effectiveConfig.base.faceChallengeEnabled) {
                 val candidateId = id.takeIf { matched }
@@ -1320,7 +1387,6 @@ class TensorFlowFaceUnlockManager(
             return FaceAttemptResult.NoMatch(distance)
         } finally {
             if (!alignedFace.isRecycled) alignedFace.recycle()
-            if (!livenessCrop.isRecycled) livenessCrop.recycle()
         }
     }
 
