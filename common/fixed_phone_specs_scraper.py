@@ -65,9 +65,20 @@ def save_to_json(data, filename):
 
 
 def valid_specification(entry):
-    return (isinstance(entry, dict) and isinstance(entry.get("_metadata"), dict)
-            and bool(entry.get("phone_name") or entry["_metadata"].get("phone_name"))
-            and bool(entry["_metadata"].get("review_url")) and bool(entry["_metadata"].get("spec_url"))
+    if not isinstance(entry, dict) or not isinstance(entry.get("_metadata"), dict):
+        return False
+    metadata = entry["_metadata"]
+    if metadata.get("spec_source") == "device_only":
+        url = metadata.get("spec_url")
+        if metadata.get("review_url") != url or standalone_device_reference(url) is None:
+            return False
+        for group, field in (("Features", "Sensors"), ("Misc", "Models")):
+            value = entry.get(group)
+            if not isinstance(value, dict) or not isinstance(value.get(field), str) or not value[field].strip():
+                return False
+        return isinstance(entry.get("phone_name"), str) and bool(entry["phone_name"].strip())
+    return (bool(entry.get("phone_name") or metadata.get("phone_name"))
+            and bool(metadata.get("review_url")) and bool(metadata.get("spec_url"))
             and any(isinstance(value, dict) and bool(value) for key, value in entry.items()
                     if key != "_metadata"))
 
@@ -79,7 +90,20 @@ def load_existing_specs(output_file):
     urls = [entry["_metadata"]["review_url"] for entry in data]
     if len(urls) != len(set(urls)):
         raise ScrapeError(f"Duplicate review URL in specification checkpoint: {output_file}")
+    device_card_urls(data)
     return data
+
+
+def device_card_urls(records):
+    cards = {}
+    for entry in records:
+        metadata = entry["_metadata"]
+        if metadata.get("spec_source") == "device_only":
+            device_id = standalone_device_reference(metadata["spec_url"])[0]
+            if device_id in cards:
+                raise ScrapeError(f"Duplicate device-only ID in specification checkpoint: {device_id}")
+            cards[device_id] = metadata["review_url"]
+    return cards
 
 
 def read_phone_rows(csv_file):
@@ -378,6 +402,9 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
     if max_phones is not None:
         rows = rows[:max_phones]
     known = {entry["_metadata"]["review_url"]: entry for entry in load_existing_specs(output_file)}
+    # Imported cards have no article. Retire only the matching card once a real
+    # review has supplied its specifications, including after a checkpoint resume.
+    cards = device_card_urls(known.values())
     state = load_state(state_file)
     excluded_reviews = state.setdefault("excluded_reviews", {})
     if not isinstance(excluded_reviews, dict) or any(
@@ -459,6 +486,10 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
                     specifications["_metadata"].update(spec_source="review_inline", spec_scope="inline_summary")
                 previous = known.get(review_url)
                 if specifications != previous:
+                    if cards and spec_url != review_url:
+                        reference = standalone_device_reference(spec_url)
+                        if reference and reference[0] in cards:
+                            del known[cards.pop(reference[0])]
                     known[review_url] = specifications
                     save_to_json(list(known.values()), output_file)
                     added += previous is None

@@ -260,6 +260,11 @@ class ScraperTests(unittest.TestCase):
         return {"phone_name": "Phone", "Features": {"Sensors": "Fingerprint"},
                 "_metadata": {"review_url": REVIEW_URL, "spec_url": SPEC_URL, "phone_name": "Phone"}}
 
+    def device_card(self, url):
+        return {"phone_name": "Other Phone", "Features": {"Sensors": "Accelerometer"},
+                "Misc": {"Models": "Other-123"}, "_metadata": {
+                    "phone_name": "Other Phone", "spec_source": "device_only", "spec_url": url, "review_url": url}}
+
     def article(self, title, extra="", canonical=REVIEW_URL, body="Recognized article content."):
         return (f'<link rel="canonical" href="{canonical}"><div class="article-info">'
                 f'<h1 class="article-info-name">{title}</h1>{extra}</div>'
@@ -589,6 +594,54 @@ class ScraperTests(unittest.TestCase):
         save_json([self.record(), self.record()], output)
         with self.assertRaisesRegex(ScrapeError, "Duplicate"):
             specs.load_existing_specs(output)
+
+    def test_device_card_is_replaced_by_first_real_review_even_after_checkpoint_recovery(self):
+        published = self.root / "src/main/assets/devices/specifications.json"
+        published.parent.mkdir(parents=True)
+        old = self.device_card("https://www.gsmarena.com/previous_name-12345.php")
+        other = self.device_card("https://www.gsmarena.com/other-4321.php")
+        save_json([old, other], published)
+        article = self.article("Phone", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        http = Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML]))
+        result = self.run_review_pipeline(http)
+        self.assertEqual(2, len(result))
+        self.assertIn(other, result)
+        self.assertNotIn(old, result)
+        self.assertIn(REVIEW_URL, {row["_metadata"]["review_url"] for row in result})
+        # The published asset is still old when the audit has not published yet.
+        with patch.dict(os.environ, {"GSMARENA_RECHECK_LIMIT": "0"}):
+            recovered = self.run_review_pipeline(Mock(get_html=Mock(return_value=index_html())))
+        self.assertEqual(result, recovered)
+        self.assertEqual(result, load_json(self.root / "gsmarena_specifications.json", list))
+
+    def test_compact_card_survives_device_refresh_and_forced_audit_without_extra_fetches(self):
+        asset = self.root / "src/main/assets/devices/specifications.json"
+        asset.parent.mkdir(parents=True)
+        card = self.device_card("https://www.gsmarena.com/other-4321.php")
+        save_json([self.record(), card], asset)
+        http = Mock(get_html=Mock(return_value=self.device_spec_page()))
+        result = self.run_device_specs_only(http)
+        self.assertEqual(1, http.get_html.call_count)
+        self.assertIn(card, result)
+        self.assertIn("Other Phone", (self.root / "gsmarena_device_specifications.csv").read_text("utf-8"))
+        article = self.article("Phone", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        http = Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML]))
+        with patch.dict(os.environ, {"GSMARENA_FORCE_REFRESH": "1", "GSMARENA_SPECS_ONLY": "0"}):
+            result = pipeline.run(self.root, http, asset_max_bytes=10240)
+        self.assertEqual(3, http.get_html.call_count)
+        self.assertEqual(result, load_json(asset, list))
+        self.assertIn(card, result)
+
+    def test_device_card_requires_its_own_card_url_and_distinct_device_id(self):
+        checkpoint = self.root / "specs.json"
+        card = self.device_card(SPEC_URL)
+        alias = self.device_card("https://www.gsmarena.com/alias-12345.php")
+        save_json([card, alias], checkpoint)
+        with self.assertRaisesRegex(ScrapeError, "Duplicate"):
+            specs.load_existing_specs(checkpoint)
+        card["_metadata"]["review_url"] = REVIEW_URL
+        self.assertFalse(specs.valid_specification(card))
+        self.assertFalse(specs.valid_specification(self.device_card(REVIEW_URL)))
 
     def test_pipeline_recovers_missing_checkpoint_records_from_published_asset(self):
         published = self.root / "src/main/assets/devices/specifications.json"

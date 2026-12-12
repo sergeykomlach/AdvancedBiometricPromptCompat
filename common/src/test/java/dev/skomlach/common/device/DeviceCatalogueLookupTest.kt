@@ -50,6 +50,29 @@ class DeviceCatalogueLookupTest {
     }
 
     @Test
+    fun supplementalCodesCannotOverrideAnExistingNameOrMatchAnotherBrand() {
+        val card = """{"phone_name":"Brand New", "Features":{"Sensors":"Fingerprint"},
+            "Misc":{"Models":"Model-123"},"_metadata":{"spec_source":"device_only"}}"""
+        val review = """{"phone_name":"Brand Phone","Features":{"Sensors":"Accelerometer"}}"""
+        for (catalogue in listOf("[$card,$review]", "[$review,$card]")) {
+            assertEquals("Brand Phone", DeviceSpecManager.findGsmarenaSpec(catalogue, device)?.phoneName)
+            assertEquals("Brand New", DeviceSpecManager.findGsmarenaSpec(
+                catalogue, device.copy(deviceName = "Brand New"))?.phoneName)
+        }
+        assertNull(DeviceSpecManager.findGsmarenaSpec("[$card]", device.copy(brand = "Other")))
+        assertEquals("Brand New", DeviceSpecManager.findGsmarenaSpec("[$card]", device)?.phoneName)
+    }
+
+    @Test
+    fun genericDeviceOnlySensorTextLeavesOtherSourcesAvailable() {
+        for (sensors in listOf("Yes", "Unspecified", "", "Not found")) {
+            val catalogue = """[{"phone_name":"Brand Phone","Features":{"Sensors":"$sensors"},
+                "Misc":{"Models":"Model-123"},"_metadata":{"spec_source":"device_only"}}]"""
+            assertNull(DeviceSpecManager.findGsmarenaSpec(catalogue, device))
+        }
+    }
+
+    @Test
     fun alternateDevicesCatalogueContinuesPastAnUnrelatedTextMatchAndAnEmptyRecord() {
         val catalogue = """[
             {"brand":"Other", "name":"Other Phone", "specs":{"cpu":"Model-123 }"}},

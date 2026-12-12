@@ -26,8 +26,17 @@ The underlying ROM catalogue entries come from multiple projects.
 `specifications.json` was generated from device and review data on
 [GSMArena](https://www.gsmarena.com/). Individual source URLs are recorded in each
 record's `_metadata.spec_url` and `_metadata.review_url`. This snapshot includes
-GSMArena's test results as well as device specifications. Its SHA-256 is
-`46528b9380677b196ce40b7a9097579e136210522cfd7fc062d3010141085746`.
+GSMArena's test results as well as device specifications. Selected OS, price
+and availability fields incorporate the November 21–22, 2026
+[Ni7chal14 snapshot](https://github.com/Ni7chal14/gsmarena-smartphone-analysis/blob/9723f1b06da3678f20d7763d4a088ad7165e015e/data/gsmarena_phones_raw.csv).
+The Galaxy S21 5G price uses the November 18, 2026
+[shishir1321x snapshot](https://github.com/shishir1321x/samsung-phone-assistant/blob/90460efa495e355d66374dd6f416ee91067f1baa/data/phones.json).
+The 3,762 supplementary device records contain names, sensor descriptions and
+model codes from the [kalani23 workbook](https://github.com/kalani23/gsm_arena/blob/5f1d078501ffabccff7730aa52d9c0b7b3a723a6/gsmarena_devices.xlsx).
+Their `_metadata.spec_source` is `device_only`. Both URLs point to the device
+page, and `scraped_at` records the source observation time in UTC.
+The SHA-256 of `specifications.json` is
+`92811316b5b9b279aaf4077d2f7cfbf9122678fd1e8a54df3a0cde8e75f17b2e`.
 The [GSMArena terms of use](https://www.gsmarena.com/terms.php3) limit document
 copying to personal, informational, non-commercial use and require prior written
 permission for wider distribution. A redistribution grant for this compilation

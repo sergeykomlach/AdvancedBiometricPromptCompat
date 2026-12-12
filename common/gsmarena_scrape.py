@@ -73,6 +73,24 @@ def _spec_source(metadata):
     return spec_url
 
 
+def _recover_specifications(current, published):
+    # A newly verified review and an older compact card have different review keys.
+    # Prefer reviews by device ID, without folding multiple articles about the same phone.
+    known = {row["_metadata"]["review_url"] for row in current}
+    combined = current + [row for row in published if row["_metadata"]["review_url"] not in known]
+    covered = {_spec_source(row["_metadata"]) for row in combined}
+    result = []
+    for row in combined:
+        metadata = row["_metadata"]
+        if metadata.get("spec_source") == "device_only":
+            device_id = standalone_device_reference(metadata["spec_url"])[0]
+            if device_id in covered:
+                continue
+            covered.add(device_id)
+        result.append(row)
+    return result
+
+
 def _publish_specs(source, *, asset, max_bytes):
     with source.open("rb") as stream:
         payload = stream.read(max_bytes + 1)
@@ -148,14 +166,13 @@ def _run_locked(root, client, asset_max_bytes):
             publication_sha, updated = _merge_device_publication(
                 current, published, asset_bytes, asset_sha, device_output, specs_state, resuming_audit
             )
-        known = {row["_metadata"]["review_url"] for row in current}
-        recovered = [row for row in published if row["_metadata"]["review_url"] not in known]
-        if updated or recovered:
-            save_json(current + recovered, output)
+        merged = _recover_specifications(current, published)
+        if updated or merged != current:
+            save_json(merged, output)
         if updated:
             print(f"Adopted {updated} device specifications from the published refresh", flush=True)
-        if recovered:
-            print(f"Recovered {len(recovered)} existing specifications from published assets", flush=True)
+        if len(merged) > len(current):
+            print(f"Recovered {len(merged) - len(current)} existing specifications from published assets", flush=True)
         if publication_sha is not None:
             specs_state["device_specs_publication_sha256"] = publication_sha
         audit_baseline_changed = force_refresh and asset_sha != specs_state.get("force_audit_asset_sha256")

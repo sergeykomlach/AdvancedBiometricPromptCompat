@@ -54,6 +54,9 @@ object DeviceSpecManager {
     internal fun findGsmarenaSpec(fullJson: String, deviceModel: DeviceModel): DeviceSpec? {
         val model = deviceModel.model
         val rawName = DeviceModelManager.getName(deviceModel.brand, model)
+        val brand = deviceModel.brand.trim()
+        val brandPrefix = "$brand "
+        val subBrand = " $brand "
         return JsonReader(StringReader(fullJson)).use { reader ->
             var nameMatch: DeviceSpec? = null
             var modelMatch: DeviceSpec? = null
@@ -64,6 +67,10 @@ object DeviceSpecManager {
                 if (!spec.hasUsableSensorSource()) continue
                 val matchesName = spec.phoneName.equals(deviceModel.deviceName, ignoreCase = true) ||
                     spec.phoneName.equals(rawName, ignoreCase = true)
+                // A short model code can also occur in unrelated manufacturers' catalogues.
+                if (!matchesName && spec.metadata["spec_source"] == "device_only" &&
+                    (brand.isEmpty() || !(spec.phoneName.startsWith(brandPrefix, true) ||
+                        spec.phoneName.contains(subBrand, true)))) continue
                 val modelCodes = spec.specs["Models"] ?: spec.specs["models"]
                 val matchesModel = model.isNotBlank() && modelCodes?.split(',')?.any {
                     it.trim().equals(model, ignoreCase = true)
@@ -76,7 +83,11 @@ object DeviceSpecManager {
                 }
                 if (matchesName && nameMatch == null) nameMatch = spec
             }
-            if (ambiguousModel) nameMatch else modelMatch ?: nameMatch
+            when {
+                ambiguousModel -> nameMatch
+                modelMatch?.metadata?.get("spec_source") == "device_only" -> nameMatch ?: modelMatch
+                else -> modelMatch ?: nameMatch
+            }
         }
     }
 

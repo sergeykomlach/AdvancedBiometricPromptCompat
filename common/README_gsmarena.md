@@ -1,7 +1,7 @@
 # GSMArena device metadata refresh
 
 `gsmarenaScrapeAndCopy` runs `gsmarena_scrape.py` from `common/`. The default refresh visits each
-known standalone specification page by device ID. Each run uses one `requests.Session` and issues
+review-linked specification page by device ID. Each run uses one `requests.Session` and issues
 HTTP requests sequentially, with a random pause before **every** request.
 The old `phone_*` filenames are compatibility entry points to the maintained `fixed_*` modules.
 
@@ -133,9 +133,17 @@ uses each table's own header when it fetches and parses the record again.
 
 ## Refreshing known device specifications by ID
 
-The default mode refreshes standalone specification pages once per known GSMArena device ID.
+The default mode refreshes standalone specification pages once per review-linked GSMArena device ID.
 All linked review records get the new specifications and keep their review metadata. Inline
 summaries and records without a verified standalone source remain available for a review audit.
+
+Supplementary records from the external catalogue have `spec_source=device_only` and
+carry only the name, sensors, model codes and source metadata. Their device page is also
+the unique `review_url` key for compatibility with existing exports. Both refresh modes
+retain them without fetching extra pages or expanding the compact rows into full sheets.
+Their source timestamp is `scraped_at`. A successful review of the same numeric device ID
+replaces the compact row, including when the page slug has changed. Multiple genuine reviews
+of the same device are retained. The complete Android asset must stay within 10 MiB.
 
 ```powershell
 .\gradlew.bat :common:refreshDeviceAssets --console=plain
