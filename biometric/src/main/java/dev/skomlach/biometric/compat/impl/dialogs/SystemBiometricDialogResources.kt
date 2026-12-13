@@ -22,9 +22,14 @@ import dev.skomlach.common.misc.ExecutorHelper
 import org.xmlpull.v1.XmlPullParser
 import java.util.zip.ZipFile
 
+// Startup prefetch runs before we have a window. StrictMode reports the lookup itself.
+private fun Context.promptWindowManager(): WindowManager? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isUiContext) null
+    else getSystemService(WindowManager::class.java)
+
 @Suppress("DEPRECATION")
 internal fun nativePromptDisplayRotation(context: Context): Int? =
-    runCatching { context.getSystemService(WindowManager::class.java)?.defaultDisplay?.rotation }.getOrNull()
+    runCatching { context.promptWindowManager()?.defaultDisplay?.rotation }.getOrNull()
 
 /** Reads known resource structures, without loading/executing code from SystemUI. */
 internal object SystemBiometricDialogResources {
@@ -77,10 +82,9 @@ internal object SystemBiometricDialogResources {
     // Match SystemUI's active logical display, including the Fold's inner/outer displays.
     // Activity bounds alone misclassify a large display in split-screen as a compact phone.
     private fun displayMinDp(context: Context): Int = try {
-        if (Build.VERSION.SDK_INT >= 30) {
-            val bounds = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
-            (minOf(bounds.width(), bounds.height()) / context.resources.displayMetrics.density).toInt()
-        } else context.resources.configuration.smallestScreenWidthDp
+        val bounds = if (Build.VERSION.SDK_INT >= 30) context.promptWindowManager()?.maximumWindowMetrics?.bounds else null
+        if (bounds == null) context.resources.configuration.smallestScreenWidthDp
+        else (minOf(bounds.width(), bounds.height()) / context.resources.displayMetrics.density).toInt()
     } catch (_: Exception) { context.resources.configuration.smallestScreenWidthDp }
 
     fun warmUp(context: Context) {

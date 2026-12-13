@@ -20,11 +20,11 @@
 package dev.skomlach.biometric.compat
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.edit
 import dev.skomlach.biometric.compat.engine.BiometricMethod
@@ -49,6 +49,7 @@ object BiometricManagerCompat {
         SharedPreferenceProvider.getPreferences("BiometricCompat_ManagerCompat")
     }
     private val stateCacheLock = Any()
+    private val biometricAppSetting = BiometricAppSetting()
 
     /** Synchronous discovery/registration; may perform provider SDK and storage initialization. */
     @androidx.annotation.WorkerThread
@@ -402,9 +403,8 @@ object BiometricManagerCompat {
         api: BiometricAuthRequest,
         ignoreCameraCheck: Boolean
     ): BiometricAuthState {
-        val appEnabled = isBiometricAppEnabled()
         return copy(
-            hardwareDetected = hardwareDetected && appEnabled,
+            hardwareDetected = hardwareDetected && biometricAppSetting.enabled(AndroidContext.appContext) != false,
             lockedOut = lockedOut || isCameraInUse(api, ignoreCameraCheck),
             permanentlyLocked = permanentlyLocked || isCameraNotAvailable(api, ignoreCameraCheck)
         )
@@ -557,60 +557,55 @@ object BiometricManagerCompat {
             }
         }
     }
+}
 
-    //Special case for Pixel and probable others -
-    //user need to enable "Identity verification in apps" feature in device settings
-    //NOTE: On newer AOS14 builds this case already handled properly
-    private var isBiometricAppEnabledCache = Pair<Long, Boolean>(0, false)
+// This legacy setting is a veto, never evidence of an enrolled or usable biometric.
+internal class BiometricAppSetting(private val sdk: Int = Build.VERSION.SDK_INT) {
+    @Volatile private var cached: Pair<Long, Boolean?>? = null
 
-    @SuppressLint("Range")
-    private fun isBiometricAppEnabled(): Boolean {
-        val currentTime = System.currentTimeMillis()
-        if (currentTime - isBiometricAppEnabledCache.first <= 5_000) {
-            return isBiometricAppEnabledCache.second
+    fun enabled(context: Context, now: Long = SystemClock.elapsedRealtime()): Boolean? {
+        cached?.let { (timestamp, value) ->
+            if (now - timestamp in 0 until 5_000L) return value
         }
-
-        val contentResolver = AndroidContext.appContext.contentResolver
-        var isEnabled = true
-
-        try {
-            val directValue = Settings.Secure.getInt(contentResolver, "biometric_app_enabled", -1)
-            if (directValue == 0) {
-                isEnabled = false
-            } else if (directValue == -1) {
-                contentResolver.query(Settings.Secure.CONTENT_URI, null, null, null, null)
-                    ?.use { cursor ->
-                        val nameIndex = cursor.getColumnIndex(Settings.Secure.NAME)
-                        val valueIndex = cursor.getColumnIndex(Settings.Secure.VALUE)
-
-                        if (nameIndex != -1 && valueIndex != -1) {
-                            while (cursor.moveToNext()) {
-                                val key = cursor.getString(nameIndex)?.lowercase() ?: continue
-                                if (key == "biometric_app_enabled" ||
-                                    (key.startsWith("biometric_") && key.endsWith("_enabled"))
-                                ) {
-                                    val valueStr = cursor.getString(valueIndex)
-                                    val value = valueStr?.toIntOrNull() ?: 1
-
-                                    if (value == 0) {
-                                        BiometricLoggerImpl.d(
-                                            "BiometricCheck",
-                                            "Blocked by key: $key = ${0}"
-                                        )
-                                        isEnabled = false
-                                        break
-                                    }
-                                }
-                            }
-                        }
-                    }
-            }
+        val enabled = try {
+            readSetting(context)
+        } catch (_: SecurityException) {
+            // Older vendor builds may also restrict this read. Do not retry through a query.
+            null
         } catch (e: Exception) {
-            BiometricLoggerImpl.e("BiometricCheck", "Error checking biometric settings", e)
-            isEnabled = true
+            BiometricLoggerImpl.d { "Biometric app setting unavailable: ${e.javaClass.simpleName}" }
+            null
         }
-        isBiometricAppEnabledCache = Pair(currentTime, isEnabled)
-        return isEnabled
+        cached = now to enabled
+        return enabled
     }
 
+    private fun readSetting(context: Context): Boolean? {
+        // Android 17 restricts this key. Ordinary callers rely on the provider's own checks.
+        if (sdk >= 37 && context.checkSelfPermission("android.permission.USE_BIOMETRIC_INTERNAL") !=
+            PackageManager.PERMISSION_GRANTED
+        ) return null
+        val resolver = context.contentResolver
+        when (Settings.Secure.getInt(resolver, "biometric_app_enabled", -1)) {
+            0 -> return false
+            1 -> return true
+            -1 -> if (sdk >= 37) return null
+            else -> return null
+        }
+
+        // Preserve the existing OEM veto on older systems with no standard key.
+        val columns = arrayOf(Settings.Secure.NAME, Settings.Secure.VALUE)
+        resolver.query(Settings.Secure.CONTENT_URI, columns, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(Settings.Secure.NAME)
+            val valueIndex = cursor.getColumnIndex(Settings.Secure.VALUE)
+            if (nameIndex < 0 || valueIndex < 0) return null
+            while (cursor.moveToNext()) {
+                val key = cursor.getString(nameIndex)?.lowercase() ?: continue
+                if (key.startsWith("biometric_") && key.endsWith("_enabled") &&
+                    cursor.getString(valueIndex)?.toIntOrNull() == 0
+                ) return false
+            }
+        }
+        return null
+    }
 }
