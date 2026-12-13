@@ -51,6 +51,7 @@ class VoiceSampleBatchTest {
 
         assertEquals(1, samples.size)
         assertEquals(256, samples.first().phrase?.length)
+        assertTrue(VoiceSample.fromRequest(extras).isEmpty())
     }
 
     @Test

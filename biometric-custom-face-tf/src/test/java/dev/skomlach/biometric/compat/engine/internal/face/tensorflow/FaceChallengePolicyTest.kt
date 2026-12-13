@@ -21,6 +21,27 @@ class FaceChallengePolicyTest {
     }
 
     @Test
+    fun `a stationary face cannot satisfy both center and a turn`() {
+        for (direction in listOf(FaceChallengeAction.LEFT, FaceChallengeAction.RIGHT)) {
+            val challenge = listOf(FaceChallengeAction.CENTER, direction)
+            val sign = if (direction == FaceChallengeAction.LEFT) -1f else 1f
+            for ((target, tolerance) in listOf(12f to 6f, 10f to 6f, 4f to 6f, 1f to 10f)) {
+                for (step in -100..100) {
+                    val yaw = target * step / 100f
+                    if (advanceFaceChallenge(challenge, 0, yaw, tolerance, target) == FaceChallengeDecision.IN_PROGRESS) {
+                        assertEquals(FaceChallengeDecision.REJECTED,
+                            advanceFaceChallenge(challenge, 1, yaw, tolerance, target))
+                    }
+                }
+                assertEquals(FaceChallengeDecision.IN_PROGRESS,
+                    advanceFaceChallenge(challenge, 0, 0f, tolerance, target))
+                assertEquals(FaceChallengeDecision.COMPLETE,
+                    advanceFaceChallenge(challenge, 1, sign * target, tolerance, target))
+            }
+        }
+    }
+
+    @Test
     fun `valid sequence completes`() {
         val challenge = listOf(FaceChallengeAction.CENTER, FaceChallengeAction.LEFT)
 

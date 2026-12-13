@@ -21,6 +21,9 @@ package dev.skomlach.biometric.compat
 
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModuleState
+import dev.skomlach.biometric.compat.crypto.AppFlowCryptoRegistry
+import dev.skomlach.biometric.compat.crypto.CryptoAccessType
+import dev.skomlach.common.misc.ExecutorHelper
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -432,18 +435,52 @@ internal fun <T> readOwnedAuthStatusWithDeadline(
     read: () -> T,
     deliver: (Result<T>) -> Unit
 ) {
-    val pending = AtomicReference<((Result<T>) -> Unit)?>(deliver)
+    // A blocked worker must not retain the prompt through the ownership predicate after timeout.
+    class Pending(val owns: () -> Boolean, val deliver: (Result<T>) -> Unit)
+    val pending = AtomicReference<Pending?>(Pending(ownsFlow, deliver))
     val deadline = Runnable {
         val callback = pending.getAndSet(null)
-        if (callback != null && ownsFlow()) {
-            callback(Result.failure(TimeoutException("Biometric preflight status timed out")))
+        if (callback != null && callback.owns()) {
+            callback.deliver(Result.failure(TimeoutException("Biometric status timed out")))
         }
     }
     scheduleDeadline(deadline)
-    readOwnedAuthStatus(dispatchBackground, dispatchMain, { pending.get() != null && ownsFlow() }, read) { result ->
+    readOwnedAuthStatus(dispatchBackground, dispatchMain, { pending.get()?.owns?.invoke() == true }, read) { result ->
         val callback = pending.getAndSet(null) ?: return@readOwnedAuthStatus
         removeDeadline(deadline)
-        callback(result)
+        callback.deliver(result)
+    }
+}
+
+/** Preparation timeouts end the attempt before either a platform prompt or an app-flow fallback. */
+internal fun prepareAuthenticationCrypto(
+    registryKey: String?,
+    ownsRequest: () -> Boolean,
+    prepare: () -> BiometricCryptoObject,
+    onTimeout: () -> Unit,
+    acceptOnMain: () -> Boolean = { true },
+    dispatchBackground: (Runnable) -> Unit = ExecutorHelper::startOnBackground,
+    dispatchMain: (Runnable) -> Unit = ExecutorHelper::post,
+    scheduleDeadline: (Runnable) -> Unit = { ExecutorHelper.postDelayed(it, 5_000L) },
+    removeDeadline: (Runnable) -> Unit = ExecutorHelper::removeCallbacks,
+    onPrepared: (Result<BiometricCryptoObject>) -> Unit
+) {
+    readOwnedAuthStatusWithDeadline(
+        dispatchBackground, dispatchMain, scheduleDeadline, removeDeadline, ownsRequest, {
+            val crypto = prepare()
+            val registration = registryKey?.let {
+                val access = if (crypto.cryptoSecurityLevel == CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND)
+                    CryptoAccessType.APP_FLOW else CryptoAccessType.BIOMETRIC
+                AppFlowCryptoRegistry.prepareRegistration(it, access)
+            }
+            crypto to registration
+        }
+    ) { result ->
+        if (result.exceptionOrNull() is TimeoutException) onTimeout()
+        else if (acceptOnMain()) onPrepared(result.mapCatching { (crypto, register) ->
+            register?.invoke()
+            crypto
+        })
     }
 }
 
@@ -498,6 +535,15 @@ internal enum class BiometricSetupContinuation {
     COMPLETE_SYSTEM_ENROLLMENT,
     ENROLL_SOFTWARE,
     CONFIRM_HARDWARE
+}
+
+internal fun needsAutomaticSystemEnrollment(
+    request: BiometricAuthRequest,
+    readHardware: (BiometricAuthRequest) -> BiometricAuthState
+): Boolean {
+    if (request.provider == BiometricProviderType.SOFTWARE) return false
+    val hardware = readHardware(request.withProvider(BiometricProviderType.HARDWARE))
+    return hardware.readyForEnroll && !hardware.enrolled
 }
 
 internal fun resolveBiometricSetupContinuation(

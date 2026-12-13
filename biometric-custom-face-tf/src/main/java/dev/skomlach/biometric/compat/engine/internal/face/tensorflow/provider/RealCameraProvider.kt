@@ -114,6 +114,17 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         onError = null
         mlKitDetector = null
 
+        // The provider outlives the capture. Bitmap creation holds this same monitor and
+        // copies the pixels, so no queued frame still needs the conversion buffers.
+        yData.fill(0)
+        uData.fill(0)
+        vData.fill(0)
+        argbPixels.fill(0)
+        yData = ByteArray(0)
+        uData = ByteArray(0)
+        vData = ByteArray(0)
+        argbPixels = IntArray(0)
+
         runCatching { reader?.setOnImageAvailableListener(null, null) }.onFailure { LogCat.logException(it) }
         runCatching { session?.stopRepeating() }.onFailure { LogCat.logException(it) }
         runCatching { session?.abortCaptures() }.onFailure { LogCat.logException(it) }

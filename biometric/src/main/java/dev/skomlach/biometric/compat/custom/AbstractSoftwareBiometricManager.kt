@@ -187,16 +187,26 @@ abstract class AbstractSoftwareBiometricManager {
     protected fun recordFailedAttempt(
         prefs: SharedPreferences,
         policy: LockoutPolicy
-    ): Unit = synchronized(prefs) {
+    ) {
+        recordFailedAttemptAndGetLockout(prefs, policy)
+    }
+
+    /** Return the outcome of this commit without having to rediscover the sensor or reread storage. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    protected fun recordFailedAttemptAndGetLockout(
+        prefs: SharedPreferences,
+        policy: LockoutPolicy
+    ): Int? = synchronized(prefs) {
         val now = System.currentTimeMillis()
         val lockoutEnd = prefs.getLong(KEY_LOCKOUT_END_TIMESTAMP, 0L)
         val expired = lockoutEnd in 1L..now
         var failedAttempts = if (expired) 1 else prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
         var permanentLockoutCount = prefs.getInt(KEY_PERMANENT_LOCKOUT_COUNT, 0)
+        val reachedLimit = failedAttempts >= policy.maxFailedAttemptsBeforeLockout
 
         prefs.editProtected {
             if (expired) remove(KEY_LOCKOUT_END_TIMESTAMP)
-            if (failedAttempts >= policy.maxFailedAttemptsBeforeLockout) {
+            if (reachedLimit) {
                 permanentLockoutCount++
                 failedAttempts = 0
                 if (permanentLockoutCount < policy.maxTemporaryLockoutsBeforePermanent) {
@@ -208,6 +218,11 @@ abstract class AbstractSoftwareBiometricManager {
                 putInt(KEY_PERMANENT_LOCKOUT_COUNT, permanentLockoutCount)
             }
             putInt(KEY_FAILED_ATTEMPTS, failedAttempts)
+        }
+        when {
+            permanentLockoutCount >= policy.maxTemporaryLockoutsBeforePermanent -> CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
+            reachedLimit || lockoutEnd > now -> CUSTOM_BIOMETRIC_ERROR_LOCKOUT
+            else -> null
         }
     }
 

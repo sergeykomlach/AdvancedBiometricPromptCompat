@@ -19,12 +19,11 @@ internal fun matchVoiceTemplatesDetailed(
     val compatibleTemplates = enrolledTemplates.filter {
         probeEmbedding.isValidEmbedding() && it.embedding.size == probeEmbedding.size && it.embedding.isValidEmbedding()
     }
-    val gmmModels = if (probeFrames.isNotEmpty()) {
-        compatibleTemplates.mapNotNull { it.gmmModel }
-    } else {
-        emptyList()
-    }
-    if (gmmModels.isNotEmpty()) {
+    if (enrolledTemplates.any { it.gmmModel != null }) {
+        val gmmModels = compatibleTemplates.mapNotNull { it.gmmModel }.filter { model ->
+            val width = model.means.firstOrNull()?.size
+            probeFrames.isNotEmpty() && probeFrames.all { it.size == width && it.all(Float::isFinite) }
+        }
         val bestDetails = gmmModels
             .map { GmmVoiceTrainer.confidenceDetails(it, probeFrames) }
             .maxByOrNull { it.confidence }

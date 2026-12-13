@@ -326,10 +326,13 @@ class TensorFlowFaceUnlockManager(
 
     override fun getLockoutError(): Int? = checkLockoutState()
 
-    private fun handleFailedAttempt() {
-        commitSessionState {
-            recordFailedAttempt(facePreferences, lockoutPolicy)
-        }
+    private fun recordAttemptAndStopIfLocked(): Boolean {
+        val lockout = commitSessionState {
+            recordFailedAttemptAndGetLockout(facePreferences, lockoutPolicy)
+        } ?: return false
+        // The failure is durable. End capture outside the session and preferences monitors.
+        onAuthenticationError(lockout, lockoutMessage(lockout))
+        return true
     }
 
     private fun isErrorActive(): Boolean {
@@ -345,13 +348,12 @@ class TensorFlowFaceUnlockManager(
         return true
     }
 
-    private fun setErrorActive(durationMs: Long = effectiveConfig.errorCooldownMs) {
+    private fun setErrorActive(durationMs: Long = effectiveConfig.errorCooldownMs): Unit? =
         commitSessionState {
             facePreferences.edit {
                 putLong(KEY_ERROR_ACTIVE_UNTIL_TIMESTAMP, System.currentTimeMillis() + durationMs)
             }
         }
-    }
 
     private fun <T> commitSessionState(action: () -> T): T? {
         val session = frameSession ?: return null
@@ -637,19 +639,7 @@ class TensorFlowFaceUnlockManager(
         val hardwareSupported = if (camera != null) captureSource != null else provider.isHardwareSupported()
         val lockoutError = checkLockoutState(hardwareSupported)
         if (lockoutError != null) {
-            val msg = if (lockoutError == CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT) {
-                LocalizationHelper.getLocalizedString(
-                    context,
-                    R.string.biometriccompat_tf_face_help_too_many_attempts_permanent
-                )
-            } else {
-                LocalizationHelper.getLocalizedString(
-                    context,
-                    R.string.biometriccompat_tf_face_help_too_many_attempts_try_later
-                )
-            }
-            onAuthenticationError(lockoutError, msg)
-            stopAuthentication()
+            onAuthenticationError(lockoutError, lockoutMessage(lockoutError))
             return
         }
 
@@ -1020,7 +1010,10 @@ class TensorFlowFaceUnlockManager(
     private fun onAuthenticationError(code: Int, msg: String) {
         try {
             val ticket = frameTicket
-            if (ticket != null && frameSession?.owns(ticket) != true) return
+            // A capture gap invalidates the frame, not a lockout already committed to storage.
+            // Cancellation still revokes delivery through the operation's worker callback.
+            val lockout = code == CUSTOM_BIOMETRIC_ERROR_LOCKOUT || code == CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
+            if (!lockout && ticket != null && frameSession?.owns(ticket) != true) return
             setErrorActive()
             authCallback?.onAuthenticationError(code, msg)
             // The callback is terminal even for a direct manager user without a module wrapper.
@@ -1045,14 +1038,24 @@ class TensorFlowFaceUnlockManager(
             isSessionActive.get() && frameSession?.operation?.isActive == true)
     }
 
-    private fun maybeHandleMismatchFailure(distance: Float) {
+    private fun lockoutMessage(error: Int): String = LocalizationHelper.getLocalizedString(
+        context,
+        if (error == CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT)
+            R.string.biometriccompat_tf_face_help_too_many_attempts_permanent
+        else R.string.biometriccompat_tf_face_help_too_many_attempts_try_later
+    )
+
+    private fun handleMismatch(distance: Float) {
         val shouldCount = effectiveConfig.countFailedAttemptsForDistantMismatches ||
                 distance <= effectiveConfig.maxDistanceThreshold + effectiveConfig.mismatchGraceDistanceDelta
-        if (!shouldCount) {
-            LogCat.log(TAG, "Mismatch ignored for lockout accounting")
-            return
-        }
-        handleFailedAttempt()
+        if (shouldCount) {
+            if (recordAttemptAndStopIfLocked()) return
+        } else LogCat.log(TAG, "Mismatch ignored for lockout accounting")
+        // Keep the current stream and its attempt budget. A retry must still wait for
+        // the configured cooldown, and must start a fresh challenge on the next match.
+        setErrorActive() ?: return
+        if (effectiveConfig.base.faceChallengeEnabled) faceChallengeStepTimer.deferUntilMatch()
+        authCallback?.onAuthenticationFailed()
     }
 
     private fun processFaces(bitmap: Bitmap, faces: List<Face>) {
@@ -1143,31 +1146,7 @@ class TensorFlowFaceUnlockManager(
             lastMatchedId = null
 
             if (bestMismatchDistance != null) {
-                maybeHandleMismatchFailure(bestMismatchDistance)
-                val lockoutError = checkLockoutState()
-                if (lockoutError != null) {
-                    val msg = if (lockoutError == CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT) {
-                        LocalizationHelper.getLocalizedString(
-                            context,
-                            R.string.biometriccompat_tf_face_help_too_many_attempts_permanent
-                        )
-                    } else {
-                        LocalizationHelper.getLocalizedString(
-                            context,
-                            R.string.biometriccompat_tf_face_help_too_many_attempts_try_later
-                        )
-                    }
-                    onAuthenticationError(lockoutError, msg)
-                    stopAuthentication()
-                } else {
-                    onAuthenticationError(
-                        CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
-                        LocalizationHelper.getLocalizedString(
-                            context,
-                            R.string.biometriccompat_tf_face_help_model_retry
-                        )
-                    )
-                }
+                handleMismatch(bestMismatchDistance)
                 return
             }
 
@@ -1197,9 +1176,7 @@ class TensorFlowFaceUnlockManager(
     }
 
     private fun handleSpoofFailure() {
-        if (shouldCountFaceSpoofFailure(isEnrolling)) {
-            handleFailedAttempt()
-        }
+        if (shouldCountFaceSpoofFailure(isEnrolling) && recordAttemptAndStopIfLocked()) return
         onAuthenticationError(
             CUSTOM_BIOMETRIC_ERROR_NO_SPACE,
             LocalizationHelper.getLocalizedString(
@@ -1430,7 +1407,7 @@ class TensorFlowFaceUnlockManager(
         val tolerance = effectiveConfig.base.faceChallengeToleranceDegrees
         val targetMagnitude = min(
             effectiveConfig.base.faceChallengeYawDegrees,
-            (effectiveConfig.maxHeadAngleY - tolerance).coerceAtLeast(1f)
+            effectiveConfig.maxHeadAngleY
         )
         return when (
             advanceFaceChallenge(

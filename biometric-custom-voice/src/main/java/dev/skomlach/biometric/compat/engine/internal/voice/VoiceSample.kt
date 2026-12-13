@@ -3,6 +3,7 @@ package dev.skomlach.biometric.compat.engine.internal.voice
 import android.os.Bundle
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricInputDecision
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricInputPolicy
+import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
 
 enum class VoiceQualityIssue {
     NONE,
@@ -35,22 +36,27 @@ data class VoiceSample(
         private const val MAX_EMBEDDING_SIZE = 1024
         private const val MAX_SAMPLE_RATE_HZ = 96_000
         private const val MAX_RAW_AUDIO_DURATION_MS = 12_000L
-        private const val MAX_PHRASE_LENGTH = 256
 
         fun fromBundle(extra: Bundle?): VoiceSample? {
             return fromBundleSamples(extra).firstOrNull()
         }
 
-        fun fromBundleSamples(extra: Bundle?): List<VoiceSample> {
+        internal fun fromRequest(extra: Bundle?): List<VoiceSample> =
+            readSamples(extra, legacy = false)
+
+        fun fromBundleSamples(extra: Bundle?): List<VoiceSample> =
+            readSamples(extra, legacy = true)
+
+        private fun readSamples(extra: Bundle?, legacy: Boolean): List<VoiceSample> {
             if (extra == null) return emptyList()
+            val label = extra.getString(EXTRA_VOICE_PHRASE)?.trim()
+            // Preserve historical Bundle decoding, but never authenticate or enroll a prefix.
+            if (!legacy && (label?.length ?: 0) > VoicePhrasePolicy.MAX_LENGTH) return emptyList()
+            val phrase = label?.take(VoicePhrasePolicy.MAX_LENGTH)?.takeIf { it.isNotEmpty() }
             val sampleRateHz = extra.getInt(EXTRA_VOICE_SAMPLE_RATE, 0)
             val embedding = extra.getFloatArray(EXTRA_VOICE_EMBEDDING)
                 ?.takeIf { it.size in MIN_EMBEDDING_SIZE..MAX_EMBEDDING_SIZE }
                 ?.copyOf()
-            val phrase = extra.getString(EXTRA_VOICE_PHRASE)
-                ?.trim()
-                ?.take(MAX_PHRASE_LENGTH)
-                ?.takeIf { it.isNotEmpty() }
             val batchCount = extra.getInt(EXTRA_VOICE_SAMPLE_COUNT, 0)
             if (batchCount > 0) {
                 return (0 until batchCount.coerceAtMost(MAX_BATCH_SAMPLES))

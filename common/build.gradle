@@ -1,6 +1,7 @@
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import com.android.build.api.variant.BuildConfigField
 
 
 apply plugin: 'com.android.library'
@@ -57,6 +58,19 @@ dependencies {
     testImplementation libs.junit
     testImplementation libs.robolectric
 }
+// Track the exact bytes at build time. Offline installs never need to hash the assets on startup.
+def deviceCatalogues = ['by_model.json', 'specifications.json', 'devices.json'].collect { name ->
+    providers.fileContents(layout.projectDirectory.file("src/main/assets/devices/${name}")).asBytes.map { bytes ->
+        MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
+    }
+}
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.buildConfigFields.put('DEVICE_CATALOGUE_REVISION', providers.provider {
+        def revision = deviceCatalogues.collect { it.get() }.join(':')
+        new BuildConfigField('String', '"' + revision + '"', null)
+    })
+}
+
 // Keep bundled catalogues within BoundedWebResponse's runtime read limit.
 def deviceAssetMaxBytes = 10 * 1024 * 1024
 def replaceDeviceAsset = { File source, File target ->

@@ -4,12 +4,25 @@ import android.os.Bundle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [29], manifest = org.robolectric.annotation.Config.NONE)
 class VoicePromptDataTest {
+    @Test
+    fun autoCaptureRejectsOverlongLabelsBeforeTheyCanCollide() {
+        val label = "x".repeat(256)
+        val recordings = listOf(floatArrayOf(0.1f, 0.2f))
+        val valid = buildVoiceExtras(null, " $label ", 16_000, recordings)
+        assertEquals(label, VoiceSample.fromRequest(valid).single().phrase)
+        for (suffix in listOf("a", "b")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                buildVoiceExtras(null, label + suffix, 16_000, recordings)
+            }
+        }
+    }
 
     @Test
     fun buildVoiceExtrasStoresSingleSampleWithoutBatchMetadata() {

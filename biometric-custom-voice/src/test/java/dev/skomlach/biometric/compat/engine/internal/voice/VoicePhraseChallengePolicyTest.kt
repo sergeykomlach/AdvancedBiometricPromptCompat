@@ -1,48 +1,43 @@
 package dev.skomlach.biometric.compat.engine.internal.voice
 
+import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoicePhraseChallengePolicyTest {
+    private fun matching(labels: List<String?>, requested: String?) =
+        VoicePhrasePolicy.matching(labels, requested) { it }
+
     @Test
     fun `phrase is required for a mixed template set`() {
-        assertEquals(true, isVoicePhraseRequired(listOf(null, "blue river")))
+        assertTrue(matching(listOf(null, "blue river"), null).isEmpty())
     }
 
     @Test
     fun `phrase is optional for an all legacy template set`() {
-        assertEquals(false, isVoicePhraseRequired(listOf(null, " ", null)))
+        val legacy = listOf(null, " ", null)
+        assertEquals(legacy, matching(legacy, null))
     }
 
     @Test
     fun `enrolled phrase requires a presented phrase`() {
-        assertEquals(
-            VoicePhraseChallengeDecision.REJECT_MISSING_PHRASE,
-            evaluateVoicePhraseChallenge("blue river", null)
-        )
+        assertTrue(matching(listOf("blue river"), null).isEmpty())
     }
 
     @Test
     fun `matching phrase is accepted`() {
-        assertEquals(
-            VoicePhraseChallengeDecision.ACCEPT,
-            evaluateVoicePhraseChallenge("blue river", " blue river ")
-        )
+        assertEquals(listOf("blue river"), matching(listOf("blue river"), " blue river "))
     }
 
     @Test
     fun `different phrase is rejected`() {
-        assertEquals(
-            VoicePhraseChallengeDecision.REJECT_MISMATCH,
-            evaluateVoicePhraseChallenge("blue river", "red river")
-        )
+        assertTrue(matching(listOf("blue river"), "red river").isEmpty())
     }
 
     @Test
     fun `legacy template without phrase remains compatible`() {
-        assertEquals(
-            VoicePhraseChallengeDecision.ACCEPT,
-            evaluateVoicePhraseChallenge(null, null)
-        )
+        assertEquals(listOf(null), matching(listOf(null), null))
+        assertTrue(matching(listOf(null), "blue river").isEmpty())
     }
 }

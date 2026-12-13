@@ -19,8 +19,10 @@
 
 package dev.skomlach.common.device
 
+import android.os.Build
 import android.util.JsonReader
 import android.util.JsonToken
+import dev.skomlach.common.BuildConfig
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.logging.LogCat
 import dev.skomlach.common.misc.ExecutorHelper
@@ -35,12 +37,15 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import java.io.DataInputStream
 import java.io.File
 import java.io.StringReader
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
@@ -92,6 +97,12 @@ object DataProviders {
 
     private val cacheLoads = HashMap<String, Deferred<Boolean>>()
     private val refreshDispatcher = Dispatchers.IO.limitedParallelism(2)
+    private val cachePublicationLock = Any()
+    // Same order as the assets hashed by common/build.gradle. Keep a single slot per URL.
+    private val catalogueHeaders by lazy {
+        DeviceInfoManager.catalogueUrls.zip(BuildConfig.DEVICE_CATALOGUE_REVISION.split(':'))
+            .associate { (url, revision) -> url to "$revision\n" }
+    }
 
     fun checkCache(url: String) {
         ExecutorHelper.scope.launch { checkCacheAwaited(url) }
@@ -118,13 +129,12 @@ object DataProviders {
 
     private suspend fun refreshCache(url: String, fileName: String): Boolean {
         try {
-            val file = cacheFile(url)
-            if (readCache(file, fileName, requireFresh = true) != null) return true
+            if (readCache(url, fileName, requireFresh = true) != null) return true
             // CHECKING is unknown, not a confirmed offline result. Suspend without blocking
             // a worker until the first verdict; no success timestamp is written on a skip.
             if (!DeviceCacheRefresh.awaitInternet(NetworkApi.networkState)) return false
             val data = LocalizationHelper.fetchFromWeb(url) ?: return false
-            return saveToCache(data, file, fileName)
+            return saveToCache(url, data)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -133,7 +143,9 @@ object DataProviders {
         }
     }
 
-    internal fun catalogueCacheRevision(urls: List<String>): String = urls.joinToString("|") { url ->
+    internal fun catalogueCacheRevision(urls: List<String>): String = urls.joinToString(
+        separator = "|", prefix = BuildConfig.DEVICE_CATALOGUE_REVISION + "|"
+    ) { url ->
         try {
             val file = cacheFile(url)
             if (file.isFile) "${file.lastModified()}:${file.length()}" else "-"
@@ -151,7 +163,7 @@ object DataProviders {
     ): T? {
         val fileName = catalogueNameOrNull(url) ?: return null
         try {
-            readCache(cacheFile(url), fileName)?.let { cached ->
+            readCache(url, fileName)?.let { cached ->
                 find(cached)?.takeIf(acceptCached)?.let { return it }
             }
         } catch (error: Exception) {
@@ -167,12 +179,20 @@ object DataProviders {
         return null
     }
 
-    private fun readCache(file: File, name: String, requireFresh: Boolean = false): String? {
+    private fun readCache(url: String, name: String, requireFresh: Boolean = false): String? {
         try {
+            val file = cacheFile(url)
             if (!file.isFile) return null
             if (requireFresh && kotlin.math.abs(System.currentTimeMillis() - file.lastModified()) >=
                 TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_DAYS_FILES)) return null
-            val data = file.inputStream().use(BoundedWebResponse::readUtf8) ?: return null
+            val data = DataInputStream(file.inputStream()).use { stream ->
+                catalogueHeaders[url]?.let { header ->
+                    val actual = ByteArray(header.length)
+                    stream.readFully(actual)
+                    if (actual.toString(StandardCharsets.US_ASCII) != header) return null
+                }
+                BoundedWebResponse.readUtf8(stream)
+            } ?: return null
             return data.takeIf { isUsableCatalogue(name, it) }
         } catch (error: Exception) {
             LogCat.logError("Device dataset cache read failed: ${error.javaClass.simpleName}")
@@ -189,16 +209,29 @@ object DataProviders {
         return file
     }
 
-    private fun saveToCache(data: String, file: File, name: String): Boolean {
+    internal fun saveToCache(url: String, data: String): Boolean {
+        val name = catalogueNameOrNull(url) ?: return false
         if (!isUsableCatalogue(name, data)) return false
         return try {
-            check(file.canonicalFile == file) { "Unsafe device dataset cache path" }
+            val file = cacheFile(url)
             val directory = checkNotNull(file.parentFile)
             if (!directory.isDirectory && !directory.mkdir() && !directory.isDirectory) return false
             val temporary = File.createTempFile("device-dataset-", ".tmp", directory)
             try {
-                temporary.bufferedWriter(StandardCharsets.UTF_8).use { it.write(data) }
-                temporary.renameTo(file)
+                // Publish the bundle identity together with the payload. Custom URLs stay plain JSON.
+                temporary.bufferedWriter(StandardCharsets.UTF_8).use { writer ->
+                    catalogueHeaders[url]?.let { writer.write(it) }
+                    writer.write(data)
+                }
+                // Some filesystems reject concurrent replacement of the same path.
+                // Keep validation and the large writes outside this short publication step.
+                synchronized(cachePublicationLock) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        Files.move(temporary.toPath(), file.toPath(),
+                            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                        true
+                    } else temporary.renameTo(file)
+                }
             } finally {
                 temporary.delete()
             }

@@ -51,6 +51,7 @@ import dev.skomlach.biometric.compat.engine.BiometricMethod
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.biometric.compat.engine.LegacyBiometricInitListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
+import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
 import dev.skomlach.biometric.compat.engine.internal.EnrollmentRollbackSession
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
 import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
@@ -88,6 +89,7 @@ import dev.skomlach.biometric.compat.utils.WideGamutBug
 import dev.skomlach.biometric.compat.utils.activityView.ActivityViewWatcher
 import dev.skomlach.biometric.compat.utils.activityView.ForegroundFeedbackSession
 import dev.skomlach.biometric.compat.custom.BiometricFeedbackOptions
+import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
 import dev.skomlach.biometric.compat.utils.activityView.IconStateHelper
 import dev.skomlach.biometric.compat.utils.appstate.AppBackgroundDetector
 import dev.skomlach.biometric.compat.utils.hardware.PlatformFaceSupport
@@ -220,13 +222,6 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             }.sortedBy {
                 it.toString()
             }
-        }
-
-        private fun isHardwareEnrollmentNeeded(request: BiometricAuthRequest): Boolean {
-            val snapshot = BiometricManagerCompat.getAuthSnapshot(
-                request.withProvider(provider = BiometricProviderType.HARDWARE)
-            )
-            return snapshot.readyForEnroll && !snapshot.state.enrolled
         }
 
         private val automaticSystemEnrollment = ThreadLocal<Boolean>()
@@ -504,10 +499,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             )
             return
         }
-        readFlowStatus(authFlowId, callback, read = {
+        readFlowStatus(authFlowId, read = {
             val request = builder.getBiometricAuthRequest()
             val openSettings = if (decideSystemEnrollment) {
-                isHardwareEnrollmentNeeded(request)
+                needsAutomaticSystemEnrollment(request) { BiometricManagerCompat.getAuthSnapshot(it).state }
             } else {
                 enrollNewHardwareBiometric &&
                         BiometricManagerCompat.getAuthSnapshot(
@@ -531,8 +526,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         val continueSetup: () -> Unit = {
             builder.invalidateSelectedRoutes()
             awaitingSystemEnrollment = false
-            readFlowStatus(authFlowId, callback, read = {
-                val enrolled = builder.getEnrolledHardwareScopeTypes()
+            readFlowStatus(authFlowId, read = {
+                val enrolled = if (requestSystemEnrollment) builder.getEnrolledHardwareScopeTypes() else emptySet()
                 enrolled to builder.hasSoftwareEnrollTargets()
             }) { (enrolledHardware, hasSoftwareTargets) ->
                 val newlyEnrolledHardware = if (requestSystemEnrollment) {
@@ -575,7 +570,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                 if (builder.enroll && !builder.hasSoftwareEnrollTargets()) {
                                     builder.enroll = false
                                     builder.invalidateSelectedRoutes()
-                                    readFlowStatus(authFlowId, callback, builder::prepareRoutes) {
+                                    readFlowStatus(authFlowId, builder::prepareRoutes) {
                                         startAuth(callback, authFlowId, preflightCompleted = true)
                                     }
                                 } else if (builder.enroll) {
@@ -640,7 +635,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             }
         }
 
-        readFlowStatus(authFlowId, callback, read = {
+        readFlowStatus(authFlowId, read = {
             val requiresConfirmation = builder.requiresEnrollmentCredential()
             val generation = if (requiresConfirmation) trustedCredentialAccessibilityGeneration(context) else null
             requiresConfirmation to generation
@@ -679,7 +674,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
     ) {
         val confirmedTypes = builder.getConfirmedEnrollTypes()
         val rollbackEligibleTypes = builder.getRollbackEligibleEnrollTypes()
-        readFlowStatus(authFlowId, callback, read = {
+        readFlowStatus(authFlowId, read = {
             resolveEnrollSessionOutcome(
                 confirmation = builder.getBiometricAuthRequest().confirmation,
                 scopeTypes = builder.getCurrentEnrollCompletionTypes().ifEmpty { builder.getEnrollScopeTypes() },
@@ -797,7 +792,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         BiometricLoggerImpl.d("BiometricPromptCompat.authenticate() stage2")
         val started = System.currentTimeMillis()
         if (builder.requestsExplicitCredentialOnly()) {
-            readFlowStatus(authFlowId, callback, { BiometricManagerCompat.isDeviceSecureAvailable() }) { secure ->
+            readFlowStatus(authFlowId, { BiometricManagerCompat.isDeviceSecureAvailable() }) { secure ->
                 if (secure) {
                     builder.acceptPreparedStatus(emptySet(), Builder.CredentialStatus(true, false))
                     startAuth(callback, authFlowId, preflightCompleted = true, credentialOnly = true)
@@ -836,7 +831,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             )
             return
         }
-        readFlowStatus(authFlowId, callback, read = {
+        readFlowStatus(authFlowId, read = {
             TruncatedTextFix.prepareDiskCache()
             builder.getAllAvailableTypes() to builder.readCredentialStatus()
         }) { (types, credentialStatus) ->
@@ -868,7 +863,6 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
     private fun <T> readFlowStatus(
         authFlowId: Long,
-        callback: AuthenticationCallback,
         read: () -> T,
         timeoutMillis: Long? = if (activeCompletion == null) PREFLIGHT_STATUS_TIMEOUT_MS else null,
         onSuccess: (T) -> Unit
@@ -884,11 +878,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                         else AuthenticationFailureReason.INTERNAL_ERROR,
                     description = if (timedOut) null else biometricInternalErrorDescription()
                 ))
-                val completion = activeCompletion
-                if (completion != null) {
-                    completion.finish { callback.onFailed(failure) }
-                } else {
-                    dispatchAfterFlowFinished({ finishAuthFlow(authFlowId) }, { callback.onFailed(failure) })
+                dispatchStatusFailure(checkNotNull(activeAuthCallback), activeCompletion, failure) {
+                    finishAuthFlow(authFlowId)
                 }
             }
         }
@@ -911,7 +902,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             continueAfterInitialSoftwarePreparation(callback, timeout, authFlowId, onReady)
             return
         }
-        readFlowStatus(authFlowId, callback, read = {
+        readFlowStatus(authFlowId, read = {
             builder.prepareSystemBiometricUi()
             canStartNativeBeforeSoftwarePreparation()
         }) { deferSoftwarePreparation ->
@@ -976,7 +967,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         authFlowId: Long,
         onReady: (AuthenticationCallback, Long) -> Unit
     ) {
-        readFlowStatus(authFlowId, callback, read = {
+        readFlowStatus(authFlowId, read = {
             val types = builder.prepareRoutes()
             val request = builder.getBiometricAuthRequest()
             val blocker = when {
@@ -1216,12 +1207,14 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 var activityViewWatcher = createActivityViewWatcher()
 
                 var hadUi = false
+                val ui = AuthFlowUi(builder.isUIOpened) { BiometricNotificationManager.dismissAll() }
                 var authenticationSucceeded = false
                 val setupFlow = builder.enroll
                 val enrollmentPublication = if (setupFlow) EnrollmentPublication() else null
                 val enrollmentCommitted = AtomicBoolean(false)
                 val cleanupTimedOut = AtomicBoolean(false)
                 var successCredentialGeneration: Long? = null
+                var successfulSources = EnrollmentAcknowledgements<AbstractBiometricModule>()
                 var successfulSoftwareRoutes = emptySet<SoftwareBiometricModule>()
                 val lastKnownOrientation = AtomicInteger(0)
                 val orientationLocked = AtomicBoolean(false)
@@ -1229,6 +1222,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     post = { task -> ExecutorHelper.post { task() } },
                     ownsFlow = { authFlowGeneration.get() == authFlowId && authFlowInProgress.get() },
                     cleanup = {
+                        ui.dismissNotifications()
                         runCatching { foregroundFeedback.close() }.onFailure { BiometricLoggerImpl.e(it) }
                         if (builder.foregroundFeedback === foregroundFeedback) builder.foregroundFeedback = null
                         // All engine/UI teardown belongs to this generation. No cleanup is
@@ -1254,9 +1248,6 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                     builder.getDividerColor(), builder.getStatusBarColor()
                                 )
                             }
-                            if (DevicesWithKnownBugs.hasUnderDisplayFingerprint && builder.isNotificationEnabled()) {
-                                BiometricNotificationManager.dismissAll()
-                            }
                         }
                     },
                     release = {
@@ -1271,6 +1262,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     afterCleanup = { complete ->
                         val enrollments = if (setupFlow) builder.detachEnrollmentSession() else null
                         val ownsFlow = authFlowOwner(authFlowId)
+                        val sources = successfulSources
                         val acceptedRoutes = successfulSoftwareRoutes
                         val acceptedCredential = successCredentialGeneration
                         val enrollmentCredential = builder.enrollmentCredentialProof
@@ -1300,12 +1292,12 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                     }
                                     if (stillOwned() && (enrollmentCommitted.get() || (!setupFlow && succeeded))) {
                                         runCatching {
-                                            val apis = if (request.api == BiometricApi.AUTO) {
-                                                listOf(BiometricApi.BIOMETRIC_API, BiometricApi.LEGACY_API)
-                                            } else listOf(request.api)
-                                            apis.forEach { api ->
-                                                if (stillOwned()) HardwareAccessImpl.getInstance(request.withApi(api))
+                                            if (sources.systemPrompt && stillOwned()) {
+                                                HardwareAccessImpl.getInstance(request.withApi(BiometricApi.BIOMETRIC_API))
                                                     .updateBiometricEnrollChanged(stillOwned)
+                                            }
+                                            sources.modules.forEach { module ->
+                                                if (stillOwned()) module.updateBiometricEnrollChanged(stillOwned)
                                             }
                                         }.onFailure { BiometricLoggerImpl.e(it) }
                                     }
@@ -1337,6 +1329,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                             BiometricFallbackAction.DeviceCredential -> {
                                 userSelectedDeviceCredential = true
                                 credentialStageStarted = true
+                                ui.dismissNotifications()
                                 builder.setCredentialStage(force = true)
                                 appBackgroundDetector.pauseFragmentDismiss()
                                 activityViewWatcher?.resetListeners()
@@ -1375,11 +1368,11 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                         val credentialGeneration = confirmedCredentialGeneration.also { confirmedCredentialGeneration = null }
                         if (credentialStageStarted && credentialGeneration == null) return
                         val confirmed = result.toSet()
-                        successfulSoftwareRoutes = confirmed.mapNotNullTo(LinkedHashSet()) {
-                            val type = it.type
-                            if (type == null || type == BiometricType.BIOMETRIC_ANY) null
-                            else builder.preparedSoftwareModule(type)
-                        }
+                        successfulSources = enrollmentAcknowledgements(
+                            confirmed, credential = credentialGeneration != null,
+                            enrolledThisRun = if (builder.enroll) builder.getConfirmedEnrollTypes() else null
+                        ) { builder.confirmedLegacyModule(it) }
+                        successfulSoftwareRoutes = successfulSources.modules.filterIsInstanceTo(LinkedHashSet())
                         // The platform can close its prompt before the off-main check returns.
                         restarting = true
                         if (!credentialOnly) appBackgroundDetector.pauseFragmentDismiss()
@@ -1413,7 +1406,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                             val tryBiometrics = !credentialOnly && !userSelectedDeviceCredential
                             val promptOwner = WeakReference(this@BiometricPromptCompat)
                             val ownsFlow = authFlowOwner(authFlowId)
-                            readFlowStatus(authFlowId, callbackOuter, read = {
+                            readFlowStatus(authFlowId, read = {
                                 val canReset = {
                                     ownsFlow() && promptOwner.get()?.activeCompletion?.isFinishing() == false &&
                                         isCredentialAccessibilityCurrent(credentialGeneration, A11yDetection.settingsGeneration)
@@ -1477,7 +1470,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                         if (builder.shouldVerifyAutomaticCrypto() && result.any { it.type == BiometricType.BIOMETRIC_ANY }) {
                             restarting = true
                             val confirmed = result.toSet()
-                            readFlowStatus(authFlowId, callbackOuter, {
+                            readFlowStatus(authFlowId, {
                                 CryptographyManager.encryptData(
                                     AndroidContext.appContext.packageName.toByteArray(Charset.forName("UTF-8")),
                                     confirmed.filterTo(LinkedHashSet()) {
@@ -1565,6 +1558,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     override fun onFailed(canceled: Set<AuthenticationResult>) {
                         if (!isCurrentAuthFlow(authFlowId) || completion.isFinishing() || restarting) return
                         if (!credentialOnly && builder.isUIOpened.get() &&
+                            canceled.none { it.reason == AuthenticationFailureReason.TIMEOUT } &&
                             (builder.nativeErrorReceivedAt ?: System.currentTimeMillis()) - startTsImpl <=
                                 builder.getContext().resources.getInteger(android.R.integer.config_longAnimTime) &&
                             builder.isDeviceCredentialFallbackAllowed() && !builder.forceDeviceCredential()
@@ -1588,6 +1582,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                             ) { status ->
                                 detector.resumeFragmentDismiss()
                                 if (status.onFailure { BiometricLoggerImpl.e(it) }.getOrDefault(false)) {
+                                    ui.dismissNotifications()
                                     builder.setCredentialStage(force = true)
                                     restartWithCurrentFlow()
                                 } else {
@@ -1607,9 +1602,18 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     }
 
                     override fun onUIOpened() {
-                        if (isCurrentAuthFlow(authFlowId) && !completion.isFinishing() && !builder.isUIOpened.get()) {
+                        if (!isCurrentAuthFlow(authFlowId) || completion.isFinishing()) return
+                        val firstOpen = ui.openStage(
+                            !credentialStageStarted && !builder.isSilentAuthEnabled() &&
+                                builder.isNotificationEnabled() && DevicesWithKnownBugs.hasUnderDisplayFingerprint
+                        ) {
+                            BiometricNotificationManager.showNotification(builder) {
+                                isCurrentAuthFlow(authFlowId) && !completion.isFinishing() &&
+                                    !credentialStageStarted && !builder.forceDeviceCredential()
+                            }
+                        }
+                        if (firstOpen) {
                             hadUi = true
-                            builder.isUIOpened.set(true)
                             val multiWindowSupport = builder.getMultiWindowSupport()
                             if (!credentialStageStarted && DevicesWithKnownBugs.hasUnderDisplayFingerprint &&
                                 multiWindowSupport.canLockCurrentOrientation
@@ -1657,12 +1661,6 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                             builder.getStatusBarColor()
                                         )
                                     }
-                                    if (DevicesWithKnownBugs.hasUnderDisplayFingerprint && builder.isNotificationEnabled()) {
-                                        BiometricNotificationManager.showNotification(
-                                            builder
-                                        )
-                                    }
-
                                 }
                             }
                         }
@@ -1695,7 +1693,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 runAuthPreflightStages(
                     shouldPrepareModules = shouldPrepareModules,
                     prepareRoutes = { next ->
-                        readFlowStatus(authFlowId, callback, builder::prepareRoutes) {
+                        readFlowStatus(authFlowId, builder::prepareRoutes) {
                             if (builder.getBiometricAuthRequest().confirmation == BiometricConfirmation.ALL) {
                                 // Freeze the selected factors before permission and sensor pruning.
                                 builder.freezeAuthenticationRequirements()
@@ -1706,7 +1704,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     checkPermissions = { next -> checkPermissions(callback, authFlowId, next) },
                     checkSensor = { next ->
                         checkSensor(callback, authFlowId) {
-                            readFlowStatus(authFlowId, callback, builder::prepareRoutes) {
+                            readFlowStatus(authFlowId, builder::prepareRoutes) {
                                 if (!failIfNoActiveBiometrics(callback, authFlowId) &&
                                     !failIfNoEffectiveBiometrics(callback, authFlowId)
                                 ) {
@@ -1722,7 +1720,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                         }
                     },
                     authenticate = {
-                        readFlowStatus(authFlowId, callback, builder::prepareRoutes) {
+                        readFlowStatus(authFlowId, builder::prepareRoutes) {
                             if (!failIfNoActiveBiometrics(callback, authFlowId) &&
                                 !failIfNoEffectiveBiometrics(callback, authFlowId)
                             ) {
@@ -1825,7 +1823,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         authFlowId: Long,
         authTask: () -> Unit
     ) {
-        readFlowStatus(authFlowId, callback, {
+        readFlowStatus(authFlowId, {
             val permissionsMap = getUsedPermissionsMapForSelectedModules()
             permissionsMap to deniedPermissions(permissionsMap)
         }) { (permissionsMap, denied) ->
@@ -1836,7 +1834,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             if (!builder.enroll) {
                 // Authentication only uses routes that are already permitted.
                 if (disablePermissionDeniedModules(permissionsMap, denied)) {
-                    readFlowStatus(authFlowId, callback, builder::prepareRoutes) {
+                    readFlowStatus(authFlowId, builder::prepareRoutes) {
                         if (!failIfNoActiveBiometrics(callback, authFlowId, denied) &&
                             !failIfNoEffectiveBiometrics(callback, authFlowId)) authTask()
                     }
@@ -1845,10 +1843,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             }
 
             fun continueAfterPermissionCheck() {
-                readFlowStatus(authFlowId, callback, { deniedPermissions(permissionsMap) }) { stillDenied ->
+                readFlowStatus(authFlowId, { deniedPermissions(permissionsMap) }) { stillDenied ->
                     val hasGrantedRoute = permissionsMap.any { (_, permissions) -> permissions.none(stillDenied::contains) }
                     disablePermissionDeniedModules(permissionsMap, stillDenied)
-                    readFlowStatus(authFlowId, callback, builder::prepareRoutes) {
+                    readFlowStatus(authFlowId, builder::prepareRoutes) {
                         if (!stopAfterPermissionDenied(callback, stillDenied.toList(), authFlowId) &&
                             (hasGrantedRoute || !failIfNoActiveBiometrics(callback, authFlowId, stillDenied))
                         ) authTask()
@@ -1918,7 +1916,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
     ) {
         if (builder.deferSoftwarePreparation) {
             // Permissions/sensor checks may have removed the native route since readiness.
-            readFlowStatus(authFlowId, callback, ::canStartNativeBeforeSoftwarePreparation) { canDefer ->
+            readFlowStatus(authFlowId, ::canStartNativeBeforeSoftwarePreparation) { canDefer ->
                 if (canDefer) {
                     authTask()
                 } else {
@@ -2044,14 +2042,14 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             return
         }
 
-        readFlowStatus(authFlowId, callback, read = {
+        readFlowStatus(authFlowId, read = {
             val permissions = getUsedPermissionsForSelectedModules()
             resolveCameraSensorBlock(isCameraSensorBlockedForPermissions(permissions, SensorPrivacyCheck::isCameraBlocked))
         }) { decision ->
             if (decision == CameraSensorBlockAction.DISABLE_CAMERA_ROUTES) {
                 val blockedTypes = disableTypesRequiringPermission(Manifest.permission.CAMERA)
                 BiometricLoggerImpl.e("BiometricPromptCompat.checkSensor camera routes skipped")
-                readFlowStatus(authFlowId, callback, builder::prepareRoutes) { types ->
+                readFlowStatus(authFlowId, builder::prepareRoutes) { types ->
                     if (types.isEmpty()) {
                         val canceledResults = blockedTypes.mapTo(LinkedHashSet()) { type ->
                             AuthenticationResult(
@@ -2275,7 +2273,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 }
                 val context = builder.getContext()
                 val previousTitle = builder.getTitle() ?: ""
-                readFlowStatus(authFlowId, callback, {
+                readFlowStatus(authFlowId, {
                     val app = AndroidContext.appContext
                     val title = runCatching {
                         val info = app.applicationInfo
@@ -3575,6 +3573,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         internal fun preparedSoftwareModule(type: BiometricType): SoftwareBiometricModule? =
             preparedRoute(type)?.module as? SoftwareBiometricModule
 
+        // Use the module captured for this request, even if the registry has since changed.
+        internal fun confirmedLegacyModule(type: BiometricType): AbstractBiometricModule? =
+            (preparedRoute(type)?.module ?: legacyModuleCache.peek(type)) as? AbstractBiometricModule
+
         internal fun preparedRoutesRequireCameraPermission(): Boolean =
             BiometricType.entries.any { Manifest.permission.CAMERA in preparedRoute(it)?.permissions.orEmpty() }
 
@@ -3913,8 +3915,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
 
         fun setVoicePhrase(phrase: CharSequence?): Builder {
-            voicePhrase = phrase
-            val normalizedPhrase = phrase?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            val normalizedPhrase = VoicePhrasePolicy.requestLabel(phrase)
+            voicePhrase = normalizedPhrase
             val updatedExtras = Bundle(extras ?: Bundle())
             if (normalizedPhrase == null) {
                 updatedExtras.remove(EXTRA_VOICE_PHRASE)

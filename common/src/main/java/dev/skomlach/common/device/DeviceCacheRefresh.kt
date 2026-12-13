@@ -20,6 +20,7 @@ package dev.skomlach.common.device
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import dev.skomlach.common.BuildConfig
 import dev.skomlach.common.network.InternetAccess
 import dev.skomlach.common.network.NetworkState
 import kotlinx.coroutines.CoroutineScope
@@ -48,8 +49,14 @@ internal class DeviceCacheRefresh {
         // A successful check for the basename cache cannot certify the URL-scoped files.
         val timestampKey = "timestampCacheV${DataProviders.CACHE_FORMAT_VERSION}"
         val checked = preferences.getLong(timestampKey, 0L)
-        if (checked != 0L && now() - checked <= TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_CACHE_DAYS)) return null
-        return start(scope, refreshes, onCompleted) { preferences.edit { putLong(timestampKey, now()) } }
+        if (checked != 0L && preferences.getString("checkedCatalogueRevision", null) == BuildConfig.DEVICE_CATALOGUE_REVISION &&
+            now() - checked in 0..TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_CACHE_DAYS)) return null
+        return start(scope, refreshes, onCompleted) {
+            preferences.edit {
+                putLong(timestampKey, now())
+                putString("checkedCatalogueRevision", BuildConfig.DEVICE_CATALOGUE_REVISION)
+            }
+        }
     }
 
     fun start(

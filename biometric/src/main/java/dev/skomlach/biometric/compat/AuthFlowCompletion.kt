@@ -3,8 +3,65 @@ package dev.skomlach.biometric.compat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+
+// The inner stage callback becomes invalid during release. Hold the client instead.
+internal fun dispatchStatusFailure(
+    client: BiometricPromptCompat.AuthenticationCallback,
+    completion: AuthFlowCompletion?,
+    failure: Set<AuthenticationResult>,
+    finishFlow: () -> Boolean
+) {
+    val dispatch = { client.onFailed(failure) }
+    if (completion != null) completion.finish(dispatch)
+    else dispatchAfterFlowFinished(finishFlow, dispatch)
+}
+
+internal data class EnrollmentAcknowledgements<M : Any>(
+    val systemPrompt: Boolean = false,
+    val modules: Set<M> = emptySet()
+)
+
+/** System prompts return an untyped result. Typed successes identify individual legacy modules. */
+internal fun <M : Any> enrollmentAcknowledgements(
+    results: Set<AuthenticationResult>,
+    credential: Boolean,
+    enrolledThisRun: Set<BiometricType>?,
+    moduleFor: (BiometricType) -> M?
+): EnrollmentAcknowledgements<M> {
+    if (credential) return EnrollmentAcknowledgements()
+    val modules = LinkedHashSet<M>()
+    var systemPrompt = false
+    for (result in results) {
+        val type = result.type ?: continue
+        if (result.reason != null || enrolledThisRun != null && type !in enrolledThisRun) continue
+        if (type == BiometricType.BIOMETRIC_ANY) systemPrompt = true
+        else moduleFor(type)?.let(modules::add)
+    }
+    return EnrollmentAcknowledgements(systemPrompt, modules)
+}
+
+/** One public open/close pair may contain several biometric stages separated by a PIN prompt. */
+internal class AuthFlowUi(private val opened: AtomicBoolean, private val dismiss: () -> Unit) {
+    private var notificationsStarted = false
+
+    fun openStage(notificationsEnabled: Boolean, show: () -> Unit): Boolean {
+        val first = opened.compareAndSet(false, true)
+        if (notificationsEnabled && !notificationsStarted) {
+            notificationsStarted = true
+            show()
+        }
+        return first
+    }
+
+    fun dismissNotifications() {
+        if (!notificationsStarted) return
+        notificationsStarted = false
+        dismiss()
+    }
+}
 
 /** Lets cancellation retire a queued start, including while Main installs its flow owner. */
 internal class AuthStartup(private val dispatch: (() -> Unit) -> Unit) {

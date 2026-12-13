@@ -21,7 +21,6 @@ from gsmarena_cache import fetch_page
 DEFAULT_STATE_FILE = "gsmarena_specs_state.json"
 RECHECK_INTERVAL_SECONDS = 7 * 24 * 60 * 60
 DEFAULT_RECHECK_LIMIT = 30
-SPEC_PATH = re.compile(r"/[^/]+-\d{1,6}\.php$")
 DEVICE_PATH = re.compile(r"/[a-z0-9_][a-z0-9_()+&-]*-([1-9][0-9]{0,5})\.php")
 
 # Exact source corrections, verified against each article's H1 and body; never fuzzy model matching.
@@ -225,11 +224,7 @@ def find_specification_link(soup, review_url):
 
     def spec_url(link):
         url = urljoin(BASE_DOMAIN, link["href"])
-        parts = urlparse(url)
-        if (parts.hostname in ("gsmarena.com", "www.gsmarena.com") and SPEC_PATH.fullmatch(parts.path)
-                and "review" not in parts.path and "news" not in parts.path and "-phones-" not in parts.path):
-            return validate_url(url)
-        return None
+        return validate_url(url) if standalone_device_reference(url) is not None else None
 
     primary = {url for link in soup.select(".article-info .meta-link-specs a[href]") if (url := spec_url(link))}
     if len(primary) == 1:
@@ -281,9 +276,14 @@ def standalone_device_reference(url):
         return None
     path = unquote(parts.path)
     match = DEVICE_PATH.fullmatch(path)
-    if match is None or any(marker in path for marker in ("-review-", "-news-", "-phones-")):
+    if match is None or any(marker in path for marker in ("-review-", "-reviews-", "-news-", "-blog-", "-phones-")):
         return None
     return int(match[1]), urljoin(BASE_DOMAIN, path)
+
+
+def verified_sheet_revision(record):
+    # A digest from before identity validation must not vouch for another article.
+    return fingerprint(["verified-device-v1", record])
 
 
 def scrape_specifications(spec_url, client, html=None, *, expected_device_id=None):
@@ -440,15 +440,22 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
         saved_id = state.get("force_refresh_id")
         force_refresh_id = saved_id if isinstance(saved_id, str) and saved_id else uuid4().hex
         state["force_refresh_id"] = force_refresh_id
-        remaining = {url for url in active_urls if review_checks.get(url, {}).get("force_refresh_id") != force_refresh_id}
-        work = required | remaining
-        for url, record in known.items():
+        work = required.copy()
+        for url in active_urls:
             check = review_checks.get(url, {})
+            if check.get("force_refresh_id") != force_refresh_id:
+                work.add(url)
+                continue
+            record = known.get(url)
+            if record is None or record["_metadata"]["spec_url"] == url:
+                # Excluded and inline reviews have no separate device sheet.
+                continue
             revision = check.get("standalone_spec_revision")
-            spec_url = record["_metadata"]["spec_url"]
-            if (check.get("force_refresh_id") == force_refresh_id and isinstance(revision, str)
-                    and isinstance(spec_url, str) and spec_url != url and revision == fingerprint(record)):
-                refreshed_sheets[spec_url] = record
+            if isinstance(revision, str) and revision == verified_sheet_revision(record):
+                refreshed_sheets[record["_metadata"]["spec_url"]] = record
+            else:
+                # An audit ID alone cannot certify the original row after a partial write.
+                work.add(url)
         print(f"Forced specification refresh: {len(work)} of {len(active_urls)} active reviews remaining", flush=True)
     else:
         limit = int(os.environ.get("GSMARENA_RECHECK_LIMIT", DEFAULT_RECHECK_LIMIT))
@@ -472,10 +479,14 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
                 soup = BeautifulSoup(html, "html.parser")
                 modified_at = review_modified_at(soup)
                 spec_url = parse_downloaded_page(find_specification_link, soup, review_url)
+                reference = standalone_device_reference(spec_url) if spec_url != review_url else None
+                if spec_url != review_url and reference is None:
+                    raise SpecificationParseError(f"Invalid device specification link: {spec_url}")
                 shared = refreshed_sheets.get(spec_url) if spec_url != review_url else None
                 if shared is None:
                     spec_html = html if spec_url == review_url else fetch_page(spec_url, http, refresh=rechecking)
-                    specifications = parse_downloaded_page(scrape_specifications, spec_url, http, html=spec_html)
+                    specifications = parse_downloaded_page(scrape_specifications, spec_url, http, html=spec_html,
+                                                           expected_device_id=reference[0] if reference else None)
                 else:
                     specifications = shared.copy()
                     reused += 1
@@ -486,10 +497,8 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
                     specifications["_metadata"].update(spec_source="review_inline", spec_scope="inline_summary")
                 previous = known.get(review_url)
                 if specifications != previous:
-                    if cards and spec_url != review_url:
-                        reference = standalone_device_reference(spec_url)
-                        if reference and reference[0] in cards:
-                            del known[cards.pop(reference[0])]
+                    if reference and reference[0] in cards:
+                        del known[cards.pop(reference[0])]
                     known[review_url] = specifications
                     save_to_json(list(known.values()), output_file)
                     added += previous is None
@@ -498,7 +507,7 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
                 if rechecking and spec_url != review_url:
                     refreshed_sheets[spec_url] = known[review_url]
                     if force_refresh_id:
-                        standalone_spec_revision = fingerprint(known[review_url])
+                        standalone_spec_revision = verified_sheet_revision(known[review_url])
                 excluded_reviews.pop(review_url, None)
                 state["last_successful_review_url"] = review_url
             except NonDeviceReview as exc:

@@ -186,6 +186,44 @@ class BehaviorCaptureControllerTest {
         })
     }
 
+    @Test fun signatureOverflowRejectsTheWholeStrokeAndRestartAllowsExactlyTheLimit() {
+        val externalPad = FrameLayout(context)
+        install(externalPad = externalPad)
+        val pad = externalPad.getChildAt(0)
+        views().filterIsInstance<RadioButton>().first { it.text.toString() == "Signature" }.performClick()
+        val submit = views().filterIsInstance<Button>().first { it.text.toString() == "Verify" }
+        fun draw(count: Int) {
+            touch(pad, MotionEvent.ACTION_DOWN)
+            val now = SystemClock.uptimeMillis()
+            val move = MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, 80f, 20f, 0)
+            try {
+                repeat(count - 2) { i ->
+                    move.addBatch(now, (i % 90).toFloat(), if (i % 2 == 0) 80f else 20f, 1f, 1f, 0)
+                }
+                assertEquals(count - 2, move.historySize)
+                pad.dispatchTouchEvent(move)
+            } finally {
+                move.recycle()
+            }
+            touch(pad, MotionEvent.ACTION_UP)
+        }
+
+        draw(2_049)
+        submit.performClick()
+        assertEquals(0, readyCount)
+        assertFalse(builder.getExtras()?.containsKey(EXTRA_BEHAVIOR_SESSION_NONCE) == true)
+        assertTrue(views().filterIsInstance<TextView>().any {
+            it.visibility == View.VISIBLE && it.text.toString().contains("too long")
+        })
+        views().filterIsInstance<Button>().first { it.text.toString() == "Restart" }.performClick()
+        draw(2_048)
+        submit.performClick()
+        assertEquals(1, readyCount)
+        val nonce = builder.getExtras()!!.getLong(EXTRA_BEHAVIOR_SESSION_NONCE)
+        val sample = BehaviorCaptureSessionRegistry.consumeSample(nonce, SystemClock.elapsedRealtime(), false)
+        assertEquals(2_048, sample!!.strokePoints.size)
+    }
+
     @Test fun signatureStrokeReservesScrollingUntilPenIsLifted() {
         var disallowed = false
         val externalPad = object : FrameLayout(context) {

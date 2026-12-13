@@ -110,7 +110,10 @@ internal fun advanceFaceChallenge(
         FaceChallengeAction.LEFT -> -targetYawMagnitudeDegrees
         FaceChallengeAction.RIGHT -> targetYawMagnitudeDegrees
     }
-    if (abs(yawDegrees - targetYaw) > toleranceDegrees) {
+    // Keep a gap between CENTER and either turn even for a small target or a wide tolerance.
+    // A single stationary pose must never satisfy two different instructions.
+    val tolerance = minOf(toleranceDegrees, targetYawMagnitudeDegrees / 3f)
+    if (abs(yawDegrees - targetYaw) > tolerance) {
         return FaceChallengeDecision.REJECTED
     }
     return if (index == expected.lastIndex) {

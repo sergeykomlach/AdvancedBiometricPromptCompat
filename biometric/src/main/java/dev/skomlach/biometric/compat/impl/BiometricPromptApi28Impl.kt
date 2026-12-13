@@ -63,7 +63,6 @@ import dev.skomlach.biometric.compat.shouldShowPostSystemCompatDialog
 import dev.skomlach.biometric.compat.biometricRequiredCryptoMissingDescription
 import dev.skomlach.biometric.compat.biometricRequiredCryptoRejectedDescription
 import dev.skomlach.biometric.compat.biometricStartAuthenticationDescription
-import dev.skomlach.biometric.compat.crypto.AppFlowCryptoFacade
 import dev.skomlach.biometric.compat.crypto.BiometricCryptoException
 import dev.skomlach.biometric.compat.crypto.BiometricCryptoObjectHelper
 import dev.skomlach.biometric.compat.crypto.requiresAppFlowDecryption
@@ -81,7 +80,7 @@ import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
 import dev.skomlach.biometric.compat.utils.FingerprintSensorPlacement
 import dev.skomlach.biometric.compat.utils.BiometricLockoutFix
 import dev.skomlach.biometric.compat.SelectedBiometricRoute
-import dev.skomlach.biometric.compat.readOwnedAuthStatus
+import dev.skomlach.biometric.compat.prepareAuthenticationCrypto
 import dev.skomlach.biometric.compat.readOwnedAuthStatusWithDeadline
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.compat.utils.Vibro
@@ -126,7 +125,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     private val authSessionState = AuthSessionState<AuthenticationResult>()
     @Volatile
     private var authSessionToken = -1L
-    private var promptCryptoPreparation: Any? = null
+    @Volatile private var promptCryptoPreparation: Any? = null
     private val callbackDispatchSessionToken = AtomicLong(-1L)
     private val isOpened = AtomicBoolean(false)
     private val systemPromptStarted = AtomicBoolean(false)
@@ -976,13 +975,9 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
 
             val purpose = requestedPurpose.copy(initVector = requestedPurpose.initVector?.copyOf())
             val automaticVerification = builder.shouldVerifyAutomaticCrypto()
-            preparePromptCrypto(activity, sessionToken, {
-                val cryptoObject = if (automaticVerification) {
-                    BiometricCryptoObjectHelper.prepareBiometricCryptoObject(PROMPT_VERIFICATION_KEY, purpose)
-                } else {
-                    BiometricCryptoObjectHelper.getBiometricCryptoObject(PROMPT_CRYPTO_KEY, purpose, true)
-                }
-                cryptoObject?.takeIf { it.cipher != null }
+            preparePromptCrypto(activity, sessionToken, automaticVerification, {
+                val key = if (automaticVerification) PROMPT_VERIFICATION_KEY else PROMPT_CRYPTO_KEY
+                BiometricCryptoObjectHelper.prepareBiometricCryptoObject(key, purpose).takeIf { it.cipher != null }
                     ?: throw BiometricCryptoException("Missing biometric cipher")
             }) { prepared ->
                 val cryptoObject = prepared.getOrElse { error ->
@@ -1032,12 +1027,11 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     ) {
         val ownedPurpose = purpose.copy(initVector = purpose.initVector?.copyOf())
         val legacyRecord = builder.getAppFlowDecryption()?.legacyRecord
-        preparePromptCrypto(host, sessionToken, {
+        preparePromptCrypto(host, sessionToken, automaticVerification = false, prepare = {
             BiometricCryptoObjectHelper.prepareAppFlowCryptoObject(PROMPT_CRYPTO_KEY, ownedPurpose, legacyRecord)
         }) { prepared ->
             runCatching {
                 pendingPromptCryptoObject.set(prepared.getOrThrow())
-                AppFlowCryptoFacade.registerKeyForAppFlow(PROMPT_CRYPTO_KEY)
                 prompt.authenticate(biometricPromptInfo)
                 updateSystemPromptStarted(true)
                 if (deferredPreparation?.isPending == false) startPreparedSoftware()
@@ -1053,28 +1047,35 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         }
     }
 
-    private fun <T> preparePromptCrypto(
+    private fun preparePromptCrypto(
         host: FragmentActivity,
         sessionToken: Long,
-        prepare: () -> T,
-        launch: (Result<T>) -> Unit
+        automaticVerification: Boolean,
+        prepare: () -> BiometricCryptoObject,
+        launch: (Result<BiometricCryptoObject>) -> Unit
     ) {
         val preparation = Any()
         promptCryptoPreparation = preparation
-        readOwnedAuthStatus(
-            ExecutorHelper::startOnBackground, ExecutorHelper::post,
-            { ownsActiveSession(sessionToken) }, prepare
-        ) { prepared ->
-            if (promptCryptoPreparation !== preparation) return@readOwnedAuthStatus
-            promptCryptoPreparation = null
-            if (host !== biometricPromptHost || host.isDestroyed || host.isFinishing ||
-                host.supportFragmentManager.isStateSaved
-            ) {
-                callback?.onCanceled(emptySet())
-                return@readOwnedAuthStatus
-            }
-            launch(prepared)
-        }
+        prepareAuthenticationCrypto(
+            registryKey = if (automaticVerification) null else PROMPT_CRYPTO_KEY,
+            ownsRequest = { ownsActiveSession(sessionToken) && promptCryptoPreparation === preparation },
+            prepare = prepare,
+            onTimeout = {
+                promptCryptoPreparation = null
+                callback?.onFailed(builder.availableTypesForCancellation().mapTo(LinkedHashSet()) {
+                    AuthenticationResult(it, reason = AuthenticationFailureReason.TIMEOUT)
+                })
+            },
+            acceptOnMain = {
+                // A stopped host must not publish the prepared key route, even if its session is current.
+                promptCryptoPreparation = null
+                val ready = host === biometricPromptHost && !host.isDestroyed && !host.isFinishing &&
+                    !host.supportFragmentManager.isStateSaved
+                if (!ready) callback?.onCanceled(emptySet())
+                ready
+            },
+            onPrepared = launch
+        )
     }
 
     private fun ownsActiveSession(token: Long): Boolean =
@@ -1189,8 +1190,9 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                     normalizedModule?.cryptoSecurityLevel ?: CryptoSecurityLevel.NONE
                 )
             )
+            // SystemUI owns its icon animation, but only we can retire our notification.
+            if (!nativePromptOwnsFeedback || builder.isNotificationEnabled()) BiometricNotificationManager.dismiss(m)
             if (!nativePromptOwnsFeedback) {
-                BiometricNotificationManager.dismiss(m)
                 if (AuthResult.AuthResultState.SUCCESS == normalizedAuthResult) {
                     IconStateHelper.successType(m)
                 } else {

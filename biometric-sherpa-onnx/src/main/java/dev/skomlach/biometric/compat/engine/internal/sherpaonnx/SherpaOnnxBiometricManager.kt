@@ -13,7 +13,8 @@ import android.os.Looper
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkerCallback
 import dev.skomlach.biometric.compat.custom.newSoftwareBiometricWorker
-import android.os.SystemClock
+import dev.skomlach.biometric.compat.custom.VoiceReplayHistory
+import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
@@ -54,8 +55,6 @@ class SherpaOnnxBiometricManager(
     }
     @Volatile private var activeOperation: SoftwareBiometricWorkSession? = null
     private var activeCallback: SoftwareBiometricWorkerCallback? = null
-    private var lastProbeFingerprint: Long? = null
-    private var lastProbeAtMs: Long = 0L
     private val prefs by lazy {
         SharedPreferenceProvider.getProtectedPreferences(LOCKOUT_STORAGE_NAME)
     }
@@ -197,7 +196,7 @@ class SherpaOnnxBiometricManager(
         activeCallback = workerCallback
         cancel?.setOnCancelListener(workerCallback::onAuthenticationCancelled)
         // Snapshot bounded PCM arrays before returning ownership of the Bundle to the caller.
-        val samples = VoiceSample.fromBundleSamples(extra)
+        val samples = VoiceSample.fromRequest(extra)
         val isEnrollment = extra?.getBoolean(IS_ENROLLMENT_KEY, false) == true
         val enrollmentTag = extra?.getString(ENROLLMENT_TAG_KEY)
         val queued = session.enqueueCapture(worker) {
@@ -314,13 +313,9 @@ class SherpaOnnxBiometricManager(
         }
 
         val sampleFingerprints = samples.map(::fingerprintVoiceSample)
-        val hasMissingFingerprint = sampleFingerprints.any { it == null }
-        val hasDuplicateSamples = sampleFingerprints.size != sampleFingerprints.toSet().size
-        if (hasMissingFingerprint || hasDuplicateSamples) {
-            e(
-                "SherpaOnnxBiometricManager.authenticate replay_risk=" +
-                    "missing=$hasMissingFingerprint duplicate=$hasDuplicateSamples"
-            )
+        if (!session.isActive) return
+        if (!replayHistory.admit(sampleFingerprints, isEnrollment)) {
+            e("SherpaOnnxBiometricManager.authenticate replay check rejected the batch")
             finishWithError(
                 callback,
                 CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
@@ -328,27 +323,6 @@ class SherpaOnnxBiometricManager(
             )
             return
         }
-
-        val currentFingerprint = sampleFingerprints.first() ?: return
-        val nowMs = SystemClock.elapsedRealtime()
-        if (!isEnrollment && evaluateVoiceReplay(
-                previousFingerprint = lastProbeFingerprint,
-                currentFingerprint = currentFingerprint,
-                nowMs = nowMs,
-                previousAtMs = lastProbeAtMs,
-                freshnessWindowMs = REPLAY_FRESHNESS_WINDOW_MS
-            ) == VoiceReplayDecision.REJECT_REPLAY
-        ) {
-            e("SherpaOnnxBiometricManager.authenticate replay_risk=recent_duplicate")
-            finishWithError(
-                callback,
-                CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
-                qualityMessage(VoiceQualityIssue.SAMPLE_REPLAY_RISK)
-            )
-            return
-        }
-        lastProbeFingerprint = currentFingerprint
-        lastProbeAtMs = nowMs
 
         val identity = templateIdentity()
         if (identity.isNullOrBlank()) {
@@ -423,17 +397,9 @@ class SherpaOnnxBiometricManager(
             return
         }
 
-        val phraseRequired = isVoicePhraseRequired(templates.map { it.phrase })
-        val matchingTemplates = templates.filter { template ->
-            !phraseRequired || evaluateVoicePhraseChallenge(template.phrase, sample.phrase) ==
-                VoicePhraseChallengeDecision.ACCEPT
-        }
+        val matchingTemplates = VoicePhrasePolicy.matching(templates, sample.phrase, VoiceTemplate::phrase)
         if (matchingTemplates.isEmpty()) {
-            val phraseChallenge = templates
-                .map { template -> evaluateVoicePhraseChallenge(template.phrase, sample.phrase) }
-                .firstOrNull { it != VoicePhraseChallengeDecision.ACCEPT }
-                ?: VoicePhraseChallengeDecision.REJECT_MISSING_PHRASE
-            e("SherpaOnnxBiometricManager.authenticate phrase_challenge=$phraseChallenge")
+            e("SherpaOnnxBiometricManager.authenticate no matching phrase family")
             finishWithError(
                 callback,
                 CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
@@ -555,8 +521,7 @@ class SherpaOnnxBiometricManager(
         private const val LOCKOUT_STORAGE_NAME = "sherpa_onnx_voice_lockout"
         private const val MATCH_THRESHOLD = 0.78f
         private const val TOP_K_TEMPLATES = 3
-        private const val REPLAY_FRESHNESS_WINDOW_MS = 30_000L
-
+        private val replayHistory = VoiceReplayHistory()
 
         private val LOCKOUT_POLICY = LockoutPolicy(
             maxFailedAttemptsBeforeLockout = 5,

@@ -1,6 +1,7 @@
 package dev.skomlach.biometric.compat.engine.internal.voice
 
 import android.os.Bundle
+import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
 
 internal const val VOICE_EXTRA_SAMPLE_RATE = "voice.sample_rate"
 internal const val VOICE_EXTRA_PCM_FLOAT = "voice.pcm_float"
@@ -9,7 +10,6 @@ internal const val VOICE_EXTRA_PHRASE = "voice.phrase"
 internal const val VOICE_EXTRA_SAMPLE_COUNT = "voice.sample_count"
 
 private const val MAX_VOICE_SAMPLE_COUNT = 5
-private const val MAX_VOICE_PHRASE_LENGTH = 256
 
 internal fun buildVoiceExtras(
     existing: Bundle?,
@@ -19,11 +19,7 @@ internal fun buildVoiceExtras(
 ): Bundle {
     val extras = Bundle(existing ?: Bundle())
     clearVoiceInput(extras)
-    phrase
-        ?.toString()
-        ?.trim()
-        ?.take(MAX_VOICE_PHRASE_LENGTH)
-        ?.takeIf { it.isNotEmpty() }
+    VoicePhrasePolicy.requestLabel(phrase)
         ?.let { extras.putString(VOICE_EXTRA_PHRASE, it) }
     val samples = pcmSamples
         .asSequence()

@@ -15,7 +15,10 @@ import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.BiometricProviderType
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.SelectedBiometricRoute
+import dev.skomlach.biometric.compat.impl.AuthResult
 import dev.skomlach.biometric.compat.impl.BiometricPromptApi28Impl
+import dev.skomlach.biometric.compat.utils.notification.BiometricNotificationManager
+import dev.skomlach.biometric.compat.utils.notification.BiometricNotificationSchedule
 import dev.skomlach.common.device.DeviceInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,6 +38,51 @@ import java.util.concurrent.TimeUnit
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk = [29], application = Application::class, manifest = Config.NONE)
 class CompatFallbackDismissalTest {
+    @Test
+    @Config(sdk = [35])
+    fun nativeFeedbackStillDismissesFinishedFingerprintWhileAnotherFactorRemains() {
+        val host = Robolectric.buildActivity(CompatFallbackHostActivity::class.java).setup()
+        val builder = BiometricPromptCompat.Builder(BiometricAuthRequest.default(), host.get())
+            .setEnabledNotification(true)
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val face = BiometricType.BIOMETRIC_FACE
+        val pending = setOf(fingerprint, face)
+        val main = shadowOf(Looper.getMainLooper())
+        val posted = mutableListOf<BiometricType>()
+        val schedule = ReflectionHelpers.getStaticField<BiometricNotificationSchedule>(
+            BiometricNotificationManager::class.java, "schedule"
+        )
+        try {
+            builder.beginAuthFlow(1L) {}
+            val types = ReflectionHelpers.getField<AuthFlowRouteCache<Boolean, Set<BiometricType>>>(
+                builder, "filteredTypeCache"
+            )
+            types.setPrepared(true, emptySet())
+            types.setPrepared(false, emptySet())
+            val backend = BiometricPromptApi28Impl(builder)
+            ReflectionHelpers.setField(backend, "nativePrimaryTypes", setOf(fingerprint))
+            ReflectionHelpers.setField(backend, "availableTypesAtStart", pending)
+            backend.onUiOpened()
+            schedule.start(pending, 500L, { true }) { posted.add(it) }
+            main.idle()
+            assertEquals(listOf(fingerprint, face), posted)
+            BiometricPromptApi28Impl::class.java.getDeclaredMethod(
+                "checkAuthResult", AuthResult.AuthResultState::class.java,
+                AuthenticationResult::class.java, Boolean::class.javaPrimitiveType
+            ).apply { isAccessible = true }.invoke(
+                backend, AuthResult.AuthResultState.FATAL_ERROR,
+                AuthenticationResult(BiometricType.BIOMETRIC_ANY, reason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE),
+                true
+            )
+            main.idleFor(500, TimeUnit.MILLISECONDS)
+            assertEquals(listOf(fingerprint, face, face), posted)
+        } finally {
+            schedule.cancelAll()
+            builder.endAuthFlow(1L)
+            host.pause().stop().destroy()
+        }
+    }
+
     @Test
     fun immediateReplacementRetiresThePreviousDialogWithoutItsDismissCallback() {
         val host = Robolectric.buildActivity(CompatFallbackHostActivity::class.java).setup()

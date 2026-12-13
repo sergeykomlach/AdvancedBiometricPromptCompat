@@ -94,6 +94,8 @@ The capture body scrolls while Restart and Enroll/Verify stay visible. Restart
 clears captured data and creates a fresh 30-second session; use it after an
 interruption or expiry. Closing and reopening also starts a new capture. The
 controller restores the host card and caller-owned view protection on disposal.
+Signatures can contain up to 2,048 points, including historical motion samples.
+A longer signature invalidates the entire capture and requires a restart.
 Signature ignores unused typing data; Typing ignores unused signature data in
 matching, persisted templates, and replay identity.
 The built-in typing fragment uses a compact touch keyboard so the module can

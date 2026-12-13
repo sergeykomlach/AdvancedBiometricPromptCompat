@@ -1,5 +1,8 @@
 package dev.skomlach.biometric.compat.engine.internal.voice
 
+import dev.skomlach.biometric.compat.custom.VoiceReplayHistory
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -22,18 +25,37 @@ class VoiceReplayPolicyTest {
     }
 
     @Test
-    fun sameFingerprintInsideFreshnessWindowIsRejected() {
-        assertEquals(
-            VoiceReplayDecision.REJECT_REPLAY,
-            evaluateVoiceReplay(42L, 42L, 10_000L, 8_000L, 5_000L)
-        )
+    fun allEnrollmentRecordingsRemainBlockedUntilTheirOwnExpiry() {
+        var now = 8_000L
+        val history = VoiceReplayHistory { now }
+        assertTrue(history.admit(listOf(1L, 2L, 3L), isEnrollment = true))
+        now += 29_999
+        assertTrue(history.admit(listOf(4L), isEnrollment = false))
+        for (value in 1L..3L) assertFalse(history.admit(listOf(value), isEnrollment = false))
+        now++
+        assertTrue(history.admit(listOf(1L, 2L, 3L), isEnrollment = false))
+        assertFalse(history.admit(listOf(4L), isEnrollment = false))
     }
 
     @Test
-    fun sameFingerprintAfterFreshnessWindowIsAccepted() {
-        assertEquals(
-            VoiceReplayDecision.ACCEPT,
-            evaluateVoiceReplay(42L, 42L, 20_000L, 8_000L, 5_000L)
-        )
+    fun rejectsMixedReplaysAtomicallyAndKeepsProviderHistoriesIndependent() {
+        val history = VoiceReplayHistory { 10_000L }
+        assertFalse(history.admit(listOf(1L, 1L), isEnrollment = true))
+        assertFalse(history.admit(listOf(1L, null), isEnrollment = true))
+        assertTrue(history.admit(listOf(1L), isEnrollment = false))
+        assertFalse(history.admit(listOf(2L, 1L), isEnrollment = false))
+        assertTrue(history.admit(listOf(2L), isEnrollment = false))
+        assertFalse(history.admit(listOf(1L), isEnrollment = false))
+        assertTrue(VoiceReplayHistory { 10_000L }.admit(listOf(1L), isEnrollment = false))
+    }
+
+    @Test fun capacityRejectsNewEntriesWithoutEvictingFreshRecordings() {
+        var now = 0L
+        val history = VoiceReplayHistory { now }
+        repeat(256) { assertTrue(history.admit(listOf(it.toLong()), isEnrollment = false)) }
+        assertFalse(history.admit(listOf(256L), isEnrollment = false))
+        assertFalse(history.admit(listOf(0L), isEnrollment = false))
+        now = 30_000L
+        assertTrue(history.admit(listOf(256L), isEnrollment = false))
     }
 }

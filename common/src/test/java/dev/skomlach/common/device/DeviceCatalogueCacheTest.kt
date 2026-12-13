@@ -2,6 +2,10 @@ package dev.skomlach.common.device
 
 import android.content.Context
 import dev.skomlach.common.contextprovider.AndroidContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,10 +16,104 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.security.MessageDigest
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class DeviceCatalogueCacheTest {
+    private fun cacheSlot(url: String): File {
+        val urlDigest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray())
+            .joinToString("") { "%02X".format(it) }
+        return File(AndroidContext.appContext.cacheDir, "device-datasets-v2/$urlDigest.json")
+    }
+
+    @Test
+    fun upgradeReplacesOnlyTheChangedDatasetInItsExistingSlot() {
+        val context = AndroidContext.appContext
+        val directory = File(context.cacheDir, "device-datasets-v2")
+        val url = DeviceInfoManager.catalogueUrls.single { it.contains("/devices.json?") }
+        val file = cacheSlot(url)
+        val custom = File(directory, "$DEVICES_URL_DIGEST.json")
+        val cached = """[{"brand":"Test","name":"Different profile","specs":{"sensors":"gyro"}}]"""
+        val updated = cached.replace("Different profile", "Updated profile")
+        val bundled = context.assets.open("devices/devices.json").use { it.readBytes() }
+        val digest = MessageDigest.getInstance("SHA-256").digest(bundled).joinToString("") { "%02x".format(it) }
+        try {
+            directory.mkdirs()
+            custom.writeText(cached)
+            file.writeText(cached)
+            assertEquals(bundled.toString(Charsets.UTF_8), DataProviders.getOrCacheJSON(url))
+            file.writeText("${"0".repeat(64)}\n$cached")
+            assertEquals(bundled.toString(Charsets.UTF_8), DataProviders.getOrCacheJSON(url))
+            assertTrue(DataProviders.saveToCache(url, updated))
+            assertEquals("$digest\n$updated", file.readText())
+            assertEquals(updated, DataProviders.getOrCacheJSON(url))
+            assertFalse(DataProviders.saveToCache(url, "[]"))
+            assertEquals(updated, DataProviders.getOrCacheJSON(url))
+            assertEquals(cached, custom.readText())
+            assertEquals(cached, DataProviders.getOrCacheJSON("https://example.test/devices.json"))
+        } finally {
+            file.delete()
+            custom.delete()
+        }
+    }
+
+    @Test
+    fun concurrentCatalogueWritesPublishOneCompleteEntryPerUrl() = runBlocking {
+        val url = DeviceInfoManager.catalogueUrls.single { it.contains("/devices.json?") }
+        val directory = File(AndroidContext.appContext.cacheDir, "device-datasets-v2")
+        val file = cacheSlot(url)
+        val before = directory.listFiles().orEmpty().toSet()
+        val samples = (1..6).map { """[{"brand":"Test","name":"Model $it","specs":{"sensors":"gyro"}}]""" }
+        try {
+            repeat(5) { iteration ->
+                val payloads = samples.map { it.replace("Model", "Batch $iteration Model") }
+                val writes = payloads.map { data -> async(Dispatchers.IO) { DataProviders.saveToCache(url, data) } }
+                val outcomes = writes.awaitAll()
+                assertTrue("Cache write results: $outcomes", outcomes.all { it })
+                assertTrue(DataProviders.getOrCacheJSON(url) in payloads)
+                assertEquals(before + file, directory.listFiles().orEmpty().toSet())
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun refreshStampFromPreviousBundleCannotSuppressTheFirstFreshCheck() = runBlocking {
+        val prefs = AndroidContext.appContext.getSharedPreferences("catalogue-upgrade", Context.MODE_PRIVATE)
+        val stamp = "timestampCacheV${DataProviders.CACHE_FORMAT_VERSION}"
+        prefs.edit().putLong(stamp, 1000L).putString("checkedCatalogueRevision", "old").commit()
+        val refresh = DeviceCacheRefresh()
+        var checks = 0
+        val operations = listOf(suspend { checks++; true })
+        val scope = CoroutineScope(coroutineContext + Dispatchers.Default)
+        refresh.startIfDue(prefs, scope, operations, now = { 1500L })?.join()
+        assertEquals(1, checks)
+        assertNull(refresh.startIfDue(prefs, scope, operations, now = { 1600L }))
+    }
+
+    @Test
+    fun offlineRevisionTracksPackagedCataloguesEvenWithoutDownloads() {
+        val assets = AndroidContext.appContext.assets
+        val urls = DeviceInfoManager.catalogueUrls
+        val names = urls.map { java.net.URI(it).path.substringAfterLast('/') }
+        assertEquals(setOf("by_model.json", "specifications.json", "devices.json"), names.toSet())
+        val revision = names.joinToString(":") { name ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            assets.open("devices/$name").use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }
+        assertEquals("$revision|-|-|-", DataProviders.catalogueCacheRevision(urls))
+    }
+
     @Test
     fun invalidUrlIsACacheMissAndDoesNotStartRefresh() {
         val malformed = "https://example.test/devices.json?variant=%"

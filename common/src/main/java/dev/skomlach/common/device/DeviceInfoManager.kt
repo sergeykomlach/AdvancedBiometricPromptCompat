@@ -40,7 +40,7 @@ object DeviceInfoManager {
     const val OUTDATE_TIME_CACHE_DAYS = 7L
     const val OUTDATE_TIME_DAYS_FILES = OUTDATE_TIME_DAYS - OUTDATE_TIME_CACHE_DAYS
     private const val CATALOGUE_REVISION_KEY = "catalogueCacheRevision"
-    private val catalogueUrls = listOf(
+    internal val catalogueUrls = listOf(
         "https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true",
         "https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/common/src/main/assets/devices/specifications.json?raw=true",
         "https://github.com/nowrom/devices/blob/main/devices.json?raw=true"

@@ -190,10 +190,17 @@ internal class BehaviorCaptureController(
         signaturePad = SignaturePad(
             context = externalSignatureContainer?.context ?: context,
             lineColor = ContextCompat.getColor(context, R.color.material_deep_teal_500),
-            acceptsTouch = { acceptCaptureTouch(it) },
+            acceptsTouch = { selectedMode() != BehaviorMode.TYPING && acceptCaptureTouch(it) },
+            acceptsPoints = { count ->
+                if (count > (MAX_CAPTURED_POINT_FLOATS - points.size) / BehaviorSample.POINT_STRIDE) {
+                    invalidateCapture()
+                    showInputError(localized(R.string.biometriccompat_behavior_error_signature_too_long))
+                    false
+                } else true
+            },
             onPoint = { x, y, timestamp, pressure, size, strokeId ->
                 val token = sessionToken
-                if (token != null && points.size + BehaviorSample.POINT_STRIDE <= MAX_CAPTURED_POINT_FLOATS) {
+                if (token != null) {
                     points.add(x)
                     points.add(y)
                     points.add(token.relativeUptime(timestamp).toFloat())
@@ -311,6 +318,7 @@ internal class BehaviorCaptureController(
         errorText = TextView(context).apply {
             gravity = Gravity.CENTER
             textSize = 13f
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             visibility = View.GONE
             setTextColor(ContextCompat.getColor(context, R.color.material_red_500))
         }
@@ -806,6 +814,7 @@ internal class BehaviorCaptureController(
         context: android.content.Context,
         lineColor: Int,
         private val acceptsTouch: (MotionEvent) -> Boolean,
+        private val acceptsPoints: (Int) -> Boolean,
         private val onPoint: (Float, Float, Long, Float, Float, Int) -> Unit,
         private val onInvalidated: () -> Unit
     ) : View(context) {
@@ -837,6 +846,10 @@ internal class BehaviorCaptureController(
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if (!acceptsTouch(event)) return true
+            // Admit a whole motion batch before drawing it, including historical stylus samples.
+            val recordsPoints = event.actionMasked == MotionEvent.ACTION_DOWN ||
+                event.actionMasked == MotionEvent.ACTION_MOVE
+            if (recordsPoints && !acceptsPoints(event.historySize + 1)) return true
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     parent?.requestDisallowInterceptTouchEvent(true)
@@ -853,7 +866,7 @@ internal class BehaviorCaptureController(
                     return true
                 }
             }
-            if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_MOVE) {
+            if (recordsPoints) {
                 for (index in 0 until event.historySize) {
                     onPoint(
                         event.getHistoricalX(index),

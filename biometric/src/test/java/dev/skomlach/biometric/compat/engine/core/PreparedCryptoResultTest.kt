@@ -14,22 +14,16 @@ class PreparedCryptoResultTest {
     private class Recorder : AuthenticationListener {
         var result: BiometricCryptoObject? = null
         var tag: Int? = null
+        var failure: AuthenticationFailureReason? = null
         override fun onHelp(msg: CharSequence?) = Unit
         override fun onSuccess(moduleTag: Int, biometricCryptoObject: BiometricCryptoObject?) {
             tag = moduleTag
             result = biometricCryptoObject
         }
-        override fun onFailure(moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?) = Unit
+        override fun onFailure(moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?) {
+            failure = reason
+        }
         override fun onCanceled(moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?) = Unit
-    }
-
-    // Exercise the actual Core adapter without starting Android Keystore or a biometric sensor.
-    private fun adapter(recorder: Recorder, prepared: BiometricCryptoObject?): AuthenticationListener {
-        val method = Core::class.java.getDeclaredMethod(
-            "withPreparedCryptoObject", AuthenticationListener::class.java, BiometricCryptoObject::class.java
-        )
-        method.isAccessible = true
-        return method.invoke(Core, recorder, prepared) as AuthenticationListener
     }
 
     private fun verify(providerResult: BiometricCryptoObject?) {
@@ -38,7 +32,7 @@ class PreparedCryptoResultTest {
         val prepared = BiometricCryptoObject(cipher = cipher,
             cryptoSecurityLevel = CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND)
         val recorder = Recorder()
-        adapter(recorder, prepared).onSuccess(42, providerResult)
+        Core.run { recorder.withPreparedCryptoObject(prepared, appFlow = true)!! }.onSuccess(42, providerResult)
         assertEquals(42, recorder.tag)
         assertSame(prepared, recorder.result)
         assertEquals(CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND, recorder.result?.cryptoSecurityLevel)
@@ -55,9 +49,15 @@ class PreparedCryptoResultTest {
     @Test fun providerCryptoCannotUpgradeAnAppFlowCipherToHardwareBacked() = verify(
         BiometricCryptoObject(cipher = Cipher.getInstance("AES/GCM/NoPadding")))
     @Test fun absentPreparedCipherCannotBeInventedByProvider() {
-        val recorder = Recorder()
-        adapter(recorder, null).onSuccess(9, BiometricCryptoObject())
-        assertEquals(9, recorder.tag)
-        assertNull(recorder.result)
+        val offered = BiometricCryptoObject(cipher = Cipher.getInstance("AES/GCM/NoPadding"))
+        for (appFlow in listOf(true, false)) {
+            val recorder = Recorder()
+            val prepared = BiometricCryptoObject(cryptoSecurityLevel = if (appFlow)
+                CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND else CryptoSecurityLevel.HARDWARE_BACKED)
+            Core.run { recorder.withPreparedCryptoObject(prepared, appFlow)!! }.onSuccess(9, offered)
+            assertNull(recorder.tag)
+            assertNull(recorder.result)
+            assertEquals(AuthenticationFailureReason.CRYPTO_ERROR, recorder.failure)
+        }
     }
 }

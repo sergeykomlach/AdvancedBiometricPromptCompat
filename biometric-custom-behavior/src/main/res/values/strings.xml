@@ -45,6 +45,7 @@
     <string name="biometriccompat_behavior_status_checking">Checking behavior</string>
 
     <string name="biometriccompat_behavior_action_restart">Restart</string>
+    <string name="biometriccompat_behavior_error_signature_too_long">Signature too long. Restart and draw a shorter signature.</string>
 </resources>
 
 

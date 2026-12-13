@@ -44,6 +44,7 @@
     <string name="biometriccompat_behavior_key_backspace">&lt;</string>
     <string name="biometriccompat_behavior_status_checking">Перевірка поведінки</string>
     <string name="biometriccompat_behavior_action_restart">Почати знову</string>
+    <string name="biometriccompat_behavior_error_signature_too_long">Підпис задовгий. Почніть знову й намалюйте коротший підпис.</string>
 </resources>
 
 

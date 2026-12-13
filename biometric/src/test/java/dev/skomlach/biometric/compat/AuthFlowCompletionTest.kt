@@ -14,6 +14,24 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 class AuthFlowCompletionTest {
+    @Test fun pinRetryRestartsBiometricNotificationsWithoutReopeningThePublicUi() {
+        val events = mutableListOf<String>()
+        val ui = AuthFlowUi(AtomicBoolean(false)) { events.add("dismiss") }
+        fun open(credential: Boolean) {
+            if (ui.openStage(notificationsEnabled = !credential) { events.add("show") }) {
+                events.add("opened")
+            }
+        }
+        open(credential = false)
+        open(credential = false)
+        ui.dismissNotifications()
+        open(credential = true)
+        open(credential = false)
+        ui.dismissNotifications()
+        ui.dismissNotifications()
+        assertEquals(listOf("show", "opened", "dismiss", "show", "dismiss"), events)
+    }
+
     @get:Rule val temporary = TemporaryFolder()
 
     @Test fun explicitCancellationBeforeEnrollmentPublicationRollsBack() {
@@ -146,24 +164,61 @@ class AuthFlowCompletionTest {
         val deadlines = ArrayDeque<Runnable>()
         val events = mutableListOf<String>()
         var active = true
+        var client: BiometricPromptCompat.AuthenticationCallback? = object : BiometricPromptCompat.AuthenticationCallback() {
+            override fun onFailed(canceled: Set<AuthenticationResult>) {
+                assertFalse(active)
+                events += canceled.single().reason!!.name
+            }
+        }
         val completion = AuthFlowCompletion(
             post = { ui.addLast(Runnable(it)) }, ownsFlow = { active }, cleanup = {},
-            release = { active = false; true }, onClosed = { events += "closed" }
+            release = { active = false; client = null; true }, onClosed = { events += "closed" }
         )
         readOwnedAuthStatusWithDeadline(
             worker::addLast, ui::addLast, deadlines::addLast, deadlines::remove,
             { active }, { 42L }
         ) { status ->
             assertTrue(status.exceptionOrNull() is TimeoutException)
-            completion.finish { events += "timeout" }
+            dispatchStatusFailure(requireNotNull(client), completion,
+                setOf(AuthenticationResult(BiometricType.BIOMETRIC_ANY, reason = AuthenticationFailureReason.TIMEOUT))
+            ) { error("Active prompt must release through its completion") }
         }
         // Android's answer can return while the deadline callback is already on Main.
         worker.removeFirst().run()
         deadlines.removeFirst().run()
         while (ui.isNotEmpty()) ui.removeFirst().run()
 
-        assertEquals(listOf("timeout", "closed"), events)
+        assertEquals(listOf("TIMEOUT", "closed"), events)
         assertFalse(active)
+    }
+
+    @Test fun deviceCredentialDoesNotAcknowledgeBiometricEnrollmentChanges() {
+        val confirmed = enrollmentAcknowledgements<String>(
+            setOf(AuthenticationResult(BiometricType.BIOMETRIC_ANY)),
+            credential = true, enrolledThisRun = null
+        ) { error("PIN has no biometric source") }
+        assertFalse(confirmed.systemPrompt)
+        assertTrue(confirmed.modules.isEmpty())
+    }
+
+    @Test fun enrollmentAcknowledgementUsesOnlyTheWinningBackend() {
+        val face = BiometricType.BIOMETRIC_FACE
+        val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
+        val modules = mapOf(face to "FaceTF", fingerprint to "ZKFinger")
+        val source = enrollmentAcknowledgements(setOf(AuthenticationResult(face)), false, null, modules::get)
+        assertFalse(source.systemPrompt)
+        assertEquals(setOf("FaceTF"), source.modules)
+        val native = enrollmentAcknowledgements<String>(
+            setOf(AuthenticationResult(BiometricType.BIOMETRIC_ANY)), false, null
+        ) { error("An untyped system success cannot identify a legacy module") }
+        assertTrue(native.systemPrompt)
+        assertTrue(native.modules.isEmpty())
+
+        val results = setOf(AuthenticationResult(face), AuthenticationResult(fingerprint))
+        val setup = enrollmentAcknowledgements(results, false, setOf(face), modules::get)
+        assertEquals(setOf("FaceTF"), setup.modules)
+        val all = enrollmentAcknowledgements(results, false, null, modules::get)
+        assertEquals(setOf("FaceTF", "ZKFinger"), all.modules)
     }
 
     @Test fun credentialSuccessChecksAccessibilityAfterAsynchronousCleanup() {

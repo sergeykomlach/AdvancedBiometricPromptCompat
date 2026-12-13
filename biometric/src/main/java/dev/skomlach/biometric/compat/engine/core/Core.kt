@@ -23,11 +23,12 @@ import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.BiometricCryptographyPurpose
-import dev.skomlach.biometric.compat.crypto.AppFlowCryptoFacade
 import dev.skomlach.biometric.compat.crypto.AppFlowDecryption
 import dev.skomlach.biometric.compat.crypto.BiometricCryptoObjectHelper
 import dev.skomlach.biometric.compat.crypto.requiresAppFlowDecryption
+import dev.skomlach.biometric.compat.hasSinglePrimitive
 import dev.skomlach.biometric.compat.matchesPrimitive
+import dev.skomlach.biometric.compat.prepareAuthenticationCrypto
 import dev.skomlach.biometric.compat.CryptoSecurityLevel
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.StatusAuthenticationListener
@@ -180,6 +181,7 @@ object Core {
         allowCryptoFallback: Boolean = false,
         selectedModules: List<BiometricModule>? = null,
         appFlowDecryption: AppFlowDecryption? = null,
+        dispatchCryptoPreparation: (Runnable) -> Unit = ExecutorHelper::startOnBackground,
         isActive: () -> Boolean = { true },
         canStart: () -> Boolean = { true }
     ) {
@@ -190,11 +192,12 @@ object Core {
         for (module in modules) {
             if (!isActive() || !canStart()) return
             if (ownedPurpose == null) {
-                startRequest(null, module, listener, restartPredicate, isActive = isActive,
+                startRequest(null, module, listener, restartPredicate, isActive = isActive, canStart = canStart,
                     selectedRoute = selectedModules != null)
             } else {
                 val keyName = "BiometricModule${module.tag()}"
                 startRequest(null, module, listener, restartPredicate, isActive, keyName,
+                    canStart = canStart, dispatchCryptoPreparation = dispatchCryptoPreparation,
                     selectedRoute = selectedModules != null) {
                     val appFlow = !module.isUserAuthCanByUsedWithCrypto ||
                         ownedPurpose.requiresAppFlowDecryption(appFlowDecryption)
@@ -228,6 +231,8 @@ object Core {
         isActive: () -> Boolean = { true },
         cryptoKeyName: String? = null,
         selectedRoute: Boolean = false,
+        canStart: () -> Boolean = { true },
+        dispatchCryptoPreparation: (Runnable) -> Unit = ExecutorHelper::startOnBackground,
         prepare: (() -> BiometricCryptoObject)? = null
     ) {
         val signal = CancellationSignal()
@@ -257,8 +262,18 @@ object Core {
         }
         if (!ownsRequest()) return
 
+        // The prompt can revoke its stage before Legacy processes cancellation on Main.
+        // Keep this check separate from ownership of already-running provider callbacks.
+        fun canLaunch(): Boolean {
+            if (!ownsRequest()) return false
+            if (canStart()) return true
+            consumer.set(null)
+            cancelAuthentication(module, signal)
+            return false
+        }
+
         fun launch(prepared: BiometricCryptoObject?) {
-            if (!ownsRequest()) return
+            if (!canLaunch()) return
             val appFlow = prepare != null &&
                 prepared?.cryptoSecurityLevel == CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND
             if (prepared != null) {
@@ -271,10 +286,6 @@ object Core {
                 isActive = { !signal.isCanceled && runtime?.isRetired != true && isActive() }
             )
             try {
-                if (cryptoKeyName != null) {
-                    if (appFlow) AppFlowCryptoFacade.registerKeyForAppFlow(cryptoKeyName)
-                    else AppFlowCryptoFacade.registerKeyForBiometric(cryptoKeyName)
-                }
                 module.authenticate(if (appFlow) null else prepared, signal, requestListener, restartPredicate)
             } catch (error: Exception) {
                 BiometricLoggerImpl.e(error)
@@ -292,16 +303,22 @@ object Core {
         if (prepare == null) {
             launch(crypto)
         } else {
-            ExecutorHelper.startOnBackground {
-                if (!ownsRequest()) return@startOnBackground
-                val result = runCatching(prepare)
-                ExecutorHelper.post {
-                    if (!ownsRequest()) return@post
-                    result.onSuccess(::launch).onFailure { error ->
-                        BiometricLoggerImpl.e(error)
-                        cancelAuthentication(module, signal)
-                        consumer.getAndSet(null)?.onFailure(module.tag(), AuthenticationFailureReason.CRYPTO_ERROR, error.message)
-                    }
+            fun failPreparation(reason: AuthenticationFailureReason, description: String? = null) {
+                val target = consumer.getAndSet(null)
+                cancelAuthentication(module, signal)
+                target?.onTerminalFailure(module.tag(), reason, description)
+            }
+            prepareAuthenticationCrypto(
+                registryKey = cryptoKeyName,
+                ownsRequest = ::ownsRequest,
+                prepare = prepare,
+                dispatchBackground = dispatchCryptoPreparation,
+                acceptOnMain = ::canLaunch,
+                onTimeout = { if (canLaunch()) failPreparation(AuthenticationFailureReason.TIMEOUT) }
+            ) { result ->
+                result.onSuccess(::launch).onFailure { error ->
+                    BiometricLoggerImpl.e(error)
+                    failPreparation(AuthenticationFailureReason.CRYPTO_ERROR, error.message)
                 }
             }
         }
@@ -374,7 +391,8 @@ object Core {
         authenticate(biometricCryptoObject, listener, RestartPredicatesImpl.neverRestart())
     }
 
-    private fun AuthenticationListener?.withPreparedCryptoObject(
+    @JvmSynthetic
+    internal fun AuthenticationListener?.withPreparedCryptoObject(
         biometricCryptoObject: BiometricCryptoObject,
         appFlow: Boolean
     ): AuthenticationListener? {
@@ -392,7 +410,9 @@ object Core {
                 moduleTag: Int,
                 resultCryptoObject: BiometricCryptoObject?
             ) {
-                if (appFlow || biometricCryptoObject.matchesPrimitive(resultCryptoObject)) {
+                if ((appFlow && biometricCryptoObject.hasSinglePrimitive()) ||
+                    biometricCryptoObject.matchesPrimitive(resultCryptoObject)
+                ) {
                     delegate.onSuccess(moduleTag, biometricCryptoObject)
                 } else {
                     delegate.onFailure(moduleTag, AuthenticationFailureReason.CRYPTO_ERROR, null)

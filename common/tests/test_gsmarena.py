@@ -23,10 +23,11 @@ from gsmarena_io import load_json, save_json
 
 REVIEW_URL = "https://www.gsmarena.com/phone-review-1234.php"
 SPEC_URL = "https://www.gsmarena.com/phone-12345.php"
-SPEC_HTML = b'''<h1 class="specs-phone-name-title">Phone</h1><div id="specs-list">
+SPEC_BODY = b'''<h1 class="specs-phone-name-title">Phone</h1><div id="specs-list">
 <table><tr><th>Network</th><td class="ttl">Technology</td><td class="nfo">GSM</td></tr></table>
 <table><tr><th>Features</th><td class="ttl">Sensors</td><td class="nfo">Fingerprint (side-mounted)</td></tr></table>
 </div>'''
+SPEC_HTML = f'<link rel="canonical" href="{SPEC_URL}">'.encode() + SPEC_BODY
 
 
 def index_html(url=REVIEW_URL, next_page=None, title="Phone", summary=""):
@@ -287,7 +288,7 @@ class ScraperTests(unittest.TestCase):
             return pipeline.run(folder or self.root, http)
 
     def device_spec_page(self, url=SPEC_URL, technology=b"LTE"):
-        return f'<link rel="canonical" href="{url}">'.encode() + SPEC_HTML.replace(b"GSM", technology)
+        return f'<link rel="canonical" href="{url}">'.encode() + SPEC_BODY.replace(b"GSM", technology)
 
     def test_honor_magic_vs_is_not_a_comparison_article(self):
         for title in ("Honor Magic Vs review", "Honor Magic Vs hands-on review", "Honor Magic Vs 5G review",
@@ -595,6 +596,34 @@ class ScraperTests(unittest.TestCase):
         with self.assertRaisesRegex(ScrapeError, "Duplicate"):
             specs.load_existing_specs(output)
 
+    def test_blog_is_not_a_device_in_stored_or_discovered_links(self):
+        blog = "https://www.gsmarena.com/ios_beta_program_for_samsung_gear_s2_launched-blog-20126.php"
+        self.assertIsNone(specs.standalone_device_reference(blog))
+        self.assertIsNone(specs.standalone_device_reference(blog.replace("-blog-", "%2Dblog%2D")))
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{blog}">Phone</a></li>')
+        with self.assertRaisesRegex(ScrapeError, "unambiguous"):
+            specs.find_spec_url_from_review(REVIEW_URL, Mock(), html=article)
+
+    def test_review_must_verify_device_identity_before_replacing_compact_card(self):
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        wrong = "https://www.gsmarena.com/other-22345.php"
+        for index, page in enumerate((SPEC_BODY, self.device_spec_page(wrong),
+                                      SPEC_HTML + f'<meta property="og:url" content="{wrong}">'.encode())):
+            with self.subTest(index=index):
+                root = self.root / str(index)
+                root.mkdir()
+                output = root / "specs.json"
+                card = self.device_card(SPEC_URL)
+                save_json([card], output)
+                source = root / "reviews.csv"
+                reviews.save_to_csv([{"phone_name": "Phone", "review_url": REVIEW_URL}], source)
+                http = Mock(get_html=Mock(side_effect=[article, page]))
+                with self.assertRaisesRegex(ScrapeError, "Unresolved review"):
+                    specs.scrape_specs_from_csv(source, output_file=output, output_csv=root / "out.csv",
+                                              state_file=root / "state.json", client=http, force_refresh=True)
+                self.assertEqual([card], specs.load_existing_specs(output))
+                self.assertFalse((root / "out.csv").exists())
+
     def test_device_card_is_replaced_by_first_real_review_even_after_checkpoint_recovery(self):
         published = self.root / "src/main/assets/devices/specifications.json"
         published.parent.mkdir(parents=True)
@@ -817,7 +846,7 @@ class ScraperTests(unittest.TestCase):
         record["_metadata"]["spec_url"] = "http://www.gsmarena.com/phone+_(2026)-12345.php"
         save_json([record], self.root / "gsmarena_specifications.json")
         page = (b'<meta property="og:url" content="https://www.gsmarena.com/phone%2B_%282026%29-12345.php">'
-                + SPEC_HTML)
+                + SPEC_BODY)
         http = Mock(get_html=Mock(return_value=page))
 
         result = self.run_device_specs_only(http)
@@ -826,7 +855,7 @@ class ScraperTests(unittest.TestCase):
         self.assertEqual(record["_metadata"], result[0]["_metadata"])
 
     def test_device_specs_only_rejects_unverified_sheet_without_replacing_a_finished_export(self):
-        cases = (SPEC_HTML, self.device_spec_page("https://www.gsmarena.com/other-22345.php"),
+        cases = (SPEC_BODY, self.device_spec_page("https://www.gsmarena.com/other-22345.php"),
                  self.device_spec_page("https://example.org/phone-12345.php"),
                  self.device_spec_page()
                  + b'<meta property="og:url" content="https://www.gsmarena.com/other-22345.php">')
@@ -1302,7 +1331,8 @@ class ScraperTests(unittest.TestCase):
                                      canonical=other_url)
         state = self.root / "gsmarena_specs_state.json"
         with patch.dict(os.environ, {"GSMARENA_PAGE_CACHE_DIR": str(self.root / "pages"), "GSMARENA_RECHECK_LIMIT": "0"}):
-            baseline = Mock(get_html=Mock(side_effect=[index, article, SPEC_HTML, other_article, SPEC_HTML]))
+            baseline = Mock(get_html=Mock(side_effect=[index, article, SPEC_HTML, other_article,
+                                                        self.device_spec_page(other_spec_url, b"GSM")]))
             self.run_review_pipeline(baseline)
             with patch.dict(os.environ, {"GSMARENA_FORCE_REFRESH": "1"}):
                 fresh = SPEC_HTML.replace(b"GSM", b"LTE")
@@ -1311,7 +1341,7 @@ class ScraperTests(unittest.TestCase):
                     pipeline.run(self.root, failed)
                 self.assertFalse(load_json(state, dict)["complete"])
 
-                resumed = Mock(get_html=Mock(side_effect=[other_article, fresh]))
+                resumed = Mock(get_html=Mock(side_effect=[other_article, self.device_spec_page(other_spec_url)]))
                 result = pipeline.run(self.root, resumed)
 
         self.assertEqual([other_url, other_spec_url],
@@ -1375,7 +1405,9 @@ class ScraperTests(unittest.TestCase):
         index = b"".join(index_html(url) for url in review_urls)
         articles = [self.article("Phone review", f'<li class="meta-link-specs"><a href="{spec}">Phone</a></li>',
                                  canonical=review) for review, spec in zip(review_urls, spec_urls)]
-        initial = [index, articles[0], SPEC_HTML, articles[1], SPEC_HTML, articles[2], SPEC_HTML]
+        initial = [index]
+        for article, url in zip(articles, spec_urls):
+            initial.extend([article, self.device_spec_page(url, b"GSM")])
         self.run_review_pipeline(Mock(get_html=Mock(side_effect=initial)))
         baseline = self.root / "gsmarena_specifications.json"
         published = self.root / "src/main/assets/devices/specifications.json"
@@ -1399,7 +1431,7 @@ class ScraperTests(unittest.TestCase):
         self.assertEqual(paused_state, state_path.read_bytes())
 
         responses = {review_urls[0]: articles[0], spec_urls[0]: SPEC_HTML.replace(b"GSM", b"LTE"),
-                     review_urls[2]: articles[2], spec_urls[2]: SPEC_HTML}
+                     review_urls[2]: articles[2], spec_urls[2]: self.device_spec_page(spec_urls[2], b"GSM")}
         resumed = Mock(get_html=Mock(side_effect=responses.__getitem__))
         with patch.dict(os.environ, force):
             result = pipeline.run(self.root, resumed)
@@ -1418,7 +1450,8 @@ class ScraperTests(unittest.TestCase):
         corrected = self.article("Phone review", f'<li class="meta-link-specs"><a href="{new_spec_url}">Phone</a></li>')
         other = self.article("Other review", f'<li class="meta-link-specs"><a href="{other_spec_url}">Other</a></li>',
                              canonical=other_url)
-        self.run_review_pipeline(Mock(get_html=Mock(side_effect=[index, article, SPEC_HTML, other, SPEC_HTML])))
+        self.run_review_pipeline(Mock(get_html=Mock(side_effect=[index, article, SPEC_HTML, other,
+                                                                 self.device_spec_page(other_spec_url, b"GSM")])))
         published = self.root / "src/main/assets/devices/specifications.json"
         published.parent.mkdir(parents=True)
         initial = load_json(self.root / "gsmarena_specifications.json", list)
@@ -1430,7 +1463,8 @@ class ScraperTests(unittest.TestCase):
                 pipeline.run(self.root, stopped)
             initial[0]["_metadata"]["spec_url"] = new_spec_url
             save_json(initial, published)
-            responses = {REVIEW_URL: corrected, new_spec_url: SPEC_HTML, other_url: other, other_spec_url: SPEC_HTML}
+            responses = {REVIEW_URL: corrected, new_spec_url: self.device_spec_page(new_spec_url, b"GSM"),
+                         other_url: other, other_spec_url: self.device_spec_page(other_spec_url, b"GSM")}
             resumed = Mock(get_html=Mock(side_effect=responses.__getitem__))
             result = pipeline.run(self.root, resumed)
 
@@ -1466,9 +1500,10 @@ class ScraperTests(unittest.TestCase):
         source = self.root / "reviews.csv"
         reviews.save_to_csv([{"review_url": REVIEW_URL, "phone_name": "Phone review"},
                              {"review_url": other_url, "phone_name": "Phone update"}], source)
-        for matches in (True, False):
-            with self.subTest(checkpoint_matches=matches):
-                folder = self.root / ("matching" if matches else "changed")
+        for checkpoint_kind in ("matching", "changed", "unverified", "missing"):
+            with self.subTest(checkpoint_kind=checkpoint_kind):
+                matches = checkpoint_kind == "matching"
+                folder = self.root / checkpoint_kind
                 folder.mkdir()
                 output = folder / "specs.json"
                 options = dict(output_file=output, output_csv=folder / "specs.csv",
@@ -1477,19 +1512,28 @@ class ScraperTests(unittest.TestCase):
                 with self.assertRaisesRegex(ScrapeError, "HTTP 503"):
                     specs.scrape_specs_from_csv(source, client=interrupted, **options)
 
-                if not matches:
+                if checkpoint_kind == "changed":
                     checkpoint = load_json(output, list)
                     checkpoint[0]["Features"]["Sensors"] = "Stale value"
                     save_json(checkpoint, output)
-                pages = [other_article] if matches else [other_article, SPEC_HTML]
-                expected_requests = [other_url] if matches else [other_url, SPEC_URL]
-                resumed = Mock(get_html=Mock(side_effect=pages))
+                elif checkpoint_kind in ("unverified", "missing"):
+                    state = load_json(options["state_file"], dict)
+                    check = state["review_checks"][REVIEW_URL]
+                    if checkpoint_kind == "unverified":
+                        check["standalone_spec_revision"] = specs.fingerprint(load_json(output, list)[0])
+                    else:
+                        check.pop("standalone_spec_revision")
+                    save_json(state, options["state_file"])
+                pages = {REVIEW_URL: first_article, other_url: other_article, SPEC_URL: SPEC_HTML}
+                expected_requests = [other_url] if matches else [REVIEW_URL, SPEC_URL, other_url]
+                resumed = Mock(get_html=Mock(side_effect=pages.__getitem__))
                 records = specs.scrape_specs_from_csv(source, client=resumed, **options)
 
+                self.assertEqual(["Fingerprint (side-mounted)"] * 2,
+                                 [row["Features"]["Sensors"] for row in specs.load_existing_specs(output)])
                 self.assertEqual(expected_requests, [call.args[0] for call in resumed.get_html.call_args_list])
                 self.assertEqual([REVIEW_URL, other_url], [row["_metadata"]["review_url"] for row in records])
                 self.assertEqual([SPEC_URL, SPEC_URL], [row["_metadata"]["spec_url"] for row in records])
-                self.assertEqual("Fingerprint (side-mounted)", records[1]["Features"]["Sensors"])
 
     def test_legacy_catalogue_detects_a_summary_edit_before_the_first_recheck(self):
         save_json([{"review_url": REVIEW_URL, "phone_name": "Phone", "snippet": "Old summary"}],

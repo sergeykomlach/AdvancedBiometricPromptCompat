@@ -73,6 +73,21 @@ separate module and register it at:
 
 ## Engine identity and direct enrollment writes
 
+Each provider keeps a process-local history of up to 256 recording fingerprints for 30 seconds.
+Authentication rejects exact PCM repeats from any recent recording, including every member of
+an enrollment batch. A full history rejects new recordings until entries expire. This does
+not detect replay through a loudspeaker or prove liveness.
+
+The store keeps up to five templates per phrase under a tag. All phrases for that tag must fit
+within 262,144 serialized characters. An oversized write fails before replacing the old profile.
+Both direct writes and the prompt reject labels longer than 256 UTF-16 code units after trimming.
+If any template has a phrase, only an exact label match is eligible. A profile made entirely
+of legacy unlabeled templates remains usable without a phrase.
+
+GMM training accepts at most 128 features per frame. A stored GMM needs matching probe frames.
+An unreadable model makes its tag unavailable for matching until re-enrollment. Embedding-only
+profiles remain supported.
+
 Custom engines must also implement `VoiceTemplateIdentityProvider` with a stable, nonblank
 algorithm/model/preprocessing identity. Change that identity when the embedding space changes.
 Older profiles without the current consensus-versioned identity require re-enrollment; they are

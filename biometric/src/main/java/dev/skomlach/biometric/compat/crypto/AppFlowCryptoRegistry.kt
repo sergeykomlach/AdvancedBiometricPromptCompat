@@ -12,7 +12,13 @@ object AppFlowCryptoRegistry {
     }
 
     fun setAccessType(keyName: String, type: CryptoAccessType) {
-        prefs.edit { putString(PREFIX + keyName, type.name) }
+        prepareRegistration(keyName, type).invoke()
+    }
+
+    /** Opening the file can block. Stage its edit off Main and publish only for a live request. */
+    internal fun prepareRegistration(keyName: String, type: CryptoAccessType): () -> Unit {
+        val edit = prefs.edit().putString(PREFIX + keyName, type.name)
+        return { edit.apply() }
     }
 
     fun getAccessType(keyName: String): CryptoAccessType {

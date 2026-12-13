@@ -4,6 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -12,6 +13,51 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 class AuthFlowGateTest {
+    @Test fun timedOutCryptoCannotLaunchAPromptOrFallbackAndAllowsRetry() {
+        val workers = ArrayDeque<Runnable>()
+        val main = ArrayDeque<Runnable>()
+        val deadlines = ArrayDeque<Runnable>()
+        val events = mutableListOf<String>()
+        var generation = 1
+        fun prepare(owner: Int) {
+            prepareAuthenticationCrypto(
+                registryKey = null,
+                ownsRequest = { generation == owner },
+                prepare = { BiometricCryptoObject() },
+                onTimeout = { events += "timeout" },
+                dispatchBackground = workers::addLast, dispatchMain = main::addLast,
+                scheduleDeadline = deadlines::addLast, removeDeadline = deadlines::remove
+            ) { events += if (it.isSuccess) "launch $owner" else "fallback" }
+        }
+
+        prepare(1)
+        workers.removeFirst().run()
+        deadlines.removeFirst().run()
+        assertEquals(listOf("timeout"), events)
+        generation++
+        prepare(2)
+        workers.removeFirst().run()
+        while (main.isNotEmpty()) main.removeFirst().run()
+        assertEquals(listOf("timeout", "launch 2"), events)
+        assertTrue(deadlines.isEmpty())
+    }
+
+    @Test fun canceledCryptoDeadlineDiscardsTheQueuedRead() {
+        val workers = ArrayDeque<Runnable>()
+        val deadlines = ArrayDeque<Runnable>()
+        var active = true
+        prepareAuthenticationCrypto(
+            registryKey = null,
+            ownsRequest = { active }, prepare = { error("Canceled preparation") },
+            onTimeout = { fail("Canceled flow timed out") },
+            dispatchBackground = workers::addLast, dispatchMain = Runnable::run,
+            scheduleDeadline = deadlines::addLast, removeDeadline = deadlines::remove
+        ) { fail("Late crypto result") }
+        active = false
+        deadlines.removeFirst().run()
+        workers.removeFirst().run()
+    }
+
     @Test
     fun cancelBeforeMainStartsTheRequestSettlesItOnceAndAllowsImmediateRetry() {
         val main = mutableListOf<() -> Unit>()

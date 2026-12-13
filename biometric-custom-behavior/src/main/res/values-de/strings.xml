@@ -44,6 +44,7 @@
     <string name="biometriccompat_behavior_error_capture_invalid">Die Erfassung wurde unterbrochen oder war ungültig. Versuchen Sie es erneut.</string>
     <string name="biometriccompat_behavior_error_accessibility">Ein nicht vertrauenswürdiger Bedienungshilfedienst ist aktiv. Deaktivieren Sie ihn und versuchen Sie es erneut.</string>
     <string name="biometriccompat_behavior_action_restart">Neu starten</string>
+    <string name="biometriccompat_behavior_error_signature_too_long">Die Unterschrift ist zu lang. Starten Sie neu und unterschreiben Sie kürzer.</string>
 </resources>
 
 

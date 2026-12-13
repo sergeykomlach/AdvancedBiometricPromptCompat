@@ -1,6 +1,7 @@
 package dev.skomlach.biometric.compat.engine.internal.voice
 
 import android.content.SharedPreferences
+import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
 import org.junit.Assert.*
 import org.junit.Test
 import java.lang.reflect.Proxy
@@ -8,6 +9,100 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class VoiceTemplateStoreIdentityTest {
+    @Test fun mixedProfileCannotMatchTheLegacyRecordingInPlaceOfTheRequestedPhrase() {
+        val preferences = memoryPreferences()
+        val writer = VoiceTemplateStore({ preferences }, Engine())
+        val legacy = embedding(1f, 0f)
+        writer.save("user", null, legacy)
+        writer.saveAll("user", "blue river", List(4) { embedding(0f, 1f) })
+        val restored = VoiceTemplateStore({ preferences }, null).loadTemplates("voice-consensus-v2:model-a")
+        assertEquals(6, restored.size)
+        fun candidates(phrase: String?) = VoicePhrasePolicy.matching(restored, phrase, VoiceTemplate::phrase)
+        assertTrue(candidates(null).isEmpty())
+        assertTrue(candidates("red river").isEmpty())
+        val exact = candidates("  blue river  ")
+        assertEquals(5, exact.size)
+        assertTrue(exact.all { it.phrase == "blue river" })
+        assertEquals(0.5f, matchVoiceTemplates(exact, legacy, emptyList(), 3), 0f)
+    }
+
+    @Test fun gmmFrameDimensionIsBoundedBeforeReplacingTheProfile() {
+        val preferences = memoryPreferences()
+        val writer = VoiceTemplateStore({ preferences }, Engine())
+        fun frames(width: Int) = List(24) { index -> FloatArray(width) { index / 100f } }
+        val sample = embedding(1f, 0f)
+        writer.saveAll("user", "valid", listOf(sample), listOf(frames(128)))
+        val old = preferences.all
+        assertThrows(IllegalArgumentException::class.java) {
+            writer.saveAll("user", "valid", listOf(sample), listOf(frames(129)))
+        }
+        assertEquals(old, preferences.all)
+        val loaded = VoiceTemplateStore({ preferences }, null).loadTemplates()
+        assertEquals(128, loaded.single().gmmModel!!.means.single().size)
+        assertEquals(VoiceMatchMethod.GMM, matchVoiceTemplatesDetailed(loaded, sample, frames(128), 3).method)
+        assertEquals(0f, matchVoiceTemplates(loaded, sample, frames(129), 3), 0f)
+        assertEquals(0f, matchVoiceTemplates(loaded, sample, emptyList(), 3), 0f)
+    }
+
+    @Test fun malformedGmmCannotLeaveItsSiblingEmbeddingsEligibleForCosine() {
+        val preferences = memoryPreferences()
+        val reader = VoiceTemplateStore({ preferences }, null)
+        fun encode(raw: String) = java.util.Base64.getEncoder().encodeToString(raw.toByteArray())
+        val record = encode("blue river") + "|1,0,0,0,0,0,0,0"
+        val unsupported = List(129) { "1" }.joinToString(",")
+        for (model in listOf("1;$unsupported;$unsupported;0;1", "1;1,bad;1;0;1")) {
+            val raw = "v2|" + encode("$record|") + "~" + encode("$record|" + encode(model))
+            preferences.edit().putString("template_user", raw).commit()
+            assertTrue(reader.loadTemplates().isEmpty())
+            assertEquals(raw, preferences.getString("template_user", null))
+        }
+        preferences.edit().putString("template_user", "v1|" + encode("|1,0,0,0,0,0,0,0")).commit()
+        val legacy = reader.loadTemplates()
+        assertEquals(1, legacy.size)
+        assertNull(legacy.single().gmmModel)
+        assertEquals(legacy, VoicePhrasePolicy.matching(legacy, null, VoiceTemplate::phrase))
+    }
+
+    @Test fun roundTripRetainsFiveTemplatesPerPhraseAndOtherPhrases() {
+        val preferences = memoryPreferences()
+        val writer = VoiceTemplateStore({ preferences }, Engine())
+        writer.save("user", "first", embedding(1f, 0f))
+        writer.saveAll("user", "second", List(4) { embedding(0f, 1f) })
+        val reader = VoiceTemplateStore({ preferences }, null)
+        val restored = reader.loadTemplates("voice-consensus-v2:model-a")
+        assertEquals(mapOf("first" to 1, "second" to 5), restored.groupingBy { it.phrase }.eachCount())
+        writer.save("user", "second", embedding(0f, 1f))
+        assertEquals(6, reader.loadTemplates().size)
+    }
+
+    @Test fun publicPhraseLabelsMatchThePromptBoundary() {
+        val preferences = memoryPreferences()
+        val writer = VoiceTemplateStore({ preferences }, Engine())
+        val label = "x".repeat(256)
+        assertEquals(label, VoicePhrasePolicy.requestLabel("  $label  "))
+        assertThrows(IllegalArgumentException::class.java) { VoicePhrasePolicy.requestLabel(label + "x") }
+        writer.save("user", "  $label  ", embedding(1f, 0f))
+        assertThrows(IllegalArgumentException::class.java) {
+            writer.save("user", label + "x", embedding(0f, 1f))
+        }
+        assertEquals(label, writer.loadTemplates().single().phrase)
+        assertTrue(VoicePhrasePolicy.matching(writer.loadTemplates(), label + "x", VoiceTemplate::phrase).isEmpty())
+    }
+
+    @Test fun oversizedWriteDoesNotReplaceAnExistingReadableProfile() {
+        val preferences = memoryPreferences()
+        val writer = VoiceTemplateStore({ preferences }, Engine())
+        val recordings = List(4) { FloatArray(1024) { 1f } }
+        // Each batch plus centroid takes about 75 KiB after serialization.
+        repeat(3) { writer.saveAll("user", "phrase-$it", recordings) }
+        val before = preferences.all
+        assertThrows(IllegalArgumentException::class.java) {
+            writer.saveAll("user", "too much", recordings)
+        }
+        assertEquals(before, preferences.all)
+        assertEquals(15, VoiceTemplateStore({ preferences }, null).loadTemplates().size)
+    }
+
     @Test fun publicEnrollmentStartedBeforeRemovalCannotRestoreProfile() {
         val preferences = memoryPreferences()
         val maintenance = VoiceTemplateStore({ preferences }, null)

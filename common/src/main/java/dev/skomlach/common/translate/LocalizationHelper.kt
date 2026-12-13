@@ -43,6 +43,43 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 
+/** Return the original (which is never cached as a translation) if any instruction is missing. */
+internal fun translateCompleteMessage(
+    text: String,
+    primary: (String) -> String?,
+    fallback: (String) -> String?
+): String = buildString {
+    text.split('.').forEachIndexed { index, part ->
+        if (index > 0) append('.')
+        val sentence = part.trim()
+        if (sentence.isEmpty()) {
+            append(part)
+        } else {
+            val translated = primary(sentence)?.takeIf { it.isNotBlank() }
+                ?: fallback(sentence)?.takeIf { it.isNotBlank() }
+                ?: return text
+            append(part.takeWhile { it.isWhitespace() })
+            append(translated.trim())
+            append(part.takeLastWhile { it.isWhitespace() })
+        }
+    }
+}
+
+/** Reject the entire response when even one source fragment loses its translation. */
+internal fun translatedSegments(segments: JSONArray): String? = buildString {
+    for (index in 0 until segments.length()) {
+        val segment = segments.optJSONArray(index) ?: return null
+        val translated = segment.opt(0) as? String ?: return null
+        if (translated.isBlank()) {
+            val source = segment.opt(1) as? String ?: return null
+            if (source.isNotBlank()) return null
+            append(source)
+        } else {
+            append(translated)
+        }
+    }
+}.takeUnless { it.isBlank() }
+
 object LocalizationHelper {
     private val chromeVersion = ChromeUserAgentVersion()
 
@@ -56,7 +93,8 @@ object LocalizationHelper {
             )
         }
 
-    private const val PREF_NAME = "LocalizationHelperV3"
+    // V3 could persist partial instructions with no completeness marker.
+    private const val PREF_NAME = "LocalizationHelperV4"
     private const val AUTHOR_LOCALE_TAG = "en-US"
 
     @Volatile
@@ -401,48 +439,10 @@ object LocalizationHelper {
         }
     }
 
-    private fun translate(text: String, fromLang: Locale, toLang: Locale): String {
-        try {
-            val parts = text.split(".")
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-            if (parts.isEmpty()) return text
-
-            var sb = StringBuilder()
-
-            parts.forEach {
-                translateUseGoogleApi(it, fromLang, toLang)?.let { s ->
-                    if (s.isNotEmpty()) {
-                        sb.append(s).append(". ")
-                    }
-                }
-            }
-
-            var result = sb.toString().trim()
-            if (!text.endsWith(".") && result.endsWith(".")) {
-                result = result.substring(0, result.length - 1)
-            }
-            if (result.isNotEmpty()) return result
-
-            sb = StringBuilder()
-            parts.forEach {
-                translateUseFallbackApi(it, fromLang, toLang)?.let { s ->
-                    if (s.isNotEmpty()) {
-                        sb.append(s).append(". ")
-                    }
-                }
-            }
-
-            result = sb.toString().trim()
-            if (!text.endsWith(".") && result.endsWith(".")) {
-                result = result.substring(0, result.length - 1)
-            }
-            if (result.isNotEmpty()) return result
-        } catch (e: Throwable) {
-            logFailure(e)
-        }
-        return text
-    }
+    private fun translate(text: String, fromLang: Locale, toLang: Locale): String =
+        translateCompleteMessage(text,
+            { translateUseGoogleApi(it, fromLang, toLang) },
+            { translateUseFallbackApi(it, fromLang, toLang) })
 
     //https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=father&ie=UTF-8&oe=UTF-8
     //https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=fr&dt=t&q=father
@@ -469,10 +469,7 @@ object LocalizationHelper {
 
                 val data = fetchFromWeb(sb.toString()) ?: return null
 
-                var s = JSONArray(data)
-                    .getJSONArray(0)
-                    .getJSONArray(0)
-                    .getString(0)
+                var s = translatedSegments(JSONArray(data).getJSONArray(0)) ?: return null
 
                 for (i in 1..Int.MAX_VALUE) {
                     if (s.contains("%$i%")) {
@@ -521,7 +518,7 @@ object LocalizationHelper {
 
                 val data = fetchFromWeb(sb.toString()) ?: return null
 
-                var s = JSONArray(data).getString(0)
+                var s = JSONArray(data).opt(0) as? String ?: return null
 
                 for (i in 1..Int.MAX_VALUE) {
                     if (s.contains("%$i%")) {

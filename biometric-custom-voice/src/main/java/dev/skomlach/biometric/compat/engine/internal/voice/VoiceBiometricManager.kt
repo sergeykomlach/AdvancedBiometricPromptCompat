@@ -13,7 +13,8 @@ import android.os.Looper
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkerCallback
 import dev.skomlach.biometric.compat.custom.newSoftwareBiometricWorker
-import android.os.SystemClock
+import dev.skomlach.biometric.compat.custom.VoiceReplayHistory
+import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
@@ -44,8 +45,6 @@ class VoiceBiometricManager(
     private val worker = newSoftwareBiometricWorker("VoiceBiometricManager")
     @Volatile private var activeOperation: SoftwareBiometricWorkSession? = null
     private var activeCallback: SoftwareBiometricWorkerCallback? = null
-    private var lastProbeFingerprint: Long? = null
-    private var lastProbeAtMs: Long = 0L
     private val prefs by lazy {
         SharedPreferenceProvider.getProtectedPreferences(LOCKOUT_STORAGE_NAME)
     }
@@ -185,7 +184,7 @@ class VoiceBiometricManager(
         activeCallback = workerCallback
         cancel?.setOnCancelListener(workerCallback::onAuthenticationCancelled)
         // Snapshot bounded PCM arrays before returning ownership of the Bundle to the caller.
-        val samples = VoiceSample.fromBundleSamples(extra)
+        val samples = VoiceSample.fromRequest(extra)
         val isEnrollment = extra?.getBoolean(IS_ENROLLMENT_KEY, false) == true
         val enrollmentTag = extra?.getString(ENROLLMENT_TAG_KEY)
         val queued = session.enqueueCapture(worker) {
@@ -302,13 +301,9 @@ class VoiceBiometricManager(
         }
 
         val sampleFingerprints = samples.map(::fingerprintVoiceSample)
-        val hasMissingFingerprint = sampleFingerprints.any { it == null }
-        val hasDuplicateSamples = sampleFingerprints.size != sampleFingerprints.toSet().size
-        if (hasMissingFingerprint || hasDuplicateSamples) {
-            e(
-                "VoiceBiometricManager.authenticate replay_risk=" +
-                    "missing=$hasMissingFingerprint duplicate=$hasDuplicateSamples"
-            )
+        if (!session.isActive) return
+        if (!replayHistory.admit(sampleFingerprints, isEnrollment)) {
+            e("VoiceBiometricManager.authenticate replay check rejected the batch")
             finishWithError(
                 callback,
                 CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
@@ -316,27 +311,6 @@ class VoiceBiometricManager(
             )
             return
         }
-
-        val currentFingerprint = sampleFingerprints.first() ?: return
-        val nowMs = SystemClock.elapsedRealtime()
-        if (!isEnrollment && evaluateVoiceReplay(
-                previousFingerprint = lastProbeFingerprint,
-                currentFingerprint = currentFingerprint,
-                nowMs = nowMs,
-                previousAtMs = lastProbeAtMs,
-                freshnessWindowMs = REPLAY_FRESHNESS_WINDOW_MS
-            ) == VoiceReplayDecision.REJECT_REPLAY
-        ) {
-            e("VoiceBiometricManager.authenticate replay_risk=recent_duplicate")
-            finishWithError(
-                callback,
-                CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
-                qualityMessage(VoiceQualityIssue.SAMPLE_REPLAY_RISK)
-            )
-            return
-        }
-        lastProbeFingerprint = currentFingerprint
-        lastProbeAtMs = nowMs
 
         val identity = templateIdentity()
         if (identity.isNullOrBlank()) {
@@ -411,17 +385,9 @@ class VoiceBiometricManager(
             return
         }
 
-        val phraseRequired = isVoicePhraseRequired(templates.map { it.phrase })
-        val matchingTemplates = templates.filter { template ->
-            !phraseRequired || evaluateVoicePhraseChallenge(template.phrase, sample.phrase) ==
-                VoicePhraseChallengeDecision.ACCEPT
-        }
+        val matchingTemplates = VoicePhrasePolicy.matching(templates, sample.phrase, VoiceTemplate::phrase)
         if (matchingTemplates.isEmpty()) {
-            val phraseChallenge = templates
-                .map { template -> evaluateVoicePhraseChallenge(template.phrase, sample.phrase) }
-                .firstOrNull { it != VoicePhraseChallengeDecision.ACCEPT }
-                ?: VoicePhraseChallengeDecision.REJECT_MISSING_PHRASE
-            e("VoiceBiometricManager.authenticate phrase_challenge=$phraseChallenge")
+            e("VoiceBiometricManager.authenticate no matching phrase family")
             finishWithError(
                 callback,
                 CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
@@ -543,8 +509,7 @@ class VoiceBiometricManager(
         private const val LOCKOUT_STORAGE_NAME = "voice_lockout"
         private const val MATCH_THRESHOLD = 0.78f
         private const val TOP_K_TEMPLATES = 3
-        private const val REPLAY_FRESHNESS_WINDOW_MS = 30_000L
-
+        private val replayHistory = VoiceReplayHistory()
 
         private val LOCKOUT_POLICY = LockoutPolicy(
             maxFailedAttemptsBeforeLockout = 5,

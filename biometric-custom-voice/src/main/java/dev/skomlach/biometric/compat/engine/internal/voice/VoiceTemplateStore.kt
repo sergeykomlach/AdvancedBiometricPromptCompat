@@ -4,6 +4,7 @@ import dev.skomlach.common.storage.editProtected
 import dev.skomlach.common.storage.protectedKeys
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkScope
+import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
 import android.content.SharedPreferences
 import android.util.Base64
 import dev.skomlach.common.storage.SharedPreferenceProvider.getProtectedPreferences
@@ -11,6 +12,8 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.sqrt
+
+private const val MAX_GMM_FRAME_SIZE = 128
 
 data class VoiceTemplate(
     val tag: String,
@@ -106,7 +109,8 @@ class VoiceTemplateStore internal constructor(
                     "Voice enrollment requires a stable VoiceTemplateIdentityProvider identity"
                 }
                 val normalizedTag = sanitizeTag(tag) ?: UUID.randomUUID().toString()
-                val incoming = trainVoiceTemplates(normalizedTag, phrase, embeddings, featureBatches)
+                val label = VoicePhrasePolicy.requestLabel(phrase)
+                val incoming = trainVoiceTemplates(normalizedTag, label, embeddings, featureBatches)
                 require(incoming.isNotEmpty()) { "Voice enrollment requires a consistent set of recordings and features" }
                 session.runIfActive { saveTrained(normalizedTag, incoming, identity) }
             } ?: throw java.util.concurrent.CancellationException("Voice enrollment was removed")
@@ -122,9 +126,11 @@ class VoiceTemplateStore internal constructor(
         val sameIdentity = prefs.getString(IDENTITY_PREFIX + tag, null) == identity
         val existing = if (sameIdentity) prefs.getString(storageKey, null)
             ?.let { deserializeTemplates(tag, it) }.orEmpty() else emptyList()
-        val templates = mergeVoiceTemplates(existing, incoming, MAX_TEMPLATES_PER_TAG)
+        val templates = mergeVoiceTemplates(existing, incoming, MAX_TEMPLATES_PER_PHRASE)
+        val serialized = serializeTemplates(templates)
+        require(serialized.length <= MAX_SERIALIZED_TEMPLATE_CHARS) { "Voice profile exceeds storage limit" }
         prefs.editProtected {
-            putString(storageKey, serializeTemplates(templates))
+            putString(storageKey, serialized)
             if (identity == null) remove(IDENTITY_PREFIX + tag)
             else putString(IDENTITY_PREFIX + tag, identity)
         }
@@ -178,23 +184,21 @@ class VoiceTemplateStore internal constructor(
         if (parts.size != 2 || parts[0] !in setOf(FORMAT_VERSION_V1, FORMAT_VERSION)) return emptyList()
         return parts[1]
             .split("~")
-            .mapNotNull { encoded ->
-                val sampleParts = decode(encoded).split("|", limit = 3)
-                if (sampleParts.size < 2) return@mapNotNull null
-                val phrase = decode(sampleParts[0]).ifBlank { null }
-                val embedding = sampleParts[1]
-                    .split(",")
-                    .mapNotNull { it.toFloatOrNull() }
-                    .toFloatArray()
-                    .takeIf { it.isValidEmbedding() }
-                    ?: return@mapNotNull null
-                val model = sampleParts
-                    .getOrNull(2)
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.let { deserializeGmmModel(decode(it)) }
+            .map { encoded ->
+                // A missing centroid would silently leave its sibling embeddings eligible for cosine.
+                val sampleParts = decode(encoded)?.split("|", limit = 3) ?: return emptyList()
+                if (sampleParts.size < 2 || parts[0] == FORMAT_VERSION && sampleParts.size != 3) return emptyList()
+                val phrase = (decode(sampleParts[0]) ?: return emptyList()).trim().ifEmpty { null }
+                val embedding = parseFloatArray(sampleParts[1], MAX_FLOAT_ARRAY_VALUES)
+                    ?.takeIf { it.isValidEmbedding() } ?: return emptyList()
+                val model = sampleParts.getOrNull(2)?.takeIf { it.isNotEmpty() }?.let {
+                    decode(it)?.let(::deserializeGmmModel) ?: return emptyList()
+                }
                 VoiceTemplate(tag, phrase, embedding, model)
             }
-            .takeLast(MAX_TEMPLATES_PER_TAG)
+            // Both formats can hold several phrase families under one enrollment tag.
+            .groupBy { it.phrase }
+            .values.flatMap { it.takeLast(MAX_TEMPLATES_PER_PHRASE) }
     }
 
     private fun serializeGmmModel(model: GmmVoiceModel): String {
@@ -211,16 +215,16 @@ class VoiceTemplateStore internal constructor(
         if (raw.length > MAX_SERIALIZED_GMM_CHARS) return null
         val parts = raw.split(";")
         if (parts.size != 5) return null
-        val weights = parseFloatArray(parts[0]).takeIf { it.isNotEmpty() } ?: return null
-        val means = parseFrameList(parts[1]).takeIf { it.isNotEmpty() } ?: return null
-        val variances = parseFrameList(parts[2]).takeIf { it.size == means.size } ?: return null
+        val weights = parseFloatArray(parts[0], MAX_GMM_COMPONENTS) ?: return null
+        val means = parseFrameList(parts[1]) ?: return null
+        val variances = parseFrameList(parts[2]) ?: return null
         val enrollmentLogLikelihood = parts[3].toFloatOrNull() ?: return null
         val enrollmentLogLikelihoodStd = parts[4].toFloatOrNull() ?: return null
         if (!enrollmentLogLikelihood.isFinite() || !enrollmentLogLikelihoodStd.isFinite()) return null
-        if (weights.size != means.size ||
-            weights.size > MAX_GMM_COMPONENTS ||
-            means.first().size > MAX_GMM_FRAME_SIZE ||
-            variances.any { it.size != means.first().size }
+        if (weights.size != means.size || variances.size != means.size ||
+            weights.any { it <= 0f } || enrollmentLogLikelihoodStd < 0f ||
+            means.any { it.size != means.first().size } ||
+            variances.any { frame -> frame.size != means.first().size || frame.any { it <= 0f } }
         ) {
             return null
         }
@@ -235,28 +239,30 @@ class VoiceTemplateStore internal constructor(
         return frames.joinToString("/") { formatFloatArray(it) }
     }
 
-    private fun parseFloatArray(raw: String): FloatArray {
-        return raw.split(",")
-            .take(MAX_FLOAT_ARRAY_VALUES)
-            .mapNotNull { it.toFloatOrNull()?.takeIf { value -> value.isFinite() } }
-            .toFloatArray()
+    private fun parseFloatArray(raw: String, maxSize: Int): FloatArray? {
+        val values = raw.split(",", limit = maxSize + 1)
+        if (values.size > maxSize) return null
+        val result = FloatArray(values.size)
+        for (index in values.indices) {
+            result[index] = values[index].toFloatOrNull()?.takeIf { it.isFinite() } ?: return null
+        }
+        return result
     }
 
-    private fun parseFrameList(raw: String): List<FloatArray> {
-        return raw.split("/")
-            .take(MAX_GMM_COMPONENTS)
-            .map { parseFloatArray(it) }
-            .filter { it.isNotEmpty() }
+    private fun parseFrameList(raw: String): List<FloatArray>? {
+        val frames = raw.split("/", limit = MAX_GMM_COMPONENTS + 1)
+        if (frames.size > MAX_GMM_COMPONENTS) return null
+        return frames.map { parseFloatArray(it, MAX_GMM_FRAME_SIZE) ?: return null }
     }
 
     private fun encode(value: String): String {
         return Base64.encodeToString(value.toByteArray(UTF_8), Base64.NO_WRAP)
     }
 
-    private fun decode(value: String): String {
+    private fun decode(value: String): String? {
         return runCatching {
             String(Base64.decode(value, Base64.NO_WRAP), UTF_8)
-        }.getOrDefault("")
+        }.getOrNull()
     }
 
     private companion object {
@@ -271,12 +277,11 @@ class VoiceTemplateStore internal constructor(
         const val FORMAT_VERSION_V1 = "v1"
         const val FORMAT_VERSION = "v2"
         const val MAX_TAG_LENGTH = 80
-        const val MAX_TEMPLATES_PER_TAG = 5
+        const val MAX_TEMPLATES_PER_PHRASE = 5
         const val MAX_SERIALIZED_TEMPLATE_CHARS = 262_144
         const val MAX_SERIALIZED_GMM_CHARS = 131_072
         const val MAX_FLOAT_ARRAY_VALUES = 1024
         const val MAX_GMM_COMPONENTS = 16
-        const val MAX_GMM_FRAME_SIZE = 128
     }
 }
 
@@ -312,10 +317,14 @@ internal fun trainVoiceTemplates(
     val gmmModel = if (hasFeatures) {
         if (acceptedBatches.any { it.isEmpty() }) return emptyList()
         val frameSize = acceptedBatches.first().first().size
-        if (frameSize == 0 || acceptedBatches.any { batch ->
+        if (frameSize !in 1..MAX_GMM_FRAME_SIZE || acceptedBatches.any { batch ->
                 batch.any { frame -> frame.size != frameSize || frame.any { !it.isFinite() } }
             }) return emptyList()
-        GmmVoiceTrainer.train(acceptedBatches) ?: return emptyList()
+        GmmVoiceTrainer.train(acceptedBatches)?.takeIf { model ->
+            model.enrollmentLogLikelihood.isFinite() && model.enrollmentLogLikelihoodStd.isFinite() &&
+                model.weights.all(Float::isFinite) && model.means.all { it.all(Float::isFinite) } &&
+                model.variances.all { it.all(Float::isFinite) }
+        } ?: return emptyList()
     } else null
 
     val centroid = centroidEmbedding(filtered)
