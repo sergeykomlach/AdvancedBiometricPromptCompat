@@ -34,7 +34,7 @@ internal class VoiceCaptureOrchestrator(
     private val maxCaptureWindowMs: Long = DEFAULT_MAX_CAPTURE_WINDOW_MS,
     private val worker: Executor = recorderWorker
 ) {
-    private class Capture {
+    private class Capture(val sessionDeadlineMs: Long) {
         val work = SoftwareBiometricWorkSession()
         lateinit var deadline: Runnable
     }
@@ -44,14 +44,19 @@ internal class VoiceCaptureOrchestrator(
     private var recordingLifetime: VoiceRecordingLifetime? = null
 
     @Synchronized
-    fun start() {
+    fun start(sessionDeadlineMs: Long = Long.MAX_VALUE) {
         if (activeCapture != null || !isPromptActive()) {
             return
         }
-        val capture = Capture().also { activeCapture = it }
+        val remainingMs = sessionDeadlineMs - SystemClock.elapsedRealtime()
+        if (remainingMs <= 0L) {
+            onOutcome(VoiceCaptureOutcome.Timeout)
+            return
+        }
+        val capture = Capture(sessionDeadlineMs).also { activeCapture = it }
         capture.deadline = Runnable { finish(capture, VoiceCaptureOutcome.Timeout, stopRecording = true) }
         // Leave time for the final audio chunk and recorder cleanup on the normal path.
-        mainHandler.postDelayed(capture.deadline, maxCaptureWindowMs + CAPTURE_CLEANUP_GRACE_MS)
+        mainHandler.postDelayed(capture.deadline, minOf(remainingMs, maxCaptureWindowMs + CAPTURE_CLEANUP_GRACE_MS))
         val queued = capture.work.enqueueCapture(worker) {
             try {
                 record(capture)
@@ -114,13 +119,13 @@ internal class VoiceCaptureOrchestrator(
         val detector = VoiceStreamingDetector(sampleRateHz = sampleRateHz)
         var detection = VoiceStreamingDetection(false, false, null, null)
         var captureFailed = false
-        val startedAt = SystemClock.elapsedRealtime()
+        val readDeadlineMs = minOf(capture.sessionDeadlineMs, SystemClock.elapsedRealtime() + maxCaptureWindowMs)
         fun canRead() = activeCapture === capture && lifetime.isActive && isPromptActive() &&
-            SystemClock.elapsedRealtime() - startedAt < maxCaptureWindowMs
+            SystemClock.elapsedRealtime() < readDeadlineMs
 
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            if (activeCapture !== capture || !lifetime.start()) return
+            if (activeCapture !== capture || SystemClock.elapsedRealtime() >= readDeadlineMs || !lifetime.start()) return
             while (true) {
                 when (readVoicePcmFrame(shortBuffer, ::canRead, audioRecord::read)) {
                     VoicePcmFrameResult.STOPPED -> break

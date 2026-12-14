@@ -5,6 +5,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FaceCaptureSessionTest {
+    @Test fun aSecondFaceInvalidatesBothBusyAndReservedChallengeFramesOnlyWhenRequired() {
+        for (singleFaceRequired in listOf(true, false)) {
+            for (reserved in listOf(true, false)) {
+                val session = FaceCaptureSession(SoftwareBiometricWorkSession())
+                val ticket = checkNotNull(session.acquireFrame())
+                if (reserved) {
+                    assertTrue(session.reserveAuthentication(ticket))
+                    session.releaseFrame()
+                }
+                var reset = false
+                assertFalse(session.enqueueDetectedFrame(2, singleFaceRequired, 100L, { reset = true }) {
+                    fail("A pending frame cannot be replaced")
+                })
+                assertEquals(singleFaceRequired, reset)
+                assertEquals(!singleFaceRequired, session.owns(ticket))
+                if (reserved) assertEquals(!singleFaceRequired, session.completeAuthentication(ticket))
+            }
+        }
+    }
+
     @Test fun aRunningOldFrameCannotCommitIntoTheReplacementAttempt() {
         val operation = SoftwareBiometricWorkSession()
         val old = FaceCaptureSession(operation)
@@ -95,16 +115,16 @@ class FaceCaptureSessionTest {
         val oldTicket = checkNotNull(session.acquireFrame())
         var resetsScheduled = 0
 
-        assertFalse(session.enqueueEnrollmentFrame(2, 1_000, { resetsScheduled++ }) {
+        assertFalse(session.enqueueDetectedFrame(2, true, 1_000, { resetsScheduled++ }) {
             error("An ambiguous enrollment frame must never be submitted")
         })
         assertFalse(session.owns(oldTicket))
         assertNull(session.commit(oldTicket) { "stale enrollment" })
         assertEquals(1, resetsScheduled)
-        assertEquals(FaceCaptureGap.AMBIGUOUS_ENROLLMENT, session.consumeDiscontinuity())
+        assertEquals(FaceCaptureGap.AMBIGUOUS_FACES, session.consumeDiscontinuity())
         session.releaseFrame()
 
-        assertTrue(session.enqueueEnrollmentFrame(1, 1_100, { error("A clear frame scheduled a reset") }) {
+        assertTrue(session.enqueueDetectedFrame(1, true, 1_100, { error("A clear frame scheduled a reset") }) {
             assertNotEquals(oldTicket, it)
             assertTrue(session.owns(it))
         })
@@ -116,17 +136,17 @@ class FaceCaptureSessionTest {
         var resetsScheduled = 0
 
         fun multipleAt(nowMs: Long) {
-            assertFalse(session.enqueueEnrollmentFrame(2, nowMs, { resetsScheduled++ }) {
+            assertFalse(session.enqueueDetectedFrame(2, true, nowMs, { resetsScheduled++ }) {
                 error("Multiple enrollment faces must never be submitted")
             })
         }
 
         multipleAt(1_000)
-        assertEquals(FaceCaptureGap.AMBIGUOUS_ENROLLMENT, session.consumeDiscontinuity())
+        assertEquals(FaceCaptureGap.AMBIGUOUS_FACES, session.consumeDiscontinuity())
         multipleAt(1_249)
         assertNull(session.consumeDiscontinuity())
         multipleAt(1_250)
-        assertEquals(FaceCaptureGap.MULTIPLE_ENROLLMENT_FACES, session.consumeDiscontinuity())
+        assertEquals(FaceCaptureGap.MULTIPLE_FACES, session.consumeDiscontinuity())
         multipleAt(1_500)
         assertNull(session.consumeDiscontinuity())
         assertEquals(2, resetsScheduled)
@@ -137,17 +157,17 @@ class FaceCaptureSessionTest {
         val session = FaceCaptureSession(SoftwareBiometricWorkSession())
         checkNotNull(session.acquireFrame())
         fun observe(count: Int, nowMs: Long) =
-            session.enqueueEnrollmentFrame(count, nowMs, {}) { error("The previous frame is still in progress") }
+            session.enqueueDetectedFrame(count, true, nowMs, {}) { error("The previous frame is still in progress") }
 
         assertFalse(observe(2, 1_000))
-        assertEquals(FaceCaptureGap.AMBIGUOUS_ENROLLMENT, session.consumeDiscontinuity())
+        assertEquals(FaceCaptureGap.AMBIGUOUS_FACES, session.consumeDiscontinuity())
         assertFalse(observe(1, 1_200))
         assertFalse(observe(2, 1_300))
         assertNull(session.consumeDiscontinuity())
         assertFalse(observe(2, 1_549))
         assertNull(session.consumeDiscontinuity())
         assertFalse(observe(2, 1_550))
-        assertEquals(FaceCaptureGap.MULTIPLE_ENROLLMENT_FACES, session.consumeDiscontinuity())
+        assertEquals(FaceCaptureGap.MULTIPLE_FACES, session.consumeDiscontinuity())
     }
 
     @Test fun aSingleFaceSuppressesAQueuedMultipleFaceHintWithoutSkippingTheReset() {
@@ -155,7 +175,7 @@ class FaceCaptureSessionTest {
         val oldTicket = checkNotNull(session.acquireFrame())
         var resetsScheduled = 0
         fun observe(count: Int, nowMs: Long) =
-            session.enqueueEnrollmentFrame(count, nowMs, { resetsScheduled++ }) {
+            session.enqueueDetectedFrame(count, true, nowMs, { resetsScheduled++ }) {
                 error("The previous frame is still in progress")
             }
 
@@ -164,7 +184,7 @@ class FaceCaptureSessionTest {
         assertFalse(observe(1, 1_300))
 
         assertEquals(1, resetsScheduled)
-        assertEquals(FaceCaptureGap.AMBIGUOUS_ENROLLMENT, session.consumeDiscontinuity())
+        assertEquals(FaceCaptureGap.AMBIGUOUS_FACES, session.consumeDiscontinuity())
         assertFalse(session.owns(oldTicket))
         session.releaseFrame()
         assertNotEquals(oldTicket, checkNotNull(session.acquireFrame()))

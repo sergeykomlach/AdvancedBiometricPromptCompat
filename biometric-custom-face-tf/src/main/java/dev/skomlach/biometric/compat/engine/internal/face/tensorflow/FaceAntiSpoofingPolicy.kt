@@ -20,7 +20,7 @@ internal fun classifyFaceAntiSpoofingScore(
     score: Float?,
     threshold: Float
 ): SoftwareBiometricAssurance {
-    if (score == null || !score.isFinite() || score < 0f || score == Float.MAX_VALUE) {
+    if (score == null || score !in 0f..1f || threshold !in 0f..1f) {
         return SoftwareBiometricAssurance.UNAVAILABLE
     }
     return if (score >= threshold) {
@@ -52,7 +52,11 @@ internal class FaceAntiSpoofingWindow(
     private val scores = ArrayDeque<FaceTfResult<Float>>()
 
     @Synchronized
-    fun reset() = scores.clear()
+    fun reset(): Boolean {
+        val hadEvidence = scores.isNotEmpty()
+        scores.clear()
+        return hadEvidence
+    }
 
     @Synchronized
     fun add(score: Float?, backend: TfBackend = TfBackend.CPU): FaceAntiSpoofingDecision {

@@ -1,11 +1,28 @@
 package dev.skomlach.biometric.compat.engine.internal
 
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
+import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkerCallback
+import dev.skomlach.biometric.compat.engine.core.RestartPredicatesImpl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SoftwareBiometricFailureReasonTest {
+    @Test
+    fun confirmedPresentationAttackCannotRestartAnOtherwiseRetriableFaceFailure() {
+        val reason = resolveSoftwareFailureReason(AuthenticationFailureReason.AUTHENTICATION_FAILED, null)
+        assertTrue(RestartPredicatesImpl.defaultPredicate().invoke(reason))
+        assertFalse(allowsSoftwareRetry(BiometricType.BIOMETRIC_FACE,
+            SoftwareBiometricWorkerCallback.ERROR_LIVENESS_REJECTED))
+        assertTrue(allowsSoftwareRetry(BiometricType.BIOMETRIC_FACE,
+            AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_NO_SPACE))
+        assertFalse(allowsSoftwareRetry(BiometricType.BIOMETRIC_BEHAVIOR,
+            AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_NOT_MATCHED))
+    }
+
     @Test
     fun `unreadable lockout is unavailable rather than a retriable mismatch`() {
         assertEquals(AuthenticationFailureReason.HARDWARE_UNAVAILABLE,

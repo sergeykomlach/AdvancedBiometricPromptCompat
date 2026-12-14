@@ -138,107 +138,30 @@ object TfLiteBackendHelper {
             base.performanceProfile
         }
 
-        val relaxed = base.allowAdaptiveDeviceTuning && base.relaxedPolicyOnLowEndDevices &&
-                deviceClass == DevicePerformanceClass.LOW_END
-        val strict = base.allowAdaptiveDeviceTuning && base.strictPolicyOnModernDevices &&
-                deviceClass == DevicePerformanceClass.HIGH_END
-
-        var threshold = base.maxDistanceThresholds
-        var consecutive = base.requiredConsecutiveMatches
-        var angleX = base.maxHeadAngleX
-        var angleY = base.maxHeadAngleY
-        var minFace = base.minFaceSizePx
-        var brightness = base.minBrightnessLuma
-        var laplacian = base.minLaplacianScore
-        var recognitionCrop = base.recognitionCropScale
-        var livenessCrop = base.livenessCropScale
-        var antiThreshold = base.antiSpoofingScoreThreshold.coerceAtMost(MINI_FAS_NET_MAX_SPOOF_SCORE)
-        var antiWindow = base.antiSpoofingWindowSize
-        var antiMinFrames = base.antiSpoofingMinFramesToDecide
-        var antiStride = base.antiSpoofingFrameStride
-        var antiWarmup = base.antiSpoofingWarmupMatches
-        var antiMode = base.antiSpoofingMode
-        var antiEnabled = base.antiSpoofingEnabled
-        var errorCooldownMs = base.errorCooldownMs
-        var countDistantMismatch = base.countFailedAttemptsForDistantMismatches
-
-        when (profile) {
-            TensorFlowPerformanceProfile.FAST -> {
-                threshold += 0.02f
-                consecutive = 2
-                antiStride = max(antiStride, 3)
-                antiMinFrames = antiMinFrames.coerceAtMost(2)
-            }
-
-            TensorFlowPerformanceProfile.BALANCED -> Unit
-            TensorFlowPerformanceProfile.STRICT -> {
-                threshold -= 0.02f
-                consecutive = max(consecutive, 3)
-                minFace += 10
-                brightness += 4
-                antiThreshold -= 0.02f
-                antiWindow = max(antiWindow, 6)
-                antiMinFrames = max(antiMinFrames, 4)
-                antiStride = antiStride.coerceAtMost(1)
-                antiWarmup = max(antiWarmup, 2)
-                errorCooldownMs = errorCooldownMs.coerceAtLeast(2_500L)
-            }
-
-            TensorFlowPerformanceProfile.AUTO -> Unit
-        }
-
-        if (relaxed) {
-            threshold += 0.02f
-            consecutive = consecutive.coerceAtMost(2)
-            angleX += 4f
-            angleY += 4f
-            minFace = (minFace - 20).coerceAtLeast(120)
-            brightness = (brightness - 6).coerceAtLeast(38)
-            laplacian = (laplacian - 200).coerceAtLeast(700)
-            antiStride = max(antiStride, 3)
-            antiMinFrames = antiMinFrames.coerceAtMost(2)
-            antiWarmup = antiWarmup.coerceAtMost(1)
-            if (antiMode == AntiSpoofingMode.AUTO) antiMode = AntiSpoofingMode.AFTER_CANDIDATE
-        }
-
-        if (strict) {
-            threshold -= 0.02f
-            consecutive = max(consecutive, 3)
-            angleX = angleX.coerceAtMost(20f)
-            angleY = angleY.coerceAtMost(20f)
-            minFace += 16
-            brightness += 4
-            laplacian += 100
-            antiWindow = max(antiWindow, 6)
-            antiMinFrames = max(antiMinFrames, 4)
-            antiStride = antiStride.coerceAtMost(1)
-            antiWarmup = max(antiWarmup, 2)
-            if (antiMode == AntiSpoofingMode.AUTO) antiMode = AntiSpoofingMode.BEFORE_RECOGNITION
-            countDistantMismatch = true
-        }
-
-        if (!base.allowAdaptiveDeviceTuning && antiMode == AntiSpoofingMode.AUTO) {
-            antiMode = AntiSpoofingMode.AFTER_CANDIDATE
-        } else if (antiMode == AntiSpoofingMode.AUTO) {
-            antiMode = when (deviceClass) {
-                DevicePerformanceClass.HIGH_END -> AntiSpoofingMode.BEFORE_RECOGNITION
-                DevicePerformanceClass.MID_RANGE -> AntiSpoofingMode.AFTER_CANDIDATE
-                DevicePerformanceClass.LOW_END -> AntiSpoofingMode.AFTER_CANDIDATE
-            }
-        }
-
-        if (deviceClass == DevicePerformanceClass.LOW_END && base.antiSpoofingEnabled) {
-            antiEnabled = antiEnabled && base.antiSpoofingOnAuthentication
-            if (antiMode == AntiSpoofingMode.BEFORE_RECOGNITION) {
-                antiMode = AntiSpoofingMode.AFTER_CANDIDATE
-            }
-        }
-
-        threshold = threshold.coerceIn(0.5f, 1.0f)
-        angleX = angleX.coerceIn(10f, 35f)
-        angleY = angleY.coerceIn(10f, 35f)
-        antiThreshold = antiThreshold.coerceAtLeast(0f)
-        antiWindow = max(antiWindow, antiMinFrames)
+        // Preserve the stronger legacy preset on every device. Hardware capability may
+        // influence scheduling and backend choice, never the evidence needed to pass.
+        val modernPolicy = base.allowAdaptiveDeviceTuning && base.strictPolicyOnModernDevices
+        val strict = profile == TensorFlowPerformanceProfile.STRICT
+        val extraEvidence = modernPolicy || strict
+        val distanceReduction = (if (modernPolicy) 0.02f else 0f) + (if (strict) 0.02f else 0f)
+        val minFaceIncrease = (if (modernPolicy) 16 else 0) + (if (strict) 10 else 0)
+        val brightnessIncrease = (if (modernPolicy) 4 else 0) + (if (strict) 4 else 0)
+        val angleLimit = if (modernPolicy) 20f else 35f
+        // The challenge uses the allowed yaw as a ceiling for its requested turn.
+        val minimumYawLimit = if (base.faceChallengeEnabled) 10f else 0f
+        val scoreLimit = base.antiSpoofingScoreThreshold.coerceAtMost(MINI_FAS_NET_MAX_SPOOF_SCORE)
+        val minimumVotes = if (extraEvidence) max(base.antiSpoofingMinFramesToDecide, 4)
+            else base.antiSpoofingMinFramesToDecide
+        // Raising the vote requirement must never increase the number of dissenting frames
+        // a caller permits. In particular, a unanimous window must stay unanimous.
+        val windowSize = if (minimumVotes > base.antiSpoofingMinFramesToDecide) {
+            val dissent = base.antiSpoofingWindowSize - base.antiSpoofingMinFramesToDecide
+            max(base.antiSpoofingWindowSize, minimumVotes + dissent.coerceAtMost(2))
+        } else base.antiSpoofingWindowSize
+        val antiMode = if (base.antiSpoofingMode == AntiSpoofingMode.AUTO) {
+            // Only collect evidence for the identity bound to this window.
+            AntiSpoofingMode.AFTER_CANDIDATE
+        } else base.antiSpoofingMode
 
         return EffectiveTensorFlowFaceConfig(
             base = base,
@@ -247,28 +170,31 @@ object TfLiteBackendHelper {
             recognitionBackendPreference = base.backendPreference,
             antiSpoofingBackendPreference = base.backendPreference,
             antiSpoofingMode = antiMode,
-            antiSpoofingEnabled = antiEnabled,
-            maxDistanceThreshold = threshold,
-            requiredConsecutiveMatches = max(consecutive, 1),
-            maxHeadAngleX = angleX,
-            maxHeadAngleY = angleY,
-            minFaceSizePx = minFace,
-            minBrightnessLuma = brightness,
-            minLaplacianScore = laplacian,
-            recognitionCropScale = recognitionCrop,
-            livenessCropScale = livenessCrop,
-            antiSpoofingScoreThreshold = antiThreshold,
-            antiSpoofingWindowSize = antiWindow,
-            antiSpoofingMinFramesToDecide = max(1, antiMinFrames),
-            antiSpoofingFrameStride = max(1, antiStride),
-            antiSpoofingWarmupMatches = max(1, antiWarmup),
+            antiSpoofingEnabled = base.antiSpoofingEnabled,
+            maxDistanceThreshold = (base.maxDistanceThresholds - distanceReduction).coerceAtLeast(0.5f),
+            requiredConsecutiveMatches = if (extraEvidence) max(base.requiredConsecutiveMatches, 3)
+                else base.requiredConsecutiveMatches,
+            maxHeadAngleX = base.maxHeadAngleX.coerceAtMost(angleLimit),
+            maxHeadAngleY = base.maxHeadAngleY.coerceIn(minimumYawLimit, angleLimit),
+            minFaceSizePx = base.minFaceSizePx.coerceAtMost(Int.MAX_VALUE - minFaceIncrease) + minFaceIncrease,
+            minBrightnessLuma = (base.minBrightnessLuma + brightnessIncrease).coerceAtMost(255),
+            minLaplacianScore = if (modernPolicy) base.minLaplacianScore.coerceAtMost(Int.MAX_VALUE - 100) + 100
+                else base.minLaplacianScore,
+            recognitionCropScale = base.recognitionCropScale,
+            livenessCropScale = base.livenessCropScale,
+            antiSpoofingScoreThreshold = if (strict) (scoreLimit - 0.02f).coerceAtLeast(0f) else scoreLimit,
+            antiSpoofingWindowSize = windowSize,
+            antiSpoofingMinFramesToDecide = minimumVotes,
+            antiSpoofingFrameStride = if (extraEvidence) 1 else base.antiSpoofingFrameStride,
+            antiSpoofingWarmupMatches = if (extraEvidence) max(base.antiSpoofingWarmupMatches, 2)
+                else base.antiSpoofingWarmupMatches,
             antiSpoofingOnEnrollment = base.antiSpoofingOnEnrollment,
             antiSpoofingOnAuthentication = base.antiSpoofingOnAuthentication,
-            errorCooldownMs = errorCooldownMs,
+            errorCooldownMs = if (strict) max(base.errorCooldownMs, 2_500L) else base.errorCooldownMs,
             maxFailedAttemptsBeforeLockout = base.maxFailedAttemptsBeforeLockout,
             maxTemporaryLockoutsBeforePermanent = base.maxTemporaryLockoutsBeforePermanent,
             lockoutDurationMs = base.lockoutDurationMs,
-            countFailedAttemptsForDistantMismatches = countDistantMismatch,
+            countFailedAttemptsForDistantMismatches = modernPolicy || base.countFailedAttemptsForDistantMismatches,
             mismatchGraceDistanceDelta = base.mismatchGraceDistanceDelta,
             recognitionCpuThreads = base.recognitionCpuThreads,
             antiSpoofingCpuThreads = base.antiSpoofingCpuThreads
@@ -321,16 +247,7 @@ object TfLiteBackendHelper {
     ): TfBackendRationality {
         val maxMs = computeMaxRecommendedAntiSpoofingMs(config)
         val cores = availableCpuCores()
-        val lowEndDevice = config.deviceClass == DevicePerformanceClass.LOW_END
-        val veryLowEndDevice = isVeryLowEndDevice(cores)
-
-        val allowed = when {
-            !target.contains("AntiSpoof", ignoreCase = true) -> true
-            !config.antiSpoofingEnabled -> false
-            veryLowEndDevice && selection.backend == TfBackend.CPU -> false
-            lowEndDevice && selection.backend == TfBackend.CPU && config.antiSpoofingFrameStride <= 1 -> false
-            else -> true
-        }
+        val allowed = !target.contains("AntiSpoof", ignoreCase = true) || config.antiSpoofingEnabled
 
         val reason = buildString {
             append(target)
@@ -412,10 +329,6 @@ object TfLiteBackendHelper {
 
     private fun isModernDeviceForGpuWorkloads(cores: Int): Boolean {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cores >= 4
-    }
-
-    private fun isVeryLowEndDevice(cores: Int): Boolean {
-        return Build.VERSION.SDK_INT <= Build.VERSION_CODES.M || cores <= 2
     }
 
     private fun recommendedMaxCpuThreads(cores: Int): Int {

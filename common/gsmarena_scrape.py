@@ -111,6 +111,25 @@ def run(output_dir=".", client=None, *, asset_max_bytes=None):
         return _run_locked(root, client, asset_max_bytes)
 
 
+def _incremental_workspace(root, asset, audit_id):
+    # Never seed an incremental publication from a partially verified force audit.
+    if not asset.is_file():
+        raise ScrapeError("Resume the unfinished review audit before seeding an incremental refresh")
+    workspace = root / "gsmarena_incremental"
+    workspace.mkdir(exist_ok=True)
+    state_file = workspace / "gsmarena_specs_state.json"
+    state = load_json(state_file, dict)
+    baseline = hashlib.sha256(asset.read_bytes()).hexdigest()
+    if state.get("source_audit_id") != audit_id or state.get("incremental_asset_sha256") != baseline:
+        # Keep discovery and all per-review progress separate, including on a failed retry.
+        published = load_existing_specs(asset)
+        save_json(published, workspace / "gsmarena_specifications.json")
+        for name, kind in (("gsmarena_reviews.json", list), ("gsmarena_reviews_state.json", dict)):
+            save_json(load_json(root / name, kind), workspace / name)
+        save_json(dict(source_audit_id=audit_id, incremental_asset_sha256=baseline), state_file)
+    return workspace
+
+
 def _run_locked(root, client, asset_max_bytes):
     output = root / "gsmarena_specifications.json"
     device_output = root / "gsmarena_device_specifications.json"
@@ -137,9 +156,14 @@ def _run_locked(root, client, asset_max_bytes):
             publish=publish,
         )
 
+    specs_state = load_json(specs_state_file, dict)
+    if not force_refresh and specs_state.get("force_refresh_id"):
+        root = _incremental_workspace(root, asset, specs_state["force_refresh_id"])
+        output = root / "gsmarena_specifications.json"
+        specs_state_file = root / "gsmarena_specs_state.json"
+        specs_state = load_json(specs_state_file, dict)
     review_json = root / "gsmarena_reviews.json"
     reviews_state_file = root / "gsmarena_reviews_state.json"
-    specs_state = load_json(specs_state_file, dict)
     if "review_checks" not in specs_state:
         previous_reviews = load_existing_reviews(review_json)
         if previous_reviews:
@@ -153,8 +177,8 @@ def _run_locked(root, client, asset_max_bytes):
         publication_sha, updated = None, 0
         asset_sha = None
         audit_id = specs_state.get("force_refresh_id")
-        resuming_audit = (force_refresh and isinstance(audit_id, str) and bool(audit_id)
-                          and specs_state.get("complete") is False)
+        # Older incremental runs could mark a paused audit complete without clearing its ID.
+        resuming_audit = force_refresh and isinstance(audit_id, str) and bool(audit_id)
         incremental_handoff = not force_refresh and not audit_id and device_output.is_file()
         if force_refresh or incremental_handoff:
             asset_bytes = asset.read_bytes()

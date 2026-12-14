@@ -7,6 +7,47 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FaceSessionOwnerTest {
+    @Test fun onlyAnAcceptedTicketSchedulesTheLockoutResetBeforeTheNextCapture() {
+        val owner = FaceSessionOwner()
+        val queued = ArrayDeque<Runnable>()
+        val worker = java.util.concurrent.Executor { queued.addLast(it) }
+        var failures = 2
+        for (outcome in listOf("gap", "canceled", "replaced", "success")) {
+            val session = FaceCaptureSession(SoftwareBiometricWorkSession())
+            owner.claim(session.operation) { session.operation.cancel() }
+            val ticket = checkNotNull(session.acquireFrame())
+            assertTrue(session.reserveAuthentication(ticket))
+            when (outcome) {
+                "gap" -> session.discontinue()
+                "canceled" -> session.operation.cancel()
+                "replaced" -> owner.claim(SoftwareBiometricWorkSession()) {}
+            }
+            assertEquals(outcome == "success", owner.completeAuthentication(session, ticket, worker) { failures = 0 })
+            assertFalse(owner.completeAuthentication(session, ticket, worker) { fail("duplicate reset") })
+            assertEquals(2, failures)
+            assertEquals(if (outcome == "success") 1 else 0, queued.size)
+        }
+        owner.claim(SoftwareBiometricWorkSession()) {}
+        worker.execute { failures++ }
+        while (queued.isNotEmpty()) queued.removeFirst().run()
+        assertEquals(1, failures)
+    }
+
+    @Test fun lateRollbackOnlyRevokesTheMatchingEnrollment() {
+        val owner = FaceSessionOwner()
+        val login = SoftwareBiometricWorkSession()
+        owner.claim(login) { login.cancel() }
+        owner.revokeEnrollment("old")
+        assertTrue(login.isActive)
+        val setup = SoftwareBiometricWorkSession()
+        owner.claim(setup, "new") { setup.cancel() }
+        owner.revokeEnrollment("old")
+        assertTrue(setup.isActive)
+        owner.revokeEnrollment("new")
+        assertFalse(setup.isActive)
+        assertFalse(owner.owns(setup))
+    }
+
     @Test fun removalByAnotherManagerRevokesQueuedSuccessBeforeDeletingStorage() {
         val owner = FaceSessionOwner()
         val queue = ArrayDeque<() -> Unit>()
@@ -16,7 +57,7 @@ class FaceSessionOwnerTest {
             override fun onAuthenticationSucceeded(result: AbstractSoftwareBiometricManager.AuthenticationResult?) { events += "success" }
             override fun onAuthenticationCancelled() { events += "canceled" }
         }, onTerminal = { owner.release(session) }, enqueue = { queue.addLast(it) })
-        owner.claim(session, callback::onAuthenticationCancelled)
+        owner.claim(session, cancelNext = callback::onAuthenticationCancelled)
         callback.onAuthenticationSucceeded(null)
         owner.revoke {
             assertFalse(session.isActive)

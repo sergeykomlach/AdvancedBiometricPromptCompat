@@ -1,9 +1,30 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
+import java.nio.ByteBuffer
 import org.junit.Assert.*
 import org.junit.Test
 
 class FaceTemplateCacheTest {
+    @Test fun endOfCaptureDropsDecryptedPayloadEvenIfNextEnrollmentIsUnchanged() {
+        val cache = FaceTemplateCache({ "unchanged" }) { floatArrayOf(1f, 0f) }
+        val original = cache.snapshot()
+        assertSame(original, cache.clear())
+        assertNull(cache.clear())
+        assertNotSame(original, cache.snapshot())
+    }
+
+    @Test fun cleanupWipesTheEntireInputAndLeavesItReadyForTheNextFrame() {
+        val pixels = intArrayOf(1, 2, 3)
+        val buffer = ByteBuffer.allocateDirect(19)
+        buffer.put(ByteArray(19) { 42 })
+        buffer.limit(7)
+        clearFaceInput(pixels, buffer)
+        assertArrayEquals(IntArray(3), pixels)
+        assertEquals(0, buffer.position())
+        assertEquals(19, buffer.remaining())
+        assertArrayEquals(ByteArray(19), ByteArray(19).also { buffer.get(it) })
+    }
+
     @Test fun anotherInstanceRemovingOneProfileInvalidatesTheFirstInstancesSnapshot() {
         var payload: String? = "X,Y"
         val first = FaceTemplateCache({ payload }, ::decode)

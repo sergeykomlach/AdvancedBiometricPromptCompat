@@ -438,7 +438,7 @@ object LegacyBiometric {
         excludedModuleTags: Set<Int> = emptySet(),
         allowCryptoFallback: Boolean = false
     ) = authenticateInternal(biometricCryptographyPurpose, targetView, requestedMethods, listener,
-        bundle, provider, excludedModuleTags, allowCryptoFallback, null)
+        bundle?.let(::Bundle), provider, excludedModuleTags, allowCryptoFallback, null)
 
     internal fun authenticateOffMain(
         owner: Any?,
@@ -459,7 +459,8 @@ object LegacyBiometric {
         isActive: () -> Boolean
     ) {
         val generation = selectionGeneration.get()
-        val enroll = bundle?.getBoolean(BundleBuilder.ENROLL, false) == true
+        val request = bundle?.let(::Bundle)
+        val enroll = request?.getBoolean(BundleBuilder.ENROLL, false) == true
         readOwnedAuthStatus(dispatchBackground, dispatchMain,
             { generation == selectionGeneration.get() && isActive() }, {
                 if (preparedModules == null) {
@@ -490,7 +491,7 @@ object LegacyBiometric {
                 return@readOwnedAuthStatus
             }
             authenticateInternal(biometricCryptographyPurpose, targetView, requestedMethods, listener,
-                bundle, provider, excludedModuleTags, allowCryptoFallback, owner, modules,
+                request, provider, excludedModuleTags, allowCryptoFallback, owner, modules,
                 selectionFailed = selected.isFailure, dispatchResult = dispatchMain,
                 appFlowDecryption = appFlowDecryption, isActive = isActive)
         }
@@ -552,6 +553,7 @@ object LegacyBiometric {
         val joining = owner != null && joinedSession.owns(owner)
         if (!joining && (authInProgress.get() || joinedSession.isOccupied())) {
             e("BiometricAuthentication not started, wrong state")
+            // Direct listeners may reenter here from a partially started request's onFailure.
             if (selected != null) reportUnstartedTypes(requestedMethods, listener,
                 AuthenticationFailureReason.HARDWARE_UNAVAILABLE, ::canDeliver)
             return
@@ -640,7 +642,6 @@ object LegacyBiometric {
             }
             if (module is SoterFaceUnlockModule) module.bundle = bundle
             if (module is SoterFingerprintUnlockModule) module.bundle = bundle
-            if (module is SoftwareBiometricModule) module.bundle = bundle
         }
         val listenerRef = SoftReference(listener)
         val terminalFailures = Collections.synchronizedSet(HashSet<Int>())
@@ -668,7 +669,7 @@ object LegacyBiometric {
                 tag: Int,
                 reason: AuthenticationFailureReason?,
                 desc: CharSequence?
-            ) = handleFailure(tag, reason, desc, terminal = false)
+            ) = handleFailure(tag, reason, desc, terminal = reason == AuthenticationFailureReason.INSUFFICIENT_TRUST)
 
             override fun onTerminalFailure(
                 moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?
@@ -724,7 +725,7 @@ object LegacyBiometric {
                     )
                 )
             }
-        }, allowCryptoFallback = allowCryptoFallback, selectedModules = readyModules,
+        }, allowCryptoFallback = allowCryptoFallback, selectedModules = readyModules, softwareExtras = bundle,
             appFlowDecryption = appFlowDecryption, isActive = ::sessionIsCurrent, canStart = ::ownsSession)
     }
 

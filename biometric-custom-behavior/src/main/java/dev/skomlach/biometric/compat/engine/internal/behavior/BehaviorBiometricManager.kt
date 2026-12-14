@@ -41,7 +41,7 @@ class BehaviorBiometricManager internal constructor(
     override val securityProfile: SoftwareBiometricSecurityProfile =
         SoftwareBiometricSecurityProfile.passiveCompatibility(BiometricType.BIOMETRIC_BEHAVIOR)
 
-    private var activeSession: SoftwareBiometricWorkSession? = null
+    private var activeCallback: SoftwareBiometricWorkerCallback? = null
     private val prefs by lazy {
         dev.skomlach.common.storage.SharedPreferenceProvider.getProtectedPreferences(
             LOCKOUT_STORAGE_NAME
@@ -95,12 +95,14 @@ class BehaviorBiometricManager internal constructor(
         extra: Bundle?
     ) {
         if (cancel?.isCanceled == true) return
-        activeSession?.cancel()
+        activeCallback?.onAuthenticationCancelled()
         val resultHandler = handler ?: Handler(Looper.getMainLooper())
-        val session = store.newWorkSession().also { activeSession = it }
-        val ownedCallback = SoftwareBiometricWorkerCallback(session, resultHandler, callback) {
-            synchronized(this) { if (activeSession === session) activeSession = null }
+        val session = store.newWorkSession()
+        lateinit var ownedCallback: SoftwareBiometricWorkerCallback
+        ownedCallback = SoftwareBiometricWorkerCallback(session, resultHandler, callback) {
+            synchronized(this) { if (activeCallback === ownedCallback) activeCallback = null }
         }
+        activeCallback = ownedCallback
         cancel?.setOnCancelListener { ownedCallback.onAuthenticationCancelled() }
         if (!session.isActive) return
         if (BiometricPromptCompat.hasDetectedRuntimeHooks()) {

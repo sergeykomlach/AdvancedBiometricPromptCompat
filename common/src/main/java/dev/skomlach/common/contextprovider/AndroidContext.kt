@@ -26,17 +26,11 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Bundle
-import android.system.ErrnoException
-import android.system.Os
-import android.system.OsConstants
 import androidx.lifecycle.MutableLiveData
 import dev.skomlach.common.logging.LogCat
-import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.misc.LocaleHelper
-import java.io.IOException
 import java.lang.reflect.Method
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 object AndroidContext {
@@ -58,7 +52,6 @@ object AndroidContext {
     private val configurationRelay = AtomicReference<Configuration?>(null)
     private val configurationMutableLiveData = MutableLiveData<Unit>(null)
     val configurationLiveData = configurationMutableLiveData
-    private val dirAccessFixStarted = AtomicBoolean(false)
 
     private val componentCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
@@ -116,7 +109,7 @@ object AndroidContext {
         private set
 
     val appInstance: Application?
-        get() = applicationReference.getOrNull()?.also(::scheduleDirAccessFix)
+        get() = applicationReference.getOrNull()
 
     val appContext: Context
         get() = appInstance ?: throw RuntimeException("Application is NULL")
@@ -169,37 +162,6 @@ object AndroidContext {
         val current = resumedActivities.current
         if (resumedActivityLiveData.value !== current) {
             resumedActivityLiveData.value = current
-        }
-    }
-
-    private fun scheduleDirAccessFix(context: Context) {
-        if (dirAccessFixStarted.compareAndSet(false, true)) {
-            try {
-                ExecutorHelper.startOnBackground {
-                    fixDirAccess(context)
-                }
-            } catch (error: Throwable) {
-                dirAccessFixStarted.set(false)
-                LogCat.logException(error, "AndroidContext")
-            }
-        }
-    }
-
-    private fun fixDirAccess(context: Context) {
-        // Retain the owner-only data directory protection (0700) without hidden FileUtils.
-        try {
-            restrictAccessToOwnerOnly(context.applicationInfo.dataDir)
-        } catch (_: Throwable) {
-            // Preserve the existing best-effort behavior on filesystems that reject chmod.
-        }
-    }
-
-    @Throws(IOException::class)
-    private fun restrictAccessToOwnerOnly(path: String) {
-        try {
-            Os.chmod(path, OsConstants.S_IRWXU)
-        } catch (error: ErrnoException) {
-            throw IOException("Failed to restrict data directory permissions", error)
         }
     }
 

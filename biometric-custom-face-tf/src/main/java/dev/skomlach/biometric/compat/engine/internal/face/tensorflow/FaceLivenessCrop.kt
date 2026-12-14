@@ -5,11 +5,53 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
-import androidx.core.graphics.scale
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+/** Owned by the inference worker. Read pixels once, preserving the aspect of a close face. */
+internal class FaceQualityEvaluator {
+    private val pixels = IntArray(FaceAntiSpoofing.INPUT_IMAGE_SIZE * FaceAntiSpoofing.INPUT_IMAGE_SIZE)
+
+    /** A null score means the center of the face was too dark to evaluate. */
+    fun sharpness(bitmap: Bitmap, minimumBrightness: Int): Int? {
+        val width = bitmap.width
+        val height = bitmap.height
+        val size = width * height
+        try {
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            for (i in 0 until size) {
+                val pixel = pixels[i]
+                val r = (pixel shr 16) and 0xff
+                val g = (pixel shr 8) and 0xff
+                val b = pixel and 0xff
+                pixels[i] = (0.299 * r + 0.587 * g + 0.114 * b).toInt()
+            }
+            var sum = 0
+            var count = 0
+            for (y in height / 4 until height * 3 / 4 step 4) {
+                for (x in width / 4 until width * 3 / 4 step 4) {
+                    sum += pixels[y * width + x]
+                    count++
+                }
+            }
+            if (count == 0 || sum / count < minimumBrightness) return null
+            var score = 0
+            for (y in 1 until height - 1) {
+                for (x in 1 until width - 1) {
+                    val i = y * width + x
+                    val laplace = pixels[i - width] + pixels[i + width] + pixels[i - 1] +
+                        pixels[i + 1] - 4 * pixels[i]
+                    if (abs(laplace) > FaceAntiSpoofing.LAPLACE_THRESHOLD) score++
+                }
+            }
+            return score
+        } finally {
+            pixels.fill(0, 0, size)
+        }
+    }
+}
 
 internal fun createFaceLivenessCrop(
     bitmap: Bitmap,
@@ -17,28 +59,32 @@ internal fun createFaceLivenessCrop(
     cropScale: Float,
     rollDegrees: Float
 ): Bitmap? {
+    if (!rollDegrees.isFinite()) return null
     val crop = faceLivenessCropBounds(faceBounds, bitmap.width, bitmap.height, cropScale)
         ?: return null
-    val inputSize = FaceAntiSpoofing.INPUT_IMAGE_SIZE
-    if (rollDegrees != 0f) {
-        val transform = faceLivenessRollTransform(crop, bitmap.width, bitmap.height, rollDegrees)
-            ?: return null
-        val output = Bitmap.createBitmap(inputSize, inputSize, Bitmap.Config.ARGB_8888)
-        return try {
-            Canvas(output).drawBitmap(bitmap, transform, Paint(Paint.FILTER_BITMAP_FLAG))
-            output
-        } catch (error: Throwable) {
-            output.recycle()
-            throw error
-        }
+    val transform = if (rollDegrees == 0f || crop.width() != crop.height()) {
+        null
+    } else {
+        faceLivenessRollTransform(crop, bitmap.width, bitmap.height, rollDegrees)
     }
-
-    val source = Bitmap.createBitmap(bitmap, crop.left, crop.top, crop.width(), crop.height())
-    return transformFaceCrop(bitmap, source, Bitmap::recycle) {
-        val scaled = it.scale(inputSize, inputSize, filter = true)
-        // The returned crop belongs to the inference worker.
-        if (scaled === bitmap) scaled.copy(scaled.config ?: Bitmap.Config.ARGB_8888, false)
-        else scaled
+    val scale = FaceAntiSpoofing.INPUT_IMAGE_SIZE.toFloat() / maxOf(crop.width(), crop.height())
+    val width = (crop.width() * scale).roundToInt()
+    val height = (crop.height() * scale).roundToInt()
+    if (minOf(width, height) < 3) return null
+    val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    return try {
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        if (transform != null) {
+            canvas.drawBitmap(bitmap, transform, paint)
+        } else {
+            // Never introduce artificial edges or padding into the sharpness measurement.
+            canvas.drawBitmap(bitmap, crop, Rect(0, 0, width, height), paint)
+        }
+        output
+    } catch (error: Throwable) {
+        output.recycle()
+        throw error
     }
 }
 
@@ -49,17 +95,18 @@ internal fun faceLivenessCropBounds(
     cropScale: Float
 ): Rect? {
     val minSide = maxOf(face.width(), face.height())
-    val frameSide = minOf(frameWidth, frameHeight)
-    if (face.width() < 2 || face.height() < 2 || minSide > frameSide ||
+    if (face.width() < 2 || face.height() < 2 ||
         face.left < 0 || face.top < 0 || face.right > frameWidth || face.bottom > frameHeight ||
         !cropScale.isFinite() || cropScale < 1f
     ) return null
 
-    // Keep the quality check square at frame edges so resizing preserves its shape.
-    val side = (minSide * cropScale).coerceAtMost(frameSide.toFloat()).roundToInt()
-    val left = (face.exactCenterX() - side / 2f).roundToInt().coerceIn(0, frameWidth - side)
-    val top = (face.exactCenterY() - side / 2f).roundToInt().coerceIn(0, frameHeight - side)
-    return Rect(left, top, left + side, top + side)
+    // Keep the usual square unless the visible face itself exceeds the short frame edge.
+    val side = (minSide * cropScale).roundToInt().coerceAtMost(minOf(frameWidth, frameHeight))
+    val width = maxOf(side, face.width())
+    val height = maxOf(side, face.height())
+    val left = (face.exactCenterX() - width / 2f).roundToInt().coerceIn(0, frameWidth - width)
+    val top = (face.exactCenterY() - height / 2f).roundToInt().coerceIn(0, frameHeight - height)
+    return Rect(left, top, left + width, top + height)
 }
 
 internal fun faceLivenessRollTransform(

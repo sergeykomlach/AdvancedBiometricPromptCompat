@@ -173,7 +173,6 @@ class MiuiFaceUnlockModule @SuppressLint("WrongConstant") constructor(listener: 
                 if (!it.isFaceUnlockInited)
                     it.preInitAuthen()
                 // Occasionally, an NPE will bubble up out of FingerprintManager.authenticate
-                authCallTimestamp.set(System.currentTimeMillis())
                 it.authenticate(
                     signalObject,
                     0,
@@ -201,17 +200,14 @@ class MiuiFaceUnlockModule @SuppressLint("WrongConstant") constructor(listener: 
         private val cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
     ) : IMiuiFaceManager.AuthenticationCallback() {
-        private var errorTs = 0L
+        private val attempt = NativeAttempt(listener, cancellationSignal)
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)
         private var selfCanceled = false
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
             if (!isAuthenticationCurrent(listener)) return
             d("$name.onAuthenticationError: $errMsgId-$errString")
-            val tmp = System.currentTimeMillis()
-            if (tmp - errorTs <= skipTimeout)
-                return
-            errorTs = tmp
+            if (!attempt.claimError()) return
             var failureReason = AuthenticationFailureReason.UNKNOWN
 
             //See IMiuiFaceManagerImpl.getMessageInfo()
@@ -277,47 +273,36 @@ class MiuiFaceUnlockModule @SuppressLint("WrongConstant") constructor(listener: 
                     return
                 }
             }
-            if (restartCauseTimeout(failureReason)) {
-                selfCanceled = true
-                cancellationSignal?.cancel()
-                ExecutorHelper.postDelayed({
-                    authenticateInternal(biometricCryptoObject, listener, restartPredicate)
-                }, skipTimeout.toLong())
-            } else
-                if (failureReason == AuthenticationFailureReason.TIMEOUT || restartPredicate?.invoke(
-                        failureReason
-                    ) == true
-                ) {
-                    listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                    if (!isAuthenticationCurrent(listener)) return
+            if (attempt.handleRetry(
+                    failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId),
+                    restartPredicate, skipTimeout.toLong(),
+                    stop = {
+                        selfCanceled = true
+                        cancellationSignal?.cancel()
+                    },
+                    restart = { authenticateInternal(biometricCryptoObject, listener, restartPredicate) }
+                )) return
+
+            if (failureReason == AuthenticationFailureReason.SENSOR_FAILED ||
+                failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED
+            ) {
+                if (!isAuthenticationCurrent(listener)) return
+                lockout()
+                failureReason = AuthenticationFailureReason.LOCKED_OUT
+            }
+            listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
+            if (!isAuthenticationCurrent(listener)) return
+            postCancelTask(listener) {
+                if (cancellationSignal?.isCanceled == false) {
                     selfCanceled = true
-                    cancellationSignal?.cancel()
-                    ExecutorHelper.postDelayed({
-                        authenticateInternal(biometricCryptoObject, listener, restartPredicate)
-                    }, skipTimeout.toLong())
-                } else {
-                    if (mutableListOf(
-                            AuthenticationFailureReason.SENSOR_FAILED,
-                            AuthenticationFailureReason.AUTHENTICATION_FAILED
-                        ).contains(failureReason)
-                    ) {
-                        if (!isAuthenticationCurrent(listener)) return
-                        lockout()
-                        failureReason = AuthenticationFailureReason.LOCKED_OUT
-                    }
-                    listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                    if (!isAuthenticationCurrent(listener)) return
-                    postCancelTask(listener) {
-                        if (cancellationSignal?.isCanceled == false) {
-                            selfCanceled = true
-                            listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                            cancelAuthentication(listener)
-                        }
-                    }
+                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
+                    cancelAuthentication(listener)
                 }
+            }
         }
 
         override fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?) {
+            if (!attempt.acceptsFeedback()) return
             if (helpString.isNullOrBlank()) return
             d("$name.onAuthenticationHelp: $helpMsgId-$helpString")
             listener?.onHelp(helpString)
@@ -325,10 +310,7 @@ class MiuiFaceUnlockModule @SuppressLint("WrongConstant") constructor(listener: 
 
         override fun onAuthenticationSucceeded(miuiface: Miuiface?) {
             d("$name.onAuthenticationSucceeded: $miuiface")
-            val tmp = System.currentTimeMillis()
-            if (tmp - errorTs <= skipTimeout || tmp - authCallTimestamp.get() <= skipTimeout)
-                return
-            errorTs = tmp
+            if (!attempt.claimSuccess()) return
             listener?.onSuccess(
                 tag(),
                 BiometricCryptoObject(
@@ -340,6 +322,7 @@ class MiuiFaceUnlockModule @SuppressLint("WrongConstant") constructor(listener: 
         }
 
         override fun onAuthenticationFailed() {
+            if (!attempt.acceptsFeedback()) return
             d("$name.onAuthenticationFailed: ")
             //NOTE: unlike other API's, MIUI call this one only for TIMEOUT
             onAuthenticationError(3, null)

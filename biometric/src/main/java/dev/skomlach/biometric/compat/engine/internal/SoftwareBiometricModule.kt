@@ -41,6 +41,7 @@ import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Com
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_NO_SPACE
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_NOT_MATCHED
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkerCallback.Companion.ERROR_LIVENESS_REJECTED
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_TIMEOUT
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS
@@ -62,6 +63,9 @@ import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.biometric.compat.readOwnedAuthStatus
+
+internal fun allowsSoftwareRetry(type: BiometricType, code: Int): Boolean =
+    type != BiometricType.BIOMETRIC_BEHAVIOR && code != ERROR_LIVENESS_REJECTED
 
 internal fun resolveSoftwareFailureReason(
     baseReason: AuthenticationFailureReason,
@@ -262,6 +266,15 @@ class SoftwareBiometricModule internal constructor(
         cancellationSignal: CancellationSignal?,
         listener: AuthenticationListener?,
         restartPredicate: RestartPredicate?
+    ) = authenticateWithExtras(biometricCryptoObject, cancellationSignal, listener, restartPredicate, bundle)
+
+    @Synchronized
+    internal fun authenticateWithExtras(
+        biometricCryptoObject: BiometricCryptoObject?,
+        cancellationSignal: CancellationSignal?,
+        listener: AuthenticationListener?,
+        restartPredicate: RestartPredicate?,
+        extras: Bundle?
     ) {
         if (!isAuthenticationActive(listener)) return
         val requestListener = ownAuthenticationRequest(listener, cancellationSignal)
@@ -274,7 +287,9 @@ class SoftwareBiometricModule internal constructor(
                     sessionGuard.tryTerminate(previous, SoftwareBiometricTerminalState.CANCELLED)
                 }
                 val sessionToken = sessionGuard.start()
-                requestTrustContext = AuthenticationTrustContext.snapshot(bundle)
+                // Keep the provider input with this request, never on the shared module.
+                val input = extras?.let(::Bundle)
+                requestTrustContext = AuthenticationTrustContext.snapshot(input)
                 requestToken = sessionToken
                 activeSessionToken = sessionToken
                 // Why getCancellationSignalObject returns an Object is unexplained
@@ -305,7 +320,8 @@ class SoftwareBiometricModule internal constructor(
                     biometricCryptoObject,
                     requestListener,
                     restartPredicate,
-                    sessionToken
+                    sessionToken,
+                    input
                 )
                 return
             } catch (error: Throwable) {
@@ -332,13 +348,14 @@ class SoftwareBiometricModule internal constructor(
         biometricCryptoObject: BiometricCryptoObject?,
         listener: AuthenticationListener?,
         restartPredicate: RestartPredicate?,
-        sessionToken: SoftwareBiometricSessionToken
+        sessionToken: SoftwareBiometricSessionToken,
+        input: Bundle?
     ) {
         readOwnedAuthStatus(dispatchBackground, dispatchMain,
             { isAuthenticationActive(listener) && sessionGuard.isActive(sessionToken) },
             ::requireReadableEnrollment
         ) { readable ->
-            launchPreparedAuthentication(biometricCryptoObject, listener, restartPredicate, sessionToken, readable)
+            launchPreparedAuthentication(biometricCryptoObject, listener, restartPredicate, sessionToken, input, readable)
         }
     }
 
@@ -348,6 +365,7 @@ class SoftwareBiometricModule internal constructor(
         listener: AuthenticationListener?,
         restartPredicate: RestartPredicate?,
         sessionToken: SoftwareBiometricSessionToken,
+        input: Bundle?,
         readable: Result<Unit>
     ) {
         if (!isAuthenticationActive(listener)) return
@@ -358,11 +376,17 @@ class SoftwareBiometricModule internal constructor(
         d("$name.authenticate - $biometricMethod; Crypto=$biometricCryptoObject")
         manager?.let {
             try {
-                if (!AuthenticationTrustContext.permits(requestTrustContext, it.securityProfile, it.trustedCaptureForAuthentication)) {
+                val request = input?.let(::Bundle)
+                if (!AuthenticationTrustContext.hasConsistentOperation(request, requestTrustContext) ||
+                    !AuthenticationTrustContext.permits(requestTrustContext, it.securityProfile, it.trustedCaptureForAuthentication)) {
+                    if (!sessionGuard.tryTerminate(sessionToken, SoftwareBiometricTerminalState.FAILED)) return
                     timeoutHandler.removeCallbacks(sessionTimeout)
-                    listener?.onFailure(tag(), AuthenticationFailureReason.INSUFFICIENT_TRUST,
-                        context.getString(dev.skomlach.biometric.compat.R.string.biometriccompat_authentication_trust_required))
-                    originalSignal.cancel()
+                    try {
+                        listener?.onTerminalFailure(tag(), AuthenticationFailureReason.INSUFFICIENT_TRUST,
+                            context.getString(dev.skomlach.biometric.compat.R.string.biometriccompat_authentication_trust_required))
+                    } finally {
+                        originalSignal.cancel()
+                    }
                     return
                 }
                 // Build the provider-facing object once so the common gate and provider
@@ -415,10 +439,10 @@ class SoftwareBiometricModule internal constructor(
                 // Recheck after preparation: unavailable templates must never reach the provider.
                 readable.getOrThrow()
                 val scope = enrollmentRollbackScope.get()
-                val enrollmentId = if (bundle?.getBoolean(BundleBuilder.ENROLL, false) == true) {
+                val enrollmentId = if (requestTrustContext?.getBoolean(BundleBuilder.ENROLL, false) == true) {
                     scope?.nextId() ?: provisionalEnrollment { name -> name }
                 } else null
-                val extras = convertBundleToCustom(scope, enrollmentId)
+                val extras = convertBundleToCustom(request, scope, enrollmentId)
                     ?: throw IllegalArgumentException("Bundle should be not NULL")
                 val callback: AbstractSoftwareBiometricManager.AuthenticationCallback =
                     AuthCallback(
@@ -427,12 +451,12 @@ class SoftwareBiometricModule internal constructor(
                         cancellationSignal,
                         listener,
                         sessionToken,
+                        input,
                         onEnrollmentSucceeded = { enrollmentId?.let { scope?.confirm(it) } }
                     )
 
                 d("$name.authenticate:  Crypto=$crypto")
                 if (!isAuthenticationActive(listener) || !sessionGuard.isActive(sessionToken) || cancellationSignal.isCanceled) return
-                authCallTimestamp.set(System.currentTimeMillis())
                 it.authenticate(
                     crypto,
                     0,
@@ -466,18 +490,16 @@ class SoftwareBiometricModule internal constructor(
         return this?.cipher != null || this?.mac != null || this?.signature != null
     }
 
-    private fun convertBundleToCustom(scope: EnrollmentRollbackScope?, enrollmentId: String?): Bundle? {
-
-        var extras = bundle
-
+    private fun convertBundleToCustom(
+        request: Bundle?, scope: EnrollmentRollbackScope?, enrollmentId: String?
+    ): Bundle? {
+        val extras = request ?: return null
         if (enrollmentId != null) {
-            extras = Bundle(bundle ?: Bundle()).apply {
-                // Provisional enrollment must never replace an existing template or use
-                // a null tag whose rollback means "remove all" in a software manager.
-                manager?.getEnrollBundle(enrollmentId)?.let { putAll(it) }
-            }
-            enrollBundle = extras
-            val enrolledExtras = extras
+            // Only the provider's fresh provisional ID can be rolled back.
+            // Rollback needs the provider's enrollment handle, never the PCM or trace.
+            val enrolledExtras = checkNotNull(manager).getEnrollBundle(enrollmentId)
+            extras.putAll(enrolledExtras)
+            enrollBundle = enrolledExtras
             scope?.record(enrollmentId) {
                 runCatching { manager?.remove(enrolledExtras) }.onFailure { e(it) }
             }
@@ -492,6 +514,7 @@ class SoftwareBiometricModule internal constructor(
         private val cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?,
         private val sessionToken: SoftwareBiometricSessionToken,
+        private val input: Bundle?,
         private val sessionTimeout: Runnable = timeoutRunnable,
         private val onEnrollmentSucceeded: () -> Unit = {}
     ) : SoftwareBiometricSessionCallback(
@@ -549,6 +572,7 @@ class SoftwareBiometricModule internal constructor(
                     if (biometricMethod.biometricType == BiometricType.BIOMETRIC_BEHAVIOR)
                         AuthenticationFailureReason.SENSOR_FAILED else AuthenticationFailureReason.AUTHENTICATION_FAILED
 
+                ERROR_LIVENESS_REJECTED,
                 CUSTOM_BIOMETRIC_ERROR_NOT_MATCHED -> failureReason =
                     AuthenticationFailureReason.AUTHENTICATION_FAILED
 
@@ -579,50 +603,34 @@ class SoftwareBiometricModule internal constructor(
                     return
                 }
             }
-            val canRetry = biometricMethod.biometricType != BiometricType.BIOMETRIC_BEHAVIOR
-            if (canRetry && restartCauseTimeout(failureReason)) {
+            val canRetry = allowsSoftwareRetry(biometricMethod.biometricType, code)
+            if (canRetry && restartPredicate?.invoke(failureReason) == true) {
+                if (failureReason != AuthenticationFailureReason.TIMEOUT) {
+                    listener?.onFailure(tag(), failureReason, errString)
+                }
+                if (!callbackGate.canDispatch() || !isAuthenticationActive(listener)) return
                 cancellationSignal?.cancel()
                 ExecutorHelper.postDelayed({
                     authenticateInternal(
                         biometricCryptoObject,
                         listener,
                         restartPredicate,
-                        sessionToken
+                        sessionToken,
+                        input
                     )
                 }, skipTimeout.toLong())
-            } else
-                if (canRetry && (failureReason == AuthenticationFailureReason.TIMEOUT || restartPredicate?.invoke(
-                        failureReason
-                    ) == true)
-                ) {
-                    listener?.onFailure(tag(), failureReason, errString)
-                    if (!isAuthenticationCurrent(listener)) return
-                    cancellationSignal?.cancel()
-                    ExecutorHelper.postDelayed({
-                        authenticateInternal(
-                            biometricCryptoObject,
-                            listener,
-                            restartPredicate,
-                            sessionToken
-                        )
-                    }, skipTimeout.toLong())
-                } else {
-                    val reason = failureReason
-                    if (reason == AuthenticationFailureReason.AUTHENTICATION_FAILED ||
-                        reason == AuthenticationFailureReason.SENSOR_FAILED
-                    ) {
-                        readOwnedAuthStatus(dispatchBackground, dispatchMain,
-                            { callbackGate.canDispatch() && isAuthenticationCurrent(listener) },
-                            {
-                                resolveSoftwareFailureReason(reason, manager?.getLockoutError())
-                            }
-                        ) { resolved ->
-                            finishFailure(resolved.getOrDefault(reason), errString)
-                        }
-                    } else {
-                        finishFailure(reason, errString)
-                    }
+            } else if (failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED ||
+                failureReason == AuthenticationFailureReason.SENSOR_FAILED
+            ) {
+                readOwnedAuthStatus(dispatchBackground, dispatchMain,
+                    { callbackGate.canDispatch() && isAuthenticationCurrent(listener) },
+                    { resolveSoftwareFailureReason(failureReason, manager?.getLockoutError()) }
+                ) { resolved ->
+                    finishFailure(resolved.getOrDefault(failureReason), errString)
                 }
+            } else {
+                finishFailure(failureReason, errString)
+            }
         }
 
         private fun finishFailure(failureReason: AuthenticationFailureReason, errString: CharSequence?) {
@@ -637,7 +645,9 @@ class SoftwareBiometricModule internal constructor(
         }
 
         override fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?) {
-            if (!callbackGate.tryHelp(helpString)) return
+            val stepChanged = biometricMethod.biometricType == BiometricType.BIOMETRIC_FACE &&
+                helpMsgId == AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ACQUIRED_GOOD
+            if (!callbackGate.tryHelp(helpString, stepChanged = stepChanged)) return
             d("$name.onAuthenticationHelp: $helpMsgId-$helpString")
             listener?.onHelp(helpString)
         }
@@ -646,42 +656,31 @@ class SoftwareBiometricModule internal constructor(
             if (!callbackGate.canDispatch()) return
             d("$name.onAuthenticationSucceeded: $result; Crypto=${result?.cryptoObject}")
             try {
-                if (!sessionGuard.tryTerminate(
-                        sessionToken,
-                        SoftwareBiometricTerminalState.SUCCEEDED
-                    )
-                ) {
-                    return
-                }
                 val actual = this@SoftwareBiometricModule.manager
                 val permitted = runCatching {
                     actual != null && AuthenticationTrustContext.permits(trustContextSnapshot,
                         actual.securityProfile, actual.trustedCaptureForAuthentication)
                 }.getOrDefault(false)
                 if (!permitted) {
-                    listener?.onFailure(tag(), AuthenticationFailureReason.INSUFFICIENT_TRUST,
+                    finishFailure(AuthenticationFailureReason.INSUFFICIENT_TRUST,
                         context.getString(dev.skomlach.biometric.compat.R.string.biometriccompat_authentication_trust_required))
                     return
                 }
                 if (result?.cryptoObject != null &&
                     this@SoftwareBiometricModule.manager?.securityProfile?.supportsCryptoObject != true
                 ) {
-                    listener?.onFailure(
-                        tag(),
+                    finishFailure(
                         AuthenticationFailureReason.CRYPTO_ERROR,
                         softwareBiometricHardwareBackedCryptoUnsupportedDescription(name)
                     )
                     return
                 }
-                onEnrollmentSucceeded()
-                listener?.onSuccess(
-                    tag(),
-                    BiometricCryptoObject(
-                        result?.cryptoObject?.signature,
-                        result?.cryptoObject?.cipher,
-                        result?.cryptoObject?.mac
-                    )
-                )
+                callbackGate.terminate(SoftwareBiometricTerminalState.SUCCEEDED) {
+                    onEnrollmentSucceeded()
+                    listener?.onSuccess(tag(), result?.cryptoObject?.let {
+                        BiometricCryptoObject(it.signature, it.cipher, it.mac)
+                    })
+                }
             } finally {
                 timeoutHandler.removeCallbacks(sessionTimeout)
             }

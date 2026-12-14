@@ -421,18 +421,18 @@ class IntelFaceAssetMatchingTest {
                 frames.withPair(TestPortrait.FIRST_TWIN, TestPortrait.UNRELATED) { bitmap ->
                     val count = detect(detector, bitmap).size
                     assertEquals("ML Kit must see two distinct faces in the same enrollment frame", 2, count)
-                    assertFalse(capture.enqueueEnrollmentFrame(count, nowMs = 0L, onDiscontinuity = {}) {
+                    assertFalse(capture.enqueueDetectedFrame(count, true, nowMs = 0L, onDiscontinuity = {}) {
                         error("Ambiguous frame reached enrollment")
                     })
-                    assertEquals(FaceCaptureGap.AMBIGUOUS_ENROLLMENT, capture.consumeDiscontinuity())
-                    assertFalse(capture.enqueueEnrollmentFrame(count, nowMs = 300L, onDiscontinuity = {}) {
+                    assertEquals(FaceCaptureGap.AMBIGUOUS_FACES, capture.consumeDiscontinuity())
+                    assertFalse(capture.enqueueDetectedFrame(count, true, nowMs = 300L, onDiscontinuity = {}) {
                         error("A frame with multiple distinct faces reached enrollment")
                     })
-                    assertEquals(FaceCaptureGap.MULTIPLE_ENROLLMENT_FACES, capture.consumeDiscontinuity())
+                    assertEquals(FaceCaptureGap.MULTIPLE_FACES, capture.consumeDiscontinuity())
                 }
                 frames.withPortrait(TestPortrait.FIRST_TWIN, row = 0) { bitmap ->
                     val count = detect(detector, bitmap).size
-                    assertTrue(capture.enqueueEnrollmentFrame(count, nowMs = 400L, onDiscontinuity = {}) { ticket ->
+                    assertTrue(capture.enqueueDetectedFrame(count, true, nowMs = 400L, onDiscontinuity = {}) { ticket ->
                         assertTrue(capture.owns(ticket))
                     })
                     capture.releaseFrame()

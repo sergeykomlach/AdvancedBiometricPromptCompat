@@ -244,7 +244,7 @@ Optional providers are discovered as part of the library lifecycle. Verify each 
 
 For SDK-backed Huawei 3D face authentication, add [Huawei LocalAuthentication](docs/publishing/huawei-localauthentication.md) in the consuming app.
 
-To upgrade existing FaceTF profiles to the Intel model, call `setupBiometric` for the software face route. The user confirms their device screen lock before registering again. [FaceTF model and enrollment details](biometric-custom-face-tf/THIRD_PARTY_NOTICES.md#intel-face-embedding-asset)
+**Verify the user's identity in your app before calling `setupBiometric` for FaceTF.** FaceTF enrolls from a fresh live capture without a separate screen-lock prompt. Signing in never creates a profile. Once setup publishes a new Intel profile, FaceTF retires the incompatible MobileFaceNet templates in that app's FaceTF store. Existing Intel profiles remain usable. [FaceTF migration and security details](docs/software-biometric-security.md#tfface)
 
 ### Stable IDs for custom providers
 

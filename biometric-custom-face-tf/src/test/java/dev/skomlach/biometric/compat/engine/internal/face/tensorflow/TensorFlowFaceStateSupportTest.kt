@@ -7,6 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TensorFlowFaceStateSupportTest {
+    @Test fun enrollmentErrorsNeverCarryTheDecryptedPayload() {
+        val payload = """{"private-profile":{"extra":"private-value"}"""
+        val snapshot = SoftwareBiometricEnrollment.read { readIntelFaceEnrollmentIds(payload) }
+        assertTrue(snapshot is SoftwareBiometricEnrollment.Unavailable)
+        val cause = checkNotNull((snapshot as SoftwareBiometricEnrollment.Unavailable).cause)
+        assertFalse(cause.stackTraceToString().contains("private-"))
+    }
+
     @Test fun storedMembershipDoesNotRequirePermissionOrADetector() {
         val json = """{"face2":{"id":"2"},"face1":{"id":"1"}}"""
         assertFalse(hasUsableFaceEnrollment(json, false))

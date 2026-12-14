@@ -7,3 +7,4 @@
 /gsmarena_device_specs_state.sqlite3-*
 /gsmarena_refresh_lock.sqlite3
 /gsmarena_refresh_lock.sqlite3-*
+/gsmarena_incremental/

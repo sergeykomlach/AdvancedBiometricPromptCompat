@@ -174,13 +174,12 @@ class FaceAntiSpoofing private constructor(
         val gpu = object : Inference {
             private val values = FloatArray(model.inputSize * model.inputSize * 3)
 
-            override fun score(input: ByteBuffer): Float {
-                input.rewind()
-                input.asFloatBuffer().get(values)
-                return miniFasNetSpoofScore(compiled.infer(values)).also {
-                    check(it != Float.MAX_VALUE) { "Invalid MiniFASNetV2 GPU output" }
+            override fun score(input: ByteBuffer): Float =
+                withFaceGpuBuffers(input, values, compiled::infer) { logits ->
+                    miniFasNetSpoofScore(logits).also {
+                        check(it != Float.MAX_VALUE) { "Invalid MiniFASNetV2 GPU output" }
+                    }
                 }
-            }
 
             override fun close() = compiled.close()
         }
@@ -298,27 +297,8 @@ class FaceAntiSpoofing private constructor(
      */
     fun laplacian(bitmap: Bitmap): Int {
         val bitmapScale = bitmap.scale(INPUT_IMAGE_SIZE, INPUT_IMAGE_SIZE)
-        try {
-            val width = bitmapScale.width
-            val height = bitmapScale.height
-            val pixels = IntArray(width * height)
-            bitmapScale.getPixels(pixels, 0, width, 0, 0, width, height)
-
-            var score = 0
-            for (y in 1 until height - 1) {
-                for (x in 1 until width - 1) {
-                    val center = getGreyValue(pixels[y * width + x])
-                    val up = getGreyValue(pixels[(y - 1) * width + x])
-                    val down = getGreyValue(pixels[(y + 1) * width + x])
-                    val left = getGreyValue(pixels[y * width + (x - 1)])
-                    val right = getGreyValue(pixels[y * width + (x + 1)])
-                    val laplaceValue = up + down + left + right - (4 * center)
-                    if (abs(laplaceValue) > LAPLACE_THRESHOLD) {
-                        score++
-                    }
-                }
-            }
-            return score
+        return try {
+            checkNotNull(FaceQualityEvaluator().sharpness(bitmapScale, minimumBrightness = 0))
         } finally {
             if (bitmapScale !== bitmap && !bitmapScale.isRecycled) {
                 bitmapScale.recycle()
@@ -326,12 +306,7 @@ class FaceAntiSpoofing private constructor(
         }
     }
 
-    private fun getGreyValue(pixel: Int): Int {
-        val r = (pixel shr 16) and 0xFF
-        val g = (pixel shr 8) and 0xFF
-        val b = pixel and 0xFF
-        return (0.299 * r + 0.587 * g + 0.114 * b).toInt()
-    }
+    @Synchronized internal fun clearCaptureData() = clearFaceInput(intValues, imgData)
 
     @Synchronized fun close() {
         val current = synchronized(interpreterLock) {
@@ -342,6 +317,8 @@ class FaceAntiSpoofing private constructor(
             if (current != null) FaceTfInference.call { current.close() }
         } catch (t: Throwable) {
             LogCat.logException(t)
+        } finally {
+            clearCaptureData()
         }
     }
 }

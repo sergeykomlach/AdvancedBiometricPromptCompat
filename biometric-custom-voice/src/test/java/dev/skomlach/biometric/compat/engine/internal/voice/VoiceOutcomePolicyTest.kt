@@ -63,38 +63,13 @@ class VoiceOutcomePolicyTest {
     }
 
     @Test
-    fun recorderFailureEventuallyLocksOut() {
-        val policy = VoiceOutcomePolicy(maxSuspiciousCaptureAttempts = 3, inactivityTimeoutMs = 30_000L)
-        var progress = VoiceOutcomeProgress(suspiciousCaptureAttempts = 0, lastProgressAtMs = 1000L)
-
-        repeat(2) { index ->
-            val retry = policy.onCaptureRejected(
-                progress = progress,
-                rejection = VoiceCaptureDecision(
-                    acceptedSample = null,
-                    rejectReason = VoiceCaptureRejectReason.RECORDER_FAILURE,
-                    qualityIssue = VoiceQualityIssue.NONE,
-                    shouldNotifySpeechDetected = false,
-                    hadSpeechActivity = false
-                ),
-                nowMs = 2000L + index
-            ) as VoiceOutcomeDecision.Retry
-            progress = retry.progress
-        }
-
-        val lastDecision = policy.onCaptureRejected(
-            progress = progress,
-            rejection = VoiceCaptureDecision(
-                acceptedSample = null,
-                rejectReason = VoiceCaptureRejectReason.RECORDER_FAILURE,
-                qualityIssue = VoiceQualityIssue.NONE,
-                shouldNotifySpeechDetected = false,
-                hadSpeechActivity = false
-            ),
-            nowMs = 3000L
-        )
-
-        assertTrue(lastDecision is VoiceOutcomeDecision.Lockout)
+    fun recorderFailureNeverContributesToBiometricLockout() {
+        val decision = VoiceCaptureDecision(null, VoiceCaptureRejectReason.RECORDER_FAILURE,
+            VoiceQualityIssue.NONE, false, false)
+        assertFalse(shouldCountTowardsAutoCaptureLockout(decision))
+        val policy = VoiceOutcomePolicy(maxSuspiciousCaptureAttempts = 1)
+        assertEquals(VoiceOutcomeDecision.RecorderUnavailable, policy.onCaptureRejected(
+            VoiceOutcomeProgress(0, 1000L), decision, 1100L))
     }
 
     @Test

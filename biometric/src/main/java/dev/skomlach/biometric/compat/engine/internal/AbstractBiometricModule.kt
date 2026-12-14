@@ -30,6 +30,8 @@ import dev.skomlach.biometric.compat.engine.BiometricMethod
 import dev.skomlach.biometric.compat.biometricStartAuthenticationDescription
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
+import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
+import dev.skomlach.biometric.compat.engine.core.interfaces.onTerminalFailure
 import dev.skomlach.biometric.compat.engine.core.ModuleFeedbackListener
 import dev.skomlach.biometric.compat.engine.core.Core
 import dev.skomlach.biometric.compat.engine.core.ModuleAuthenticationRequests
@@ -40,6 +42,7 @@ import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.storage.SharedPreferenceProvider.getPreferences
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : BiometricModule {
@@ -70,6 +73,50 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
     internal fun isAuthenticationCurrent(listener: AuthenticationListener?): Boolean =
         (listener as? ModuleFeedbackListener)?.isCurrentRequest() != false
 
+    /** A new callback owns each SDK invocation, including retries of the same Core request. */
+    internal inner class NativeAttempt(
+        private val listener: AuthenticationListener?,
+        private val signal: CancellationSignal?
+    ) {
+        private val finished = AtomicBoolean()
+
+        fun acceptsFeedback(): Boolean = !finished.get() && isActive()
+        private fun isActive() = signal?.isCanceled != true && isAuthenticationActive(listener)
+
+        fun claimSuccess(): Boolean = isActive() && finished.compareAndSet(false, true)
+
+        // The SDK can acknowledge cancellation after its signal was canceled.
+        fun claimError(): Boolean = isAuthenticationCurrent(listener) && finished.compareAndSet(false, true)
+
+        /** A final timeout ends only this provider, without generating an extra cancellation. */
+        fun handleRetry(
+            reason: AuthenticationFailureReason,
+            message: CharSequence?,
+            predicate: RestartPredicate?,
+            delayMs: Long,
+            stop: () -> Unit,
+            restart: () -> Unit
+        ): Boolean {
+            if (!isActive()) return true
+            if (predicate?.invoke(reason) != true) {
+                if (reason != AuthenticationFailureReason.TIMEOUT) return false
+                try {
+                    listener?.onTerminalFailure(tag(), reason, message)
+                } finally {
+                    cancelAuthentication(listener)
+                }
+                return true
+            }
+            if (reason != AuthenticationFailureReason.TIMEOUT) listener?.onFailure(tag(), reason, message)
+            if (!isActive()) return true
+            stop()
+            ExecutorHelper.postDelayed({
+                if (isAuthenticationActive(listener)) restart()
+            }, delayMs)
+            return true
+        }
+    }
+
     internal fun cancelAuthentication(listener: AuthenticationListener?) {
         val request = listener as? ModuleFeedbackListener
         if (request != null) request.cancelAuthentication() else Core.cancelAuthentication(this)
@@ -85,6 +132,7 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
     var bundle: Bundle? = null
     override val isUserAuthCanByUsedWithCrypto: Boolean
         get() = false
+    @Deprecated("Use attempt ownership instead of wall-clock callback filtering")
     protected val authCallTimestamp = AtomicLong(0)
 
     private var cancelTask: Runnable? = null
@@ -183,6 +231,7 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
         enrollmentTracker.acknowledge(isActive)
     }
 
+    @Deprecated("Use the request restart predicate for all retries, including timeouts")
     protected fun restartCauseTimeout(reason: AuthenticationFailureReason?): Boolean {
         return reason == AuthenticationFailureReason.TIMEOUT
     }

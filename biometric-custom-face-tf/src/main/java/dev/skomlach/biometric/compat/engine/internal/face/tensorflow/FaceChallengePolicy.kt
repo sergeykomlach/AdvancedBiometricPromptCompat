@@ -38,19 +38,49 @@ internal enum class FaceChallengeGuardDecision {
 internal class FaceChallengeStepTimer {
     private var startedAtMs: Long? = null
     private var awaitingMatch = false
+    private var turn: FaceChallengeAction? = null
+    private var wrongTurnSinceMs: Long? = null
+    var rejectedAttempts = 0
+        private set
 
     fun clear() {
         startedAtMs = null
         awaitingMatch = false
+        turn = null
+        wrongTurnSinceMs = null
+        rejectedAttempts = 0
     }
 
     fun deferUntilMatch() {
-        startedAtMs = null
+        clear()
         awaitingMatch = true
     }
 
-    fun restart(nowMs: Long) {
+    fun restart(nowMs: Long, previous: FaceChallengeAction? = null) {
         if (!awaitingMatch) startedAtMs = nowMs
+        turn = previous
+        wrongTurnSinceMs = null
+        rejectedAttempts = 0
+    }
+
+    /** Only a sustained, distinct turn in the wrong direction consumes an attempt. */
+    fun observeRejectedPose(expected: FaceChallengeAction, yaw: Float, target: Float, nowMs: Long) {
+        if (!yaw.isFinite() || !target.isFinite() || target <= 0f) return
+        if (abs(yaw) <= target / 3f) turn = null
+        if (abs(yaw) < 2f * target / 3f) {
+            wrongTurnSinceMs = null
+            return
+        }
+        val current = if (yaw < 0f) FaceChallengeAction.LEFT else FaceChallengeAction.RIGHT
+        if (current != turn) {
+            turn = current
+            wrongTurnSinceMs = nowMs.takeUnless { current == expected }
+        }
+        val since = wrongTurnSinceMs ?: return
+        if (nowMs - since >= 350L) {
+            rejectedAttempts++
+            wrongTurnSinceMs = null
+        }
     }
 
     fun onMatchingFrame(nowMs: Long): Long {
@@ -75,7 +105,10 @@ internal fun evaluateFaceChallengeGuard(
     return FaceChallengeGuardDecision.ALLOW
 }
 
-internal fun shouldCountFaceSpoofFailure(isEnrolling: Boolean): Boolean = !isEnrolling
+internal inline fun faceSpoofFailureCode(isEnrolling: Boolean, recordAttempt: () -> Int?): Int {
+    if (!isEnrolling) recordAttempt()?.let { return it }
+    return dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkerCallback.ERROR_LIVENESS_REJECTED
+}
 
 internal fun generateFaceChallenge(
     sessionNonce: Long,
@@ -86,7 +119,8 @@ internal fun generateFaceChallenge(
     return buildList(length) {
         add(FaceChallengeAction.CENTER)
         repeat(length - 1) {
-            add(if (random.nextBoolean()) FaceChallengeAction.LEFT else FaceChallengeAction.RIGHT)
+            val previous = last()
+            add(FaceChallengeAction.entries.filterNot { it == previous }.random(random))
         }
     }
 }

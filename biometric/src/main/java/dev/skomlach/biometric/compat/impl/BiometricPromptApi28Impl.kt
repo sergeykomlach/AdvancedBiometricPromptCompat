@@ -608,7 +608,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         val legacyTypes = if (systemUiBusy) {
             legacyTypesDuringSystemPrompt(stagePlan.legacyAuthTypes, fingerprint?.owner)
         } else stagePlan.legacyAuthTypes
-        startLegacyAuth(legacyTypes, fingerprintUi = fingerprint)
+        startLegacyAuth(legacyTypes, dialog?.preparedExtras, fingerprintUi = fingerprint)
     }
 
     private fun prepareDeferredSoftware(gate: DeferredSoftwarePreparation, ready: () -> Unit) {

@@ -243,6 +243,66 @@ class NetworkReachabilityTest {
     }
 
     @Test(timeout = 5_000)
+    fun failedRefreshInvalidatesSuccessForLongerTtlsEvenWhenTheRefreshBypassesCache() = withHarness {
+        for (refreshTtl in listOf(0L, 1_000L)) {
+            val starts = AtomicInteger()
+            val probe = EndpointProbe { _, _, complete ->
+                complete(when (starts.incrementAndGet()) {
+                    1 -> ProbeResponse.Http(204)
+                    2 -> ProbeResponse.TlsError
+                    else -> ProbeResponse.Http(200)
+                })
+                ProbeCancellation { }
+            }
+            assertEquals(204, check(probe, ttl = 60_000).httpStatusCode)
+            clock.addAndGet(2_000)
+            assertEquals(ReachabilityStatus.TLS_ERROR, check(probe, ttl = refreshTtl).status)
+            assertEquals(200, check(probe, ttl = 60_000).httpStatusCode)
+            assertEquals(3, starts.get())
+        }
+    }
+
+    @Test(timeout = 5_000)
+    fun pausedOlderSuccessCannotResurrectAResultAfterANewerFailure() = withHarness {
+        val dispatcher = QueueDispatcher()
+        val firstProbe = WaitingProbe()
+        val starts = AtomicInteger()
+        val probe = EndpointProbe { endpoint, network, complete ->
+            when (starts.incrementAndGet()) {
+                1 -> firstProbe.start(endpoint, network, complete)
+                2 -> ImmediateProbe(ProbeResponse.Unreachable).start(endpoint, network, complete)
+                else -> ImmediateProbe(ProbeResponse.Http(200)).start(endpoint, network, complete)
+            }
+        }
+        val first = async(dispatcher, start = CoroutineStart.UNDISPATCHED) { check(probe) }
+        try {
+            firstProbe.awaitStart()
+            firstProbe.complete(ProbeResponse.Http(204))
+            assertTrue(dispatcher.queued.await(2, TimeUnit.SECONDS))
+            assertEquals(ReachabilityStatus.UNREACHABLE, check(probe).status)
+        } finally { dispatcher.release() }
+        assertEquals(204, first.await().httpStatusCode)
+        assertEquals(200, check(probe).httpStatusCode)
+        assertEquals(3, starts.get())
+    }
+
+    @Test(timeout = 5_000)
+    fun releasedCacheKeysKeepTheirHashAndCannotAliasOtherClients() {
+        val probe = ImmediateProbe(ProbeResponse.Http(204))
+        val first = NetworkReachability.Key("https://example.com", probe, 1, 1_500)
+        val second = NetworkReachability.Key("https://example.com", probe, 1, 1_500)
+        val hash = first.hashCode()
+        assertEquals(first, second)
+        first.clear()
+        assertEquals(hash, first.hashCode())
+        assertNotEquals(first, second)
+        assertNotEquals(second, first)
+        second.clear()
+        assertNotEquals(first, second)
+        assertEquals(first, first)
+    }
+
+    @Test(timeout = 5_000)
     fun cacheDoesNotCrossEndpointsOrClientTlsPolicies() = withHarness {
         val first = ImmediateProbe(ProbeResponse.Http(204))
         val second = ImmediateProbe(ProbeResponse.Http(204))

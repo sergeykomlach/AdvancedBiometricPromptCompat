@@ -34,6 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.lang.ref.WeakReference
 import java.net.URI
 import java.io.IOException
 import javax.net.ssl.SSLException
@@ -83,18 +84,26 @@ internal class NetworkReachability(
     private val scope: CoroutineScope,
     private val clockMillis: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
-    private class Key(val endpoint: String, val probe: EndpointProbe, val generation: Long, val timeout: Long) {
-        override fun equals(other: Any?): Boolean = other is Key && endpoint == other.endpoint &&
-            probe === other.probe && generation == other.generation && timeout == other.timeout
+    // Only in-flight work owns the client. A completed probe can capture an Activity.
+    internal class Key(
+        private val endpoint: String, probe: EndpointProbe, val generation: Long, private val timeout: Long
+    ) : WeakReference<EndpointProbe>(probe) {
+        private val identity = System.identityHashCode(probe)
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is Key || endpoint != other.endpoint || generation != other.generation ||
+                timeout != other.timeout || identity != other.identity) return false
+            val client = get() ?: return false
+            return client === other.get()
+        }
         override fun hashCode(): Int = 31 * (31 * (31 * endpoint.hashCode() +
-            System.identityHashCode(probe)) + generation.hashCode()) + timeout.hashCode()
+            identity) + generation.hashCode()) + timeout.hashCode()
     }
-    private class Flight(val result: Deferred<Cached>, var waiters: Int = 0)
-    private data class Cached(val result: ReachabilityResult, val completedAt: Long, val sequence: Long)
+    private class Flight(val probe: EndpointProbe, val result: Deferred<Cached>, var waiters: Int = 0)
+    private data class Cached(val result: ReachabilityResult, val completedAt: Long)
     private val mutex = Mutex()
     private val flights = mutableMapOf<Key, Flight>()
     private val cache = LinkedHashMap<Key, Cached>()
-    private var flightSequence = 0L
 
     suspend fun check(
         endpoint: String, probe: EndpointProbe, timeoutMillis: Long, cacheMillis: Long,
@@ -120,15 +129,16 @@ internal class NetworkReachability(
             if (states.value.generation != network.generation) {
                 return ReachabilityResult(ReachabilityStatus.NETWORK_CHANGED, network)
             }
-            cache.entries.removeAll { it.key.generation != network.generation }
+            cache.keys.removeAll { it.generation != network.generation || it.get() == null }
             cache[key]?.let {
                 if (cacheMillis > 0 && clockMillis() - it.completedAt < cacheMillis) return it.result
             }
             // A completed flight is not an implicit cache: its previous waiter may be paused.
             (flights[key]?.takeUnless { it.result.isCompleted } ?: run {
-                val sequence = ++flightSequence
-                Flight(scope.async(start = CoroutineStart.LAZY) {
-                    Cached(execute(endpoint, probe, network, timeoutMillis), clockMillis(), sequence)
+                // A refresh supersedes the previous success, even if the new check fails.
+                cache.remove(key)
+                Flight(probe, scope.async(start = CoroutineStart.LAZY) {
+                    Cached(execute(endpoint, probe, network, timeoutMillis), clockMillis())
                 }).also { flights[key] = it }
             }).also { it.waiters++ }
         }
@@ -140,8 +150,8 @@ internal class NetworkReachability(
             }
             if (result.status == ReachabilityStatus.REACHABLE && cacheMillis > 0) {
                 mutex.withLock {
-                    if (states.value.generation == network.generation &&
-                        (cache[key]?.sequence ?: Long.MIN_VALUE) < requireNotNull(completed).sequence) {
+                    // A paused waiter must not restore an older success after a newer flight.
+                    if (states.value.generation == network.generation && flights[key] === flight) {
                         cache[key] = requireNotNull(completed)
                         if (cache.size > MAX_CACHE_ENTRIES) cache.remove(cache.keys.first())
                     }

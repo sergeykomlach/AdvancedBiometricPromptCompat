@@ -89,6 +89,7 @@ import dev.skomlach.biometric.compat.utils.WideGamutBug
 import dev.skomlach.biometric.compat.utils.activityView.ActivityViewWatcher
 import dev.skomlach.biometric.compat.utils.activityView.ForegroundFeedbackSession
 import dev.skomlach.biometric.compat.custom.BiometricFeedbackOptions
+import dev.skomlach.biometric.compat.custom.VoicePcmInput
 import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
 import dev.skomlach.biometric.compat.utils.activityView.IconStateHelper
 import dev.skomlach.biometric.compat.utils.appstate.AppBackgroundDetector
@@ -125,12 +126,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
     companion object {
         private const val PREFLIGHT_STATUS_TIMEOUT_MS = 5_000L
         private const val TERMINAL_STATUS_TIMEOUT_MS = 5_000L
-        private const val EXTRA_VOICE_SAMPLE_RATE = "voice.sample_rate"
-        private const val EXTRA_VOICE_PCM_FLOAT = "voice.pcm_float"
         private const val EXTRA_VOICE_EMBEDDING = "voice.embedding"
         private const val EXTRA_VOICE_PHRASE = "voice.phrase"
-        private const val EXTRA_VOICE_SAMPLE_COUNT = "voice.sample_count"
-        private const val MAX_VOICE_SAMPLE_COUNT = 5
         private val reference = AtomicBoolean(false)
 
         /** Best-effort local signal, not attestation. A positive detection lasts for this process. */
@@ -3932,38 +3929,16 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
 
         fun setVoicePcmSample(sampleRateHz: Int, pcmFloat: FloatArray?): Builder {
-            return setVoicePcmSamples(
-                sampleRateHz = sampleRateHz,
-                pcmSamples = pcmFloat?.let { listOf(it) }.orEmpty()
-            )
+            return if (pcmFloat == null) clearVoiceSample() else setVoicePcmSamples(sampleRateHz, listOf(pcmFloat))
         }
 
         fun setVoicePcmSamples(sampleRateHz: Int, vararg pcmSamples: FloatArray): Builder {
             return setVoicePcmSamples(sampleRateHz, pcmSamples.asList())
         }
 
+        /** Reject the entire request if any sample is malformed. Use [clearVoiceSample] to reset. */
         fun setVoicePcmSamples(sampleRateHz: Int, pcmSamples: Collection<FloatArray>): Builder {
-            val updatedExtras = voiceExtrasWithoutSamples()
-            val maxSamples = if (sampleRateHz in 8_000..96_000) sampleRateHz * 12 else 0
-            val samples = pcmSamples
-                .asSequence()
-                .filter { it.isNotEmpty() }
-                .take(MAX_VOICE_SAMPLE_COUNT)
-                .filter { it.size <= maxSamples }
-                .map { it.copyOf() }
-                .toList()
-            if (samples.isNotEmpty()) {
-                updatedExtras.putInt(EXTRA_VOICE_SAMPLE_RATE, sampleRateHz)
-                if (samples.size == 1) {
-                    updatedExtras.putFloatArray(EXTRA_VOICE_PCM_FLOAT, samples.first())
-                } else {
-                    updatedExtras.putInt(EXTRA_VOICE_SAMPLE_COUNT, samples.size)
-                    samples.forEachIndexed { index, sample ->
-                        updatedExtras.putFloatArray("$EXTRA_VOICE_PCM_FLOAT.$index", sample)
-                    }
-                }
-            }
-            extras = updatedExtras
+            extras = VoicePcmInput.replace(extras, sampleRateHz, pcmSamples)
             return this
         }
 
@@ -3977,7 +3952,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             level = DeprecationLevel.WARNING
         )
         fun setVoiceEmbedding(embedding: FloatArray?): Builder {
-            val updatedExtras = voiceExtrasWithoutSamples()
+            val updatedExtras = VoicePcmInput.clear(extras)
             embedding
                 ?.copyOf()
                 ?.takeIf { it.isNotEmpty() }
@@ -3987,20 +3962,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
 
         fun clearVoiceSample(): Builder {
-            extras = voiceExtrasWithoutSamples()
+            extras = VoicePcmInput.clear(extras)
             return this
-        }
-
-        private fun voiceExtrasWithoutSamples(): Bundle {
-            val updatedExtras = Bundle(extras ?: Bundle())
-            updatedExtras.remove(EXTRA_VOICE_SAMPLE_RATE)
-            updatedExtras.remove(EXTRA_VOICE_PCM_FLOAT)
-            updatedExtras.remove(EXTRA_VOICE_EMBEDDING)
-            updatedExtras.remove(EXTRA_VOICE_SAMPLE_COUNT)
-            repeat(MAX_VOICE_SAMPLE_COUNT) { index ->
-                updatedExtras.remove("$EXTRA_VOICE_PCM_FLOAT.$index")
-            }
-            return updatedExtras
         }
 
         fun getNegativeButtonText(): CharSequence? {

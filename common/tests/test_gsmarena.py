@@ -1441,6 +1441,42 @@ class ScraperTests(unittest.TestCase):
         self.assertEqual(["LTE", "GSM", "GSM"], [row["Network"]["Technology"] for row in result])
         self.assertTrue(load_json(state_path, dict)["complete"])
 
+    def test_incremental_review_during_paused_audit_uses_published_data_and_preserves_audit(self):
+        flags = dict(GSMARENA_FORCE_REFRESH="0", GSMARENA_SPECS_ONLY="0",
+                     GSMARENA_RECHECK_LIMIT="0", GSMARENA_PAGE_CACHE_DIR="")
+        options = dict(asset_max_bytes=1_000_000)
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Phone</a></li>')
+        published = self.root / "src/main/assets/devices/specifications.json"
+        state = self.root / "gsmarena_specs_state.json"
+        with patch.dict(os.environ, flags, clear=True):
+            initial = Mock(get_html=Mock(side_effect=[index_html(), article, SPEC_HTML]))
+            pipeline.run(self.root, initial, **options)
+            paused = load_json(state, dict)
+            paused.update(force_refresh_id="unfinished", complete=False)
+            save_json(paused, state)
+            audit = {path: path.read_bytes() for path in self.root.glob("gsmarena_*") if path.is_file()}
+            with patch.dict(os.environ, {"GSMARENA_SPECS_ONLY": "1"}):
+                pipeline.run(self.root, Mock(get_html=Mock(return_value=self.device_spec_page())), **options)
+            self.assertEqual("LTE", load_json(published, list)[0]["Network"]["Technology"])
+            incremental = Mock(get_html=Mock(side_effect=[index_html()]))
+            result = pipeline.run(self.root, incremental, **options)
+            self.assertEqual("LTE", result[0]["Network"]["Technology"])
+            self.assertEqual(result, load_json(published, list))
+            for path, before in audit.items():
+                self.assertEqual(before, path.read_bytes(), path.name)
+            with self.assertRaisesRegex(ScrapeError, "unfinished force audit"):
+                specs.scrape_specs_from_csv(
+                    self.root / "gsmarena_reviews.csv", output_file=self.root / "gsmarena_specifications.json",
+                    output_csv=self.root / "gsmarena_specifications.csv", state_file=state, client=incremental,
+                    publish=Mock(side_effect=AssertionError("Published an incomplete audit")),
+                )
+            with patch.dict(os.environ, {"GSMARENA_FORCE_REFRESH": "1"}):
+                resumed = Mock(get_html=Mock(side_effect=[article, self.device_spec_page()]))
+                pipeline.run(self.root, resumed, **options)
+            self.assertTrue(load_json(state, dict)["complete"])
+            self.assertNotIn("force_refresh_id", load_json(state, dict))
+            self.assertEqual("LTE", load_json(published, list)[0]["Network"]["Technology"])
+
     def test_forced_resume_rechecks_an_article_relinked_in_a_newer_publication(self):
         other_url = "https://www.gsmarena.com/other-review-2222.php"
         other_spec_url = "https://www.gsmarena.com/other-22345.php"

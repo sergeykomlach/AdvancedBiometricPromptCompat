@@ -64,19 +64,20 @@ GPU graph SHA-256 is `f9eb9d5829943cb6734f9e36193f8b5cb89e556331ba77fa4b1044a734
 The conversion takes `FLOAT32` RGB in `[-1, 1]` with shape `[1, 128, 128, 3]` and returns
 `FLOAT32` embeddings of shape `[1, 256]`. The matcher L2-normalizes the vectors and uses the
 [five-landmark crop](https://docs.openvino.ai/2023.3/omz_models_model_face_reidentification_retail_0095.html).
-The starting threshold is normalized Euclidean distance below `1.0`, equivalent to cosine
-similarity above `0.50`. A smaller configured maximum distance tightens the match. The
-threshold was checked offline on public NASA photos with LiteRT CPU and alternative landmark
-detection. It requires validation with Android capture and the presentation-attack checks on
-target devices before release.
+The default effective match requires normalized Euclidean distance below `0.98`, equivalent
+to cosine similarity above `0.5198`. The earlier offline check used a distance limit of
+`1.0`, public NASA photos, LiteRT CPU and alternative landmark detection. Validation of the
+current policy requires Android capture and presentation-attack checks on target devices.
 
 Legacy profiles remain in protected storage `tf_storage_v2`, under `registered`. Intel
-enrollments use `tf_storage_intel_0095_v1` and carry the model identifier in each record. To
-register again, use `BiometricPromptCompat.setupBiometric` with the FaceTF software route.
-When legacy profiles are present the flow asks for the system screen lock, then performs
-staged enrollment with Intel. Canceling or failing the new enrollment preserves the legacy
-records. Matching, enrollment counts, and lockout for the Intel model use its own store.
-Lockout counters in the previous store are preserved with the legacy records.
+enrollments use `tf_storage_intel_0095_v1` and carry the model identifier in each record.
+MobileFaceNet embeddings cannot be converted to Intel templates. The host app must verify
+the user's identity before calling `BiometricPromptCompat.setupBiometric` with the FaceTF
+software route. FaceTF uses a fresh live capture during staged enrollment without a separate
+screen-lock prompt. Publication of the new Intel enrollment authorizes removal of the
+incompatible MobileFaceNet templates. Failed and canceled setups retain the legacy data.
+The cleanup preserves lockout counters and existing Intel records.
+See [migration details](../docs/software-biometric-security.md#tfface).
 
 ## Legacy LiteRT compatibility data
 

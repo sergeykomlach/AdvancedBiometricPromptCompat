@@ -7,18 +7,24 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.graphics.Matrix
+import android.graphics.Rect
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.util.Size
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetector
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.ImageUtils
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.custom.face.tf.R
@@ -26,6 +32,7 @@ import dev.skomlach.common.logging.LogCat
 import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.permissions.PermissionUtils
 import dev.skomlach.common.translate.LocalizationHelper
+import kotlin.math.abs
 
 class RealCameraProvider(private val context: Context) : IFrameProvider, CaptureContinuityProvider,
     ImageReader.OnImageAvailableListener {
@@ -42,6 +49,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
     private var onFrame: ((List<Face>, () -> Bitmap) -> Unit)? = null
     private var onError: ((Int, String) -> Unit)? = null
     private var onDiscontinuity: (() -> Unit)? = null
+    private var captureOwner: SoftwareBiometricWorkSession? = null
 
     @Synchronized
     override fun setCaptureDiscontinuityListener(listener: (() -> Unit)?) {
@@ -57,6 +65,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
     private var cameraDevice: CameraDevice? = null
     private var imageReader: ImageReader? = null
     private var imageLifetime: FrameResourceLifetime? = null
+    private var warmup: FaceCameraWarmup? = null
     private var captureSession: CameraCaptureSession? = null
     private var sensorOrientation: Int = 0
     private var backgroundThread: HandlerThread? = null
@@ -80,9 +89,12 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         faceDetector: FaceDetector,
         frameListener: (List<Face>, () -> Bitmap) -> Unit,
         errorListener: (code: Int, message: String) -> Unit,
-        source: FaceCameraSource? = null
+        source: FaceCameraSource? = null,
+        owner: SoftwareBiometricWorkSession? = null
     ) {
+        if (owner != null && !owner.isActive) return
         if (backgroundThread != null) stop()
+        captureOwner = owner
         if (backgroundThread == null) {
             backgroundThread = HandlerThread("TensorFlowFaceCameraProvider").apply {
                 start()
@@ -96,7 +108,15 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
     }
 
     @Synchronized
+    internal fun stopIfOwnedBy(owner: SoftwareBiometricWorkSession) {
+        if (captureOwner !== owner) return
+        onDiscontinuity = null
+        stop()
+    }
+
+    @Synchronized
     override fun stop() {
+        captureOwner = null
         val reader = imageReader
         val lifetime = imageLifetime
         val session = captureSession
@@ -105,6 +125,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         val thread = backgroundThread
         imageReader = null
         imageLifetime = null
+        warmup = null
         captureSession = null
         cameraDevice = null
         sessionSource = null
@@ -191,7 +212,9 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                 return
             }
 
-            val previewSize = choosePreviewSize(validSizes)
+            val previewSize = chooseFacePreviewSize(
+                validSizes, characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+            )
             LogCat.log(
                 javaClass.simpleName,
                 "Using camera preview size: ${previewSize.width}x${previewSize.height}, sensorOrientation=$sensorOrientation"
@@ -286,9 +309,11 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                             }
                             captureSession = session
                             try {
+                                val startup = FaceCameraWarmup()
+                                warmup = startup
                                 session.setRepeatingRequest(
                                     requestBuilder.build(),
-                                    null,
+                                    startup,
                                     backgroundHandler
                                 )
                             } catch (e: Exception) {
@@ -337,6 +362,14 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         } ?: return
 
         val task = try {
+            val startup = warmup
+            if (startup != null) {
+                if (!startup.acceptsFrame(image.timestamp, SystemClock.elapsedRealtime())) {
+                    lifetime.completeFrame { image.close() }
+                    return
+                }
+                warmup = null
+            }
             detector.process(InputImage.fromMediaImage(image, sensorOrientation))
         } catch (e: Exception) {
             lifetime.completeFrame { image.close() }
@@ -410,21 +443,6 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         }
     }
 
-
-    private fun choosePreviewSize(validSizes: List<Size>): Size {
-        val filtered = validSizes
-            .filter { it.width <= 1920 && it.height <= 1080 }
-            .ifEmpty { validSizes }
-
-        filtered.firstOrNull { it.width == 1280 && it.height == 720 }?.let { return it }
-
-        return filtered.maxWithOrNull(
-            compareBy<Size> { minOf(it.width, 1280) * minOf(it.height, 720) }
-                .thenBy { -(kotlin.math.abs(it.width - 1280) + kotlin.math.abs(it.height - 720)) }
-                .thenBy { it.width * it.height }
-        ) ?: filtered.maxByOrNull { it.width * it.height } ?: validSizes.first()
-    }
-
     private fun discoverCamera(): CameraDiscovery {
         val cameraIds = try {
             cameraManager.cameraIdList
@@ -463,5 +481,61 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
     private fun isUsablePreviewSize(size: Size): Boolean {
         return maxOf(size.width, size.height) >= MIN_PREVIEW_LONG_EDGE &&
                 minOf(size.width, size.height) >= MIN_PREVIEW_SHORT_EDGE
+    }
+}
+
+private val Size.longEdge get() = maxOf(width, height)
+private val Size.shortEdge get() = minOf(width, height)
+
+internal fun chooseFacePreviewSize(validSizes: List<Size>, activeArray: Rect?): Size {
+    // Preserve the short-axis field of view for PAD on 4:3 sensors. Stay near the 720p
+    // pixel budget and avoid forcing a narrower crop on native widescreen cameras.
+    val aspect = activeArray?.takeUnless { it.isEmpty }?.let {
+        maxOf(it.width(), it.height()).toDouble() / minOf(it.width(), it.height())
+    }
+    if (aspect == null || abs(aspect - 4.0 / 3) <= abs(aspect - 16.0 / 9)) {
+        validSizes.filter { it.shortEdge >= 720 && it.longEdge <= 1280 && it.longEdge * 3 == it.shortEdge * 4 }
+            .minByOrNull { abs(it.width * it.height - 1280 * 720) }?.let { return it }
+    }
+    return validSizes.filter { it.longEdge <= 1920 && it.shortEdge <= 1080 }.ifEmpty { validSizes }.maxWith(
+        compareBy<Size> { minOf(it.longEdge, 1280) * minOf(it.shortEdge, 720) }
+            .thenBy { -(abs(it.longEdge - 1280) + abs(it.shortEdge - 720)) }
+            .thenBy { it.width * it.height }
+    )
+}
+
+/** One per capture, with results and images dispatched on the same camera handler. */
+internal class FaceCameraWarmup : CameraCaptureSession.CaptureCallback() {
+    private var firstFrameMs: Long? = null
+    private var settledSinceNs: Long? = null
+    private var finished = false
+
+    override fun onCaptureCompleted(
+        session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult
+    ) {
+        if (finished) return
+        update(
+            result.get(CaptureResult.CONTROL_AE_STATE),
+            result.get(CaptureResult.CONTROL_AWB_STATE),
+            result.get(CaptureResult.SENSOR_TIMESTAMP)
+        )
+    }
+
+    fun update(ae: Int?, awb: Int?, timestampNs: Long?) {
+        // Each metadata key is optional. A reported search still has to finish.
+        val exposed = ae == null || ae == CaptureResult.CONTROL_AE_STATE_CONVERGED ||
+            ae == CaptureResult.CONTROL_AE_STATE_LOCKED || ae == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED
+        val balanced = awb == null || awb == CaptureResult.CONTROL_AWB_STATE_CONVERGED ||
+            awb == CaptureResult.CONTROL_AWB_STATE_LOCKED
+        settledSinceNs = if (exposed && balanced) settledSinceNs ?: timestampNs ?: 0L else null
+    }
+
+    fun acceptsFrame(timestampNs: Long, nowMs: Long): Boolean {
+        if (finished) return true
+        val start = firstFrameMs ?: nowMs.also { firstFrameMs = it }
+        // Compare only camera timestamps with each other. Missing or stuck metadata must
+        // never stall the session. Normal quality and liveness checks still apply.
+        finished = nowMs - start >= 500L || settledSinceNs?.let { timestampNs >= it } == true
+        return finished
     }
 }

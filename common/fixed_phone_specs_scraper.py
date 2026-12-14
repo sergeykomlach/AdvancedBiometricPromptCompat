@@ -406,6 +406,8 @@ def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
     # review has supplied its specifications, including after a checkpoint resume.
     cards = device_card_urls(known.values())
     state = load_state(state_file)
+    if not force_refresh and state.get("force_refresh_id"):
+        raise ScrapeError("Cannot reuse an unfinished force audit for incremental review publication")
     excluded_reviews = state.setdefault("excluded_reviews", {})
     if not isinstance(excluded_reviews, dict) or any(
             not isinstance(info, dict) or not all(isinstance(info.get(key), str) and info[key]

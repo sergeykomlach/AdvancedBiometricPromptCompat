@@ -3,6 +3,7 @@ package dev.skomlach.biometric.compat.engine.internal.voice
 import android.os.Bundle
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricInputDecision
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricInputPolicy
+import dev.skomlach.biometric.compat.custom.VoicePcmInput
 import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
 
 enum class VoiceQualityIssue {
@@ -41,17 +42,17 @@ data class VoiceSample(
             return fromBundleSamples(extra).firstOrNull()
         }
 
-        internal fun fromRequest(extra: Bundle?): List<VoiceSample> =
-            readSamples(extra, legacy = false)
+        internal fun fromRequest(extra: Bundle?): List<VoiceSample> {
+            if (extra == null) return emptyList()
+            val phrase = extra.getString(EXTRA_VOICE_PHRASE)?.trim()?.takeIf { it.isNotEmpty() }
+            if ((phrase?.length ?: 0) > VoicePhrasePolicy.MAX_LENGTH) return emptyList()
+            val rate = extra.getInt(EXTRA_VOICE_SAMPLE_RATE, 0)
+            return VoicePcmInput.read(extra).map { VoiceSample(rate, it, null, phrase) }
+        }
 
-        fun fromBundleSamples(extra: Bundle?): List<VoiceSample> =
-            readSamples(extra, legacy = true)
-
-        private fun readSamples(extra: Bundle?, legacy: Boolean): List<VoiceSample> {
+        fun fromBundleSamples(extra: Bundle?): List<VoiceSample> {
             if (extra == null) return emptyList()
             val label = extra.getString(EXTRA_VOICE_PHRASE)?.trim()
-            // Preserve historical Bundle decoding, but never authenticate or enroll a prefix.
-            if (!legacy && (label?.length ?: 0) > VoicePhrasePolicy.MAX_LENGTH) return emptyList()
             val phrase = label?.take(VoicePhrasePolicy.MAX_LENGTH)?.takeIf { it.isNotEmpty() }
             val sampleRateHz = extra.getInt(EXTRA_VOICE_SAMPLE_RATE, 0)
             val embedding = extra.getFloatArray(EXTRA_VOICE_EMBEDDING)

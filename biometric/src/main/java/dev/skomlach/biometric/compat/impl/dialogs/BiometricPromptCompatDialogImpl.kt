@@ -77,6 +77,8 @@ class BiometricPromptCompatDialogImpl(
 
     var authFinishedCopy: MutableMap<BiometricType?, AuthResult> = mutableMapOf()
     private var softwarePromptDelegate: SoftwareBiometricPromptDelegate? = null
+    internal var preparedExtras: android.os.Bundle? = null
+        private set
     @Volatile private var feedbackClosed = false
     @Volatile private var feedbackGeneration = 0L
     private val foregroundFeedback = compatBuilder.foregroundFeedback
@@ -286,7 +288,8 @@ class BiometricPromptCompatDialogImpl(
 
                         override fun onReady(extras: android.os.Bundle?) {
                             dispatchFeedback(generation) {
-                                extras?.let { compatBuilder.setExtras(it) }
+                                if (!active() || inProgress.get()) return@dispatchFeedback
+                                preparedExtras = extras?.let { android.os.Bundle(it) }
                                 startAuth()
                             }
                         }
@@ -439,6 +442,7 @@ class BiometricPromptCompatDialogImpl(
     private fun clearFeedback() {
         feedbackClosed = true
         feedbackGeneration++
+        preparedExtras = null
         foregroundFeedback?.detachDialog(feedbackDialogView)
         feedbackDialogView = null
         animateHandler.removeCallbacksAndMessages(null)

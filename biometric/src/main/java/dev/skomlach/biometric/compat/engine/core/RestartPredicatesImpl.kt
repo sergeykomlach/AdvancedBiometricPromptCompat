@@ -25,29 +25,30 @@ import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 
 object RestartPredicatesImpl {
     /**
-     * A predicate that will retry all non-fatal failures indefinitely, and timeouts a given number
-     * of times.
+     * Independent budgets prevent a sensor mismatch from consuming a timeout retry, or vice versa.
      *
      * @param timeoutRestartCount The maximum number of times to restart after a timeout.
      */
     fun restartTimeouts(timeoutRestartCount: Int): RestartPredicate {
         return object : RestartPredicate {
-            private var timeoutRestarts = 0
+            private var timeoutsLeft = timeoutRestartCount
+            private var failuresLeft = timeoutRestartCount
+
+            @Synchronized
             override fun invoke(reason: AuthenticationFailureReason?): Boolean {
-                if (mutableListOf(
-                        AuthenticationFailureReason.SENSOR_FAILED,
-                        AuthenticationFailureReason.AUTHENTICATION_FAILED
-                    ).contains(reason)
-                ) {
-                    return timeoutRestarts++ < timeoutRestartCount
+                when (reason) {
+                    AuthenticationFailureReason.TIMEOUT -> if (timeoutsLeft > 0) timeoutsLeft-- else return false
+                    AuthenticationFailureReason.SENSOR_FAILED,
+                    AuthenticationFailureReason.AUTHENTICATION_FAILED -> if (failuresLeft > 0) failuresLeft-- else return false
+                    else -> return false
                 }
-                return false
+                return true
             }
         }
     }
 
     /**
-     * A predicate that will retry all non-fatal failures indefinitely, and timeouts 5 times.
+     * Allow up to five timeout retries and five non-fatal failure retries per request.
      */
     @JvmStatic
     fun defaultPredicate(): RestartPredicate {

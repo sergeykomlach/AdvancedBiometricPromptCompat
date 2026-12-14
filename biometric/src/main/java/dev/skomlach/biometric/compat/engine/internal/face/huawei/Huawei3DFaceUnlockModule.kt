@@ -137,7 +137,6 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
 
                 // Occasionally, an NPE will bubble up out of FingerprintManager.authenticate
                 d("$name.authenticate")
-                authCallTimestamp.set(System.currentTimeMillis())
                 it.authenticate(
                     biometricCryptoObject,
                     signalObject,
@@ -162,7 +161,7 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
         private val cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
     ) : HuaweiLocalAuthentication.Callback {
-        private var errorTs = 0L
+        private val attempt = NativeAttempt(listener, cancellationSignal)
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)
 
@@ -172,10 +171,7 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
             val errString = message
             if (!isAuthenticationCurrent(listener)) return
             d("$name.onAuthenticationError: $errMsgId-$errString")
-            val tmp = System.currentTimeMillis()
-            if (tmp - errorTs <= skipTimeout)
-                return
-            errorTs = tmp
+            if (!attempt.claimError()) return
             var failureReason = AuthenticationFailureReason.UNKNOWN
             when (if (errMsgId < 1000) errMsgId else errMsgId % 1000) {
                 HuaweiFaceRecognizeManager.HUAWEI_FACE_AUTHENTICATOR_FAIL -> failureReason =
@@ -212,47 +208,36 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                     return
                 }
             }
-            if (restartCauseTimeout(failureReason)) {
-                selfCanceled = true
-                cancellationSignal?.cancel()
-                ExecutorHelper.postDelayed({
-                    authenticateInternal(biometricCryptoObject, listener, restartPredicate)
-                }, skipTimeout.toLong())
-            } else
-                if (failureReason == AuthenticationFailureReason.TIMEOUT || restartPredicate?.invoke(
-                        failureReason
-                    ) == true
-                ) {
-                    listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                    if (!isAuthenticationCurrent(listener)) return
+            if (attempt.handleRetry(
+                    failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId),
+                    restartPredicate, skipTimeout.toLong(),
+                    stop = {
+                        selfCanceled = true
+                        cancellationSignal?.cancel()
+                    },
+                    restart = { authenticateInternal(biometricCryptoObject, listener, restartPredicate) }
+                )) return
+
+            if (failureReason == AuthenticationFailureReason.SENSOR_FAILED ||
+                failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED
+            ) {
+                if (!isAuthenticationCurrent(listener)) return
+                lockout()
+                failureReason = AuthenticationFailureReason.LOCKED_OUT
+            }
+            listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
+            if (!isAuthenticationCurrent(listener)) return
+            postCancelTask(listener) {
+                if (cancellationSignal?.isCanceled == false) {
                     selfCanceled = true
-                    cancellationSignal?.cancel()
-                    ExecutorHelper.postDelayed({
-                        authenticateInternal(biometricCryptoObject, listener, restartPredicate)
-                    }, skipTimeout.toLong())
-                } else {
-                    if (mutableListOf(
-                            AuthenticationFailureReason.SENSOR_FAILED,
-                            AuthenticationFailureReason.AUTHENTICATION_FAILED
-                        ).contains(failureReason)
-                    ) {
-                        if (!isAuthenticationCurrent(listener)) return
-                        lockout()
-                        failureReason = AuthenticationFailureReason.LOCKED_OUT
-                    }
-                    listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                    if (!isAuthenticationCurrent(listener)) return
-                    postCancelTask(listener) {
-                        if (cancellationSignal?.isCanceled == false) {
-                            selfCanceled = true
-                            listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                            cancelAuthentication(listener)
-                        }
-                    }
+                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
+                    cancelAuthentication(listener)
                 }
+            }
         }
 
         override fun onAuthenticationHelp(code: Int, message: CharSequence?) {
+            if (!attempt.acceptsFeedback()) return
             if (message.isNullOrBlank()) return
             d("$name.onAuthenticationHelp: $code-$message")
             listener?.onHelp(message)
@@ -260,14 +245,12 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
 
         override fun onAuthenticationSucceeded(crypto: BiometricCryptoObject) {
             d("$name.onAuthenticationSucceeded")
-            val tmp = System.currentTimeMillis()
-            if (tmp - errorTs <= skipTimeout || tmp - authCallTimestamp.get() <= skipTimeout)
-                return
-            errorTs = tmp
+            if (!attempt.claimSuccess()) return
             listener?.onSuccess(tag(), crypto)
         }
 
         override fun onAuthenticationFailed() {
+            if (!attempt.acceptsFeedback()) return
             d("$name.onAuthenticationFailed: ")
             listener?.onFailure(tag(), AuthenticationFailureReason.AUTHENTICATION_FAILED, null)
         }

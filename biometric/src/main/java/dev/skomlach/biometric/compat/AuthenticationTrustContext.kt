@@ -9,6 +9,16 @@ internal object AuthenticationTrustContext {
     private const val BEHAVIOR = "biometric.internal.trust.behavior_authorizer"
     private const val SUPPLEMENTAL = "biometric.internal.trust.supplemental"
     private const val ENROLLMENT = "biometric.internal.trust.enrollment"
+    private const val PROVIDER_ENROLLMENT = "is_enrollment"
+
+    /** A provider flag alone must never turn a LegacyBiometric sign-in into setup. */
+    fun hasConsistentOperation(request: Bundle?, snapshot: Bundle?): Boolean {
+        if (request == null) return snapshot == null
+        val enrollment = snapshot?.getBoolean(BundleBuilder.ENROLL, false) == true
+        if (request.containsKey(BundleBuilder.ENROLL) && request.get(BundleBuilder.ENROLL) != enrollment) return false
+        if (!request.containsKey(BundleBuilder.ENROLL) && enrollment) return false
+        return !request.containsKey(PROVIDER_ENROLLMENT) || request.get(PROVIDER_ENROLLMENT) == enrollment
+    }
 
     fun snapshot(source: Bundle?): Bundle? = source?.let {
         Bundle(it).apply {
@@ -23,7 +33,7 @@ internal object AuthenticationTrustContext {
         bundle.putBoolean(SUPPLEMENTAL, supplemental)
         bundle.putBoolean(ENROLLMENT, enrollment)
         bundle.putBoolean(BundleBuilder.ENROLL, enrollment)
-        bundle.putBoolean("is_enrollment", enrollment)
+        bundle.putBoolean(PROVIDER_ENROLLMENT, enrollment)
     }
 
     fun permits(bundle: Bundle?, profile: SoftwareBiometricSecurityProfile, trustedCapture: Boolean): Boolean {

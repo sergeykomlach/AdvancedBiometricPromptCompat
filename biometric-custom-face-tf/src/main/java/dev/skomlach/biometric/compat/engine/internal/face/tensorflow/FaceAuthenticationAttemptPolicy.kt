@@ -28,7 +28,8 @@ internal fun evaluateFaceAuthenticationAttempt(
     maximumDistance: Float,
     requiredConsecutiveMatches: Int
 ): FaceAuthenticationAttempt {
-    if (candidateId == null || !distance.isFinite() || distance < 0f || distance >= maximumDistance) {
+    if (candidateId.isNullOrBlank() || !maximumDistance.isFinite() ||
+        !distance.isFinite() || distance < 0f || distance >= maximumDistance) {
         return FaceAuthenticationAttempt(
             FaceAuthenticationAttemptOutcome.RETRY,
             FaceAuthenticationAttemptState()

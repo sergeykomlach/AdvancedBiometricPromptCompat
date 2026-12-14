@@ -46,14 +46,10 @@ internal class VoiceAutoCaptureController(
         onOutcome = ::onCaptureOutcome
     )
 
-    fun shouldAutoCapture(): Boolean = session.shouldAutoCapture()
-
     fun isReadyToStartAuth(): Boolean = session.isReadyToStartAuth()
 
     fun start() {
-        if (!shouldAutoCapture()) {
-            return
-        }
+        if (disposed.get()) return
         session.start()
         startNextAttempt()
     }
@@ -76,7 +72,7 @@ internal class VoiceAutoCaptureController(
             return
         }
         Vibro.start()
-        orchestrator.start()
+        orchestrator.start(session.captureDeadlineMs)
     }
 
     private fun onCaptureOutcome(outcome: VoiceCaptureOutcome) {

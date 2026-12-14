@@ -50,11 +50,35 @@ class BehaviorManagerSecurityTest {
     private class Result : AbstractSoftwareBiometricManager.AuthenticationCallback() {
         var successes = 0
         var errors = 0
+        var cancellations = 0
+        override fun onAuthenticationCancelled() { cancellations++ }
         override fun onAuthenticationSucceeded(result: AbstractSoftwareBiometricManager.AuthenticationResult?) { successes++ }
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) { errors++ }
     }
 
     @After fun cleanup() { cancel.cancel(); flag.set(originalFlag); shadowOf(Looper.getMainLooper()).idle() }
+
+    @Test fun replacementCancelsDelayedResultWithoutDetachingTheNextRequest() {
+        val enrolled = sample("alpha")
+        val tasks = ArrayDeque<Runnable>()
+        val manager = manager(enrolled, Executor { tasks.addLast(it) })
+        val first = Result()
+        val second = Result()
+        val replacement = CancellationSignal()
+        manager.authenticate(null, 0, cancel, first, null, prepared(enrolled))
+        tasks.removeFirst().run() // First success is queued on the result handler.
+        manager.authenticate(null, 0, replacement, second, null, prepared(enrolled))
+        // Leave the second capture queued while the first cancellation is delivered.
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, first.cancellations)
+        cancel.cancel()
+        replacement.cancel()
+        while (tasks.isNotEmpty()) tasks.removeFirst().run()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertEquals(1, first.cancellations)
+        assertEquals(1, second.cancellations)
+        assertEquals(0, first.successes + first.errors + second.successes + second.errors)
+    }
 
     @Test fun realManagerUsesSealedSampleInsteadOfSubstitutedRawInput() {
         val enrolled = sample("alpha")

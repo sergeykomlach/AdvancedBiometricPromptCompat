@@ -218,7 +218,6 @@ class SamsungFaceUnlockModule @SuppressLint("WrongConstant") constructor(listene
                 ) { view ->
                     synchronized(this@SamsungFaceUnlockModule) {
                         if (!isAuthenticationActive(listener) || cancellationSignal.isCanceled) return@synchronized
-                        authCallTimestamp.set(System.currentTimeMillis())
                         try {
                             it.authenticate(
                                 crypto,
@@ -261,17 +260,14 @@ class SamsungFaceUnlockModule @SuppressLint("WrongConstant") constructor(listene
         private val cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
     ) : SemBioFaceManager.AuthenticationCallback() {
-        private var errorTs = 0L
+        private val attempt = NativeAttempt(listener, cancellationSignal)
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)
         private var selfCanceled = false
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
             if (!isAuthenticationCurrent(listener)) return
             d("$name.onAuthenticationError: $errMsgId-$errString")
-            val tmp = System.currentTimeMillis()
-            if (tmp - errorTs <= skipTimeout)
-                return
-            errorTs = tmp
+            if (!attempt.claimError()) return
             var failureReason = AuthenticationFailureReason.UNKNOWN
             when (if (errMsgId < 1000) errMsgId else errMsgId % 1000) {
                 FACE_ERROR_HW_UNAVAILABLE, FACE_ERROR_CAMERA_UNAVAILABLE, FACE_ERROR_IDENTIFY_FAILURE_BROKEN_DATABASE, FACE_ERROR_CAMERA_FAILURE -> failureReason =
@@ -324,47 +320,36 @@ class SamsungFaceUnlockModule @SuppressLint("WrongConstant") constructor(listene
                     return
                 }
             }
-            if (restartCauseTimeout(failureReason)) {
-                selfCanceled = true
-                cancellationSignal?.cancel()
-                ExecutorHelper.postDelayed({
-                    authenticateInternal(biometricCryptoObject, listener, restartPredicate)
-                }, skipTimeout.toLong())
-            } else
-                if (failureReason == AuthenticationFailureReason.TIMEOUT || restartPredicate?.invoke(
-                        failureReason
-                    ) == true
-                ) {
-                    listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                    if (!isAuthenticationCurrent(listener)) return
+            if (attempt.handleRetry(
+                    failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId),
+                    restartPredicate, skipTimeout.toLong(),
+                    stop = {
+                        selfCanceled = true
+                        cancellationSignal?.cancel()
+                    },
+                    restart = { authenticateInternal(biometricCryptoObject, listener, restartPredicate) }
+                )) return
+
+            if (failureReason == AuthenticationFailureReason.SENSOR_FAILED ||
+                failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED
+            ) {
+                if (!isAuthenticationCurrent(listener)) return
+                lockout()
+                failureReason = AuthenticationFailureReason.LOCKED_OUT
+            }
+            listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
+            if (!isAuthenticationCurrent(listener)) return
+            postCancelTask(listener) {
+                if (cancellationSignal?.isCanceled == false) {
                     selfCanceled = true
-                    cancellationSignal?.cancel()
-                    ExecutorHelper.postDelayed({
-                        authenticateInternal(biometricCryptoObject, listener, restartPredicate)
-                    }, skipTimeout.toLong())
-                } else {
-                    if (mutableListOf(
-                            AuthenticationFailureReason.SENSOR_FAILED,
-                            AuthenticationFailureReason.AUTHENTICATION_FAILED
-                        ).contains(failureReason)
-                    ) {
-                        if (!isAuthenticationCurrent(listener)) return
-                        lockout()
-                        failureReason = AuthenticationFailureReason.LOCKED_OUT
-                    }
-                    listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                    if (!isAuthenticationCurrent(listener)) return
-                    postCancelTask(listener) {
-                        if (cancellationSignal?.isCanceled == false) {
-                            selfCanceled = true
-                            listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                            cancelAuthentication(listener)
-                        }
-                    }
+                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
+                    cancelAuthentication(listener)
                 }
+            }
         }
 
         override fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?) {
+            if (!attempt.acceptsFeedback()) return
             if (helpString.isNullOrBlank()) return
             d("$name.onAuthenticationHelp: $helpMsgId-$helpString")
             listener?.onHelp(helpString)
@@ -372,10 +357,7 @@ class SamsungFaceUnlockModule @SuppressLint("WrongConstant") constructor(listene
 
         override fun onAuthenticationSucceeded(result: SemBioFaceManager.AuthenticationResult?) {
             d("$name.onAuthenticationSucceeded: $result; Crypto=${result?.cryptoObject}")
-            val tmp = System.currentTimeMillis()
-            if (tmp - errorTs <= skipTimeout || tmp - authCallTimestamp.get() <= skipTimeout)
-                return
-            errorTs = tmp
+            if (!attempt.claimSuccess()) return
             listener?.onSuccess(
                 tag(),
                 BiometricCryptoObject(
@@ -387,6 +369,7 @@ class SamsungFaceUnlockModule @SuppressLint("WrongConstant") constructor(listene
         }
 
         override fun onAuthenticationFailed() {
+            if (!attempt.acceptsFeedback()) return
             d("$name.onAuthenticationFailed: ")
             onAuthenticationError(FACE_ERROR_UNABLE_TO_PROCESS, null)
         }

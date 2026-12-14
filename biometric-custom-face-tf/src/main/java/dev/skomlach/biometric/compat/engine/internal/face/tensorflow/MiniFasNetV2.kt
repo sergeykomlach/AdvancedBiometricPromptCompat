@@ -10,7 +10,7 @@ import kotlin.math.abs
 internal const val MINI_FAS_NET_INPUT_SIZE = 80
 internal const val MINI_FAS_NET_MAX_SPOOF_SCORE = 0.085f
 internal const val MINI_FAS_NET_GPU_SCORE_TOLERANCE = 0.0001f
-private const val FACE_CROP_SCALE = 2.7
+internal const val MINI_FAS_NET_CROP_SCALE = 2.7
 private const val PROBABILITY_SUM_TOLERANCE = 0.001f
 
 internal fun createMiniFasNetCrop(bitmap: Bitmap, face: Rect): Bitmap? {
@@ -30,12 +30,15 @@ internal fun miniFasNetCropBounds(face: Rect, frameWidth: Int, frameHeight: Int)
 
     val width = face.width().toDouble()
     val height = face.height().toDouble()
-    val scale = minOf(FACE_CROP_SCALE, (frameWidth - 1) / width, (frameHeight - 1) / height)
+    val scale = miniFasNetCropScale(face, frameWidth, frameHeight)
     val horizontal = cropAxis(face.left, width, width * scale, frameWidth - 1)
     val vertical = cropAxis(face.top, height, height * scale, frameHeight - 1)
     // The source crop includes its last pixel. Android Rect uses exclusive right and bottom edges.
     return Rect(horizontal.first, vertical.first, horizontal.last + 1, vertical.last + 1)
 }
+
+internal fun miniFasNetCropScale(face: Rect, frameWidth: Int, frameHeight: Int): Double =
+    minOf(MINI_FAS_NET_CROP_SCALE, (frameWidth - 1).toDouble() / face.width(), (frameHeight - 1).toDouble() / face.height())
 
 /** Preserve the publisher's scaled rectangle when shifting it at an edge. */
 private fun cropAxis(start: Int, size: Double, scaledSize: Double, lastPixel: Int): IntRange {

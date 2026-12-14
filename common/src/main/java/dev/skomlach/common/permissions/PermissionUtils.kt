@@ -25,11 +25,9 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
-import android.os.Build
 import android.os.Build.VERSION
 import android.os.Process
 import android.provider.Settings
-import androidx.annotation.RequiresApi
 import androidx.collection.LruCache
 import androidx.core.app.AppOpsManagerCompat
 import androidx.core.app.NotificationManagerCompat
@@ -38,20 +36,15 @@ import androidx.core.content.PermissionChecker
 import dev.skomlach.common.contextprovider.AndroidContext.appContext
 import dev.skomlach.common.logging.LogCat.logError
 import dev.skomlach.common.logging.LogCat.logException
-import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.misc.Utils
 
 class PermissionUtils internal constructor() {
 
     companion object {
-        private val appOpCache = LruCache<String, Boolean>(10)
         private val permissionDefinitions = LruCache<String, PermissionInfo>(32)
 
         @JvmField
         var INSTANCE = PermissionUtils()
-        private var isAllowedOverlayPermissionFlag: Boolean? = null
-        private var isAllowedUsageStatPermissionFlag: Boolean? = null
-
     }
 
     /**
@@ -107,7 +100,10 @@ class PermissionUtils internal constructor() {
                     permission == Manifest.permission.READ_EXTERNAL_STORAGE)
             )
                 continue
-            if (!isPermissionExistsInTheSystem(permission)) {
+            if (permission != Manifest.permission.SYSTEM_ALERT_WINDOW &&
+                permission != Manifest.permission.PACKAGE_USAGE_STATS &&
+                !isPermissionExistsInTheSystem(permission)
+            ) {
                 continue
             }
             if (!isPermissionGranted(permission)) {
@@ -151,7 +147,13 @@ class PermissionUtils internal constructor() {
         ) == PermissionChecker.PERMISSION_GRANTED
 
         try {
-            val permissionToOp = AppOpCompatConstants.getAppOpFromPermission(permission)
+            // Read every time. Revocation can precede any watcher notification.
+            val specialOp = when (permission) {
+                Manifest.permission.SYSTEM_ALERT_WINDOW -> AppOpCompatConstants.OPSTR_SYSTEM_ALERT_WINDOW
+                Manifest.permission.PACKAGE_USAGE_STATS -> AppOpCompatConstants.OPSTR_GET_USAGE_STATS
+                else -> null
+            }
+            val permissionToOp = specialOp ?: AppOpCompatConstants.getAppOpFromPermission(permission)
 
             // No associated app-op => treat as normal permission.
             if (permissionToOp.isNullOrEmpty()) {
@@ -161,18 +163,16 @@ class PermissionUtils internal constructor() {
             }
 
             // APPOP-only permission: check AppOps (maybe denied even if no runtime prompt exists).
-            if (isAppOpPermission(permission)) {
-                val mode = getAppOpModeCompat(permissionToOp)
-                var appOpAllowed = mode == AppOpsManagerCompat.MODE_ALLOWED
-                val appOpIgnored = mode == AppOpsManagerCompat.MODE_IGNORED
-                val cached = appOpCache[permission]
-                if (appOpIgnored && cached != null) {
-                    appOpAllowed = cached
-                } else {
-                    appOpCache.put(permission, appOpAllowed)
+            if (specialOp != null || isAppOpPermission(permission)) {
+                return when (getAppOpModeCompat(permissionToOp)) {
+                    AppOpsManager.MODE_ALLOWED -> true
+                    AppOpsManager.MODE_DEFAULT -> when (permission) {
+                        Manifest.permission.SYSTEM_ALERT_WINDOW -> Settings.canDrawOverlays(appContext)
+                        Manifest.permission.PACKAGE_USAGE_STATS -> runtimeGranted()
+                        else -> false
+                    }
+                    else -> false
                 }
-                logError("PermissionUtils.isPermissionGranted - appOp permission - $permission - $permissionToOp - mode=$mode - allowed=$appOpAllowed")
-                return appOpAllowed
             }
 
             // Dangerous/runtime permission: rely ONLY on runtime grant state.
@@ -180,13 +180,10 @@ class PermissionUtils internal constructor() {
             val granted = runtimeGranted()
             logError("PermissionUtils.isPermissionGranted - dangerous permission - $permission - $permissionToOp - $granted")
             return granted
-        } catch (t: Throwable) {
-            logException(t)
+        } catch (error: Exception) {
+            logException(error)
+            return false
         }
-
-        val granted = runtimeGranted()
-        logError("PermissionUtils.isPermissionGranted - fallback - $permission - $granted")
-        return granted
     }
 
     /**
@@ -276,19 +273,10 @@ class PermissionUtils internal constructor() {
             val notificationChannel =
                 notificationManager.getNotificationChannel(channelId) ?: return true
 
-            return if (VERSION.SDK_INT >= 28) {
-                logError(
-                    "PermissionUtils.NotificationGroup " + notificationChannel.group + ":" + notificationManager.getNotificationChannelGroup(
-                        notificationChannel.group
-                    )?.isBlocked + "; NotificationChannel " + channelId + ":" + notificationChannel.importance
-                )
-                notificationManager.getNotificationChannelGroup(notificationChannel.group)?.isBlocked == true || notificationChannel.importance != NotificationManager.IMPORTANCE_NONE
-            } else {
-                logError(
-                    "PermissionUtils.NotificationChannel " + channelId + ":" + notificationChannel.importance
-                )
-                notificationChannel.importance != NotificationManager.IMPORTANCE_NONE
-            }
+            if (notificationChannel.importance == NotificationManager.IMPORTANCE_NONE) return false
+            val groupId = notificationChannel.group
+            VERSION.SDK_INT < 28 || groupId == null ||
+                notificationManager.getNotificationChannelGroup(groupId)?.isBlocked != true
         } catch (e: Throwable) {
             logException(e)
             false
@@ -296,80 +284,10 @@ class PermissionUtils internal constructor() {
     }
 
     val isAllowedOverlayPermission: Boolean
-        get() {
-            if (VERSION.SDK_INT >= 19 && isAllowedOverlayPermissionFlag != null) {
-                return isAllowedOverlayPermissionFlag == true || isOverlayGrantedUseCheckOp
-            }
-            try {
-                return isOverlayGrantedUseCheckOp.also { isAllowedOverlayPermissionFlag = it }
-            } finally {
-                if (VERSION.SDK_INT >= 19) {
-                    startWatchingByPermission(
-                        Manifest.permission.SYSTEM_ALERT_WINDOW
-                    ) {
-                        isAllowedOverlayPermissionFlag = isOverlayGrantedUseCheckOp
-                    }
-                }
-            }
-        }
-    private val isOverlayGrantedUseCheckOp: Boolean
-        get() {
-            return if (VERSION.SDK_INT >= 23) {
-                hasSelfPermissions(Manifest.permission.SYSTEM_ALERT_WINDOW) || Settings.canDrawOverlays(
-                    appContext
-                )
-            } else {
-                hasSelfPermissions(Manifest.permission.SYSTEM_ALERT_WINDOW)
-            }
-        }
-
-    @RequiresApi(Build.VERSION_CODES.KITKAT)
-    private fun startWatchingByPermission(permission: String, runnable: Runnable) {
-        if (isAppOpPermission(permission)) {
-            try {
-                val permissionToOp = AppOpCompatConstants.getAppOpFromPermission(permission) ?: ""
-                val appOpsManager =
-                    appContext.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-                val pkgName = appContext.packageName
-                appOpsManager.startWatchingMode(
-                    (permissionToOp),
-                    pkgName
-                ) { op, packageName ->
-                    if (permissionToOp == op && pkgName == packageName) {
-                        logError("PermissionUtils.onOpChanged - $op - $packageName")
-                        //https://stackoverflow.com/a/40649631
-                        ExecutorHelper.handler.postDelayed(runnable, 250)
-                    }
-                }
-            } catch (e: Throwable) {
-                logException(e)
-            }
-        }
-    }
+        get() = isPermissionGranted(Manifest.permission.SYSTEM_ALERT_WINDOW)
 
     val isAllowedPermissionForUsageStat: Boolean
-        get() {
-            if (VERSION.SDK_INT >= 23 && isAllowedUsageStatPermissionFlag != null) {
-                return isAllowedUsageStatPermissionFlag == true || isUsageStatGrantedUseCheckOp
-            }
-            try {
-                return isUsageStatGrantedUseCheckOp.also { isAllowedUsageStatPermissionFlag = it }
-            } finally {
-                if (VERSION.SDK_INT >= 23) {
-                    startWatchingByPermission(
-                        Manifest.permission.PACKAGE_USAGE_STATS
-                    ) { isAllowedUsageStatPermissionFlag = isUsageStatGrantedUseCheckOp }
-                }
-            }
-        }
-    private val isUsageStatGrantedUseCheckOp: Boolean
-        get() {
-            return if (VERSION.SDK_INT < 23) {
-                hasSelfPermissions(Manifest.permission.GET_TASKS)
-            } else {
-                hasSelfPermissions(Manifest.permission.PACKAGE_USAGE_STATS)
-            }
-        }
+        get() = isPermissionGranted(Manifest.permission.PACKAGE_USAGE_STATS)
 
     fun appOpPermissionsCheck(opCode: String, uid: Int, pkg: String): Int {
         return try {

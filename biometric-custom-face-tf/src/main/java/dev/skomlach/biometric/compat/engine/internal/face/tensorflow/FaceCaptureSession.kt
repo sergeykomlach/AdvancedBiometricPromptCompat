@@ -4,7 +4,7 @@ import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 
 private const val MULTIPLE_FACES_HINT_DELAY_MS = 250L
 
-internal enum class FaceCaptureGap { NO_FACE, AMBIGUOUS_ENROLLMENT, MULTIPLE_ENROLLMENT_FACES }
+internal enum class FaceCaptureGap { NO_FACE, AMBIGUOUS_FACES, MULTIPLE_FACES }
 
 /** One capture attempt plus continuity epochs; a gap also invalidates in-flight inference. */
 internal class FaceCaptureSession(val operation: SoftwareBiometricWorkSession) {
@@ -17,9 +17,9 @@ internal class FaceCaptureSession(val operation: SoftwareBiometricWorkSession) {
 
     @Synchronized fun acquireFrame(): Long? {
         multipleFacesSinceMs = null
-        if (pendingGap == FaceCaptureGap.MULTIPLE_ENROLLMENT_FACES) {
+        if (pendingGap == FaceCaptureGap.MULTIPLE_FACES) {
             // A clear frame cancels the queued hint even if the busy worker cannot process it.
-            pendingGap = FaceCaptureGap.AMBIGUOUS_ENROLLMENT
+            pendingGap = FaceCaptureGap.AMBIGUOUS_FACES
         }
         if (!operation.isActive || framePending || authenticationTicket != null) return null
         framePending = true
@@ -27,13 +27,14 @@ internal class FaceCaptureSession(val operation: SoftwareBiometricWorkSession) {
         return generation
     }
 
-    fun enqueueEnrollmentFrame(
+    fun enqueueDetectedFrame(
         detectedFaceCount: Int,
+        singleFaceRequired: Boolean,
         nowMs: Long,
         onDiscontinuity: () -> Unit,
         submit: (Long) -> Unit
     ): Boolean {
-        if (detectedFaceCount == 1) return enqueueFrame(submit)
+        if (detectedFaceCount == 1 || (!singleFaceRequired && detectedFaceCount > 1)) return enqueueFrame(submit)
         val resetPending = if (detectedFaceCount > 1) pauseForMultipleFaces(nowMs) else discontinue()
         if (resetPending) onDiscontinuity()
         return false
@@ -59,8 +60,8 @@ internal class FaceCaptureSession(val operation: SoftwareBiometricWorkSession) {
     @Synchronized private fun pauseForMultipleFaces(nowMs: Long): Boolean {
         val startedAt = multipleFacesSinceMs ?: nowMs.also { multipleFacesSinceMs = it }
         val gap = if (nowMs - startedAt >= MULTIPLE_FACES_HINT_DELAY_MS) {
-            FaceCaptureGap.MULTIPLE_ENROLLMENT_FACES
-        } else FaceCaptureGap.AMBIGUOUS_ENROLLMENT
+            FaceCaptureGap.MULTIPLE_FACES
+        } else FaceCaptureGap.AMBIGUOUS_FACES
         return recordGap(gap)
     }
 

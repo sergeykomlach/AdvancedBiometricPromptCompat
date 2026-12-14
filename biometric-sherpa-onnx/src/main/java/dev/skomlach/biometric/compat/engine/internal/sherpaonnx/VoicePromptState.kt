@@ -22,6 +22,7 @@ internal sealed interface VoicePromptState {
     data object Timeout : VoicePromptState
 
     data object Lockout : VoicePromptState
+    data object Unavailable : VoicePromptState
 }
 
 internal enum class VoiceRetryReason {

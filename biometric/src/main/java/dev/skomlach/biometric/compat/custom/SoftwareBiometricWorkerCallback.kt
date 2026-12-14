@@ -11,6 +11,11 @@ class SoftwareBiometricWorkerCallback(
     private val onTerminal: () -> Unit = {},
     private val enqueue: (() -> Unit) -> Unit
 ) : AbstractSoftwareBiometricManager.AuthenticationCallback() {
+    companion object {
+        // Library-only terminal outcome. Keep it outside the platform/vendor error range.
+        const val ERROR_LIVENESS_REJECTED = -1001
+    }
+
     init {
         session.bindRevocationDelivery {
             enqueue {

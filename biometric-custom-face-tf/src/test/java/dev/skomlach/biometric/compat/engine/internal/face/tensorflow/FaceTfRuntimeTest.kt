@@ -3,7 +3,9 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
@@ -11,6 +13,31 @@ import java.util.concurrent.TimeUnit
 
 class FaceTfRuntimeTest {
     private val gpu = FaceTfInferenceThread("FaceTfRuntimeTestGpu")
+
+    @Test fun gpuScratchIsWipedAfterSuccessFailureOrCancellationWithoutChangingCpuInput() {
+        val input = ByteBuffer.allocateDirect(8).putFloat(1f).putFloat(2f)
+        val scratch = FloatArray(2)
+        val output = floatArrayOf(3f)
+        gpu.call {
+            val result = withFaceGpuBuffers(input, scratch, { values ->
+                assertTrue(values.contentEquals(floatArrayOf(1f, 2f)))
+                output
+            }) { it.single() }
+            assertEquals(3f, result, 0f)
+            assertTrue(scratch.all { it == 0f } && output.all { it == 0f })
+            assertThrows(IllegalStateException::class.java) {
+                withFaceGpuBuffers(input, scratch, { error("native failure") }) { it.single() }
+            }
+            assertTrue(scratch.all { it == 0f })
+            output[0] = 42f
+            assertThrows(java.util.concurrent.CancellationException::class.java) {
+                withFaceGpuBuffers(input, scratch, { output }) { throw java.util.concurrent.CancellationException() }
+            }
+            assertTrue(scratch.all { it == 0f } && output.all { it == 0f })
+            assertEquals(1f, input.getFloat(0), 0f)
+            assertEquals(2f, input.getFloat(4), 0f)
+        }
+    }
 
     @Test
     fun slowGpuStartupLeavesCpuReadyAndRetirementDisposesTheLateModel() {

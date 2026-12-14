@@ -67,6 +67,25 @@ class VoiceSampleBatchTest {
         val samples = VoiceSample.fromBundleSamples(extras)
 
         assertEquals(5, samples.size)
+        assertTrue(VoiceSample.fromRequest(extras).isEmpty())
+    }
+
+    @Test
+    fun incompleteRequestNeverFallsBackToOneSampleOrMicrophone() {
+        val extras = Bundle().apply {
+            putInt(VOICE_EXTRA_SAMPLE_RATE, 16_000)
+            putInt(VOICE_EXTRA_SAMPLE_COUNT, 3)
+        }
+        assertTrue(hasVoiceInput(extras))
+        extras.putFloatArray("$VOICE_EXTRA_PCM_FLOAT.0", usablePcm())
+        assertTrue(VoiceSample.fromRequest(extras).isEmpty())
+        assertEquals(1, VoiceSample.fromBundleSamples(extras).size)
+        extras.putFloatArray("$VOICE_EXTRA_PCM_FLOAT.2", usablePcm(2))
+        assertTrue(VoiceSample.fromRequest(extras).isEmpty())
+        extras.putFloatArray("$VOICE_EXTRA_PCM_FLOAT.1", usablePcm(1))
+        assertEquals(3, VoiceSample.fromRequest(extras).size)
+        extras.putFloatArray("$VOICE_EXTRA_PCM_FLOAT.2", FloatArray(16_000 * 12 + 1))
+        assertTrue(VoiceSample.fromRequest(extras).isEmpty())
     }
 
     @Test

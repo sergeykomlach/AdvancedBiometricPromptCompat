@@ -49,11 +49,7 @@ internal class VoicePromptDelegate(
             host.callbacks.onFailure(problem)
             return
         }
-        if (controller.shouldAutoCapture()) {
-            controller.start()
-        } else {
-            host.callbacks.onReady(null)
-        }
+        controller.start()
     }
 
     override fun cancel() {
@@ -73,7 +69,8 @@ internal class VoicePromptDelegate(
         return SoftwarePromptStatus(
             primaryText = primaryMessage,
             secondaryText = secondaryMessage,
-            terminal = state == VoicePromptState.Timeout || state == VoicePromptState.Lockout,
+            terminal = state == VoicePromptState.Timeout || state == VoicePromptState.Lockout ||
+                state == VoicePromptState.Unavailable,
             persistent = state is VoicePromptState.EnrollInstruction || state is VoicePromptState.AuthInstruction ||
                 state == VoicePromptState.Listening || state == VoicePromptState.SpeechDetected
         )

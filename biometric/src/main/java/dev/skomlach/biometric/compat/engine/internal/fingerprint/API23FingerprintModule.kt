@@ -184,7 +184,6 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
 
                 d("$name.authenticate:  Crypto=$crypto")
                 // Occasionally, an NPE will bubble up out of FingerprintManager.authenticate
-                authCallTimestamp.set(System.currentTimeMillis())
                 it.authenticate(
                     crypto,
                     signalObject,
@@ -211,7 +210,7 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
         private val cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
     ) : FingerprintManager.AuthenticationCallback() {
-        private var errorTs = 0L
+        private val attempt = NativeAttempt(listener, cancellationSignal)
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)
         private var selfCanceled = false
@@ -223,10 +222,7 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
             val code = if (errMsgId < 1000) errMsgId else errMsgId % 1000
             if (lockoutPending && code != FingerprintManager.FINGERPRINT_ERROR_USER_CANCELED) return
             d("$name.onAuthenticationError: $errMsgId-$errString")
-            val tmp = System.currentTimeMillis()
-            if (!lockoutPending && tmp - errorTs <= skipTimeout)
-                return
-            errorTs = tmp
+            if (!lockoutPending && !attempt.claimError()) return
             var failureReason = AuthenticationFailureReason.UNKNOWN
             when (code) {
                 FingerprintManager.FINGERPRINT_ERROR_NO_FINGERPRINTS -> failureReason =
@@ -326,33 +322,23 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
 
         private fun handleFailure(failureReason: AuthenticationFailureReason, errMsgId: Int, errString: CharSequence?) {
             if (!isAuthenticationCurrent(listener)) return
-            if (restartCauseTimeout(failureReason)) {
-                selfCanceled = true
-                cancellationSignal?.cancel()
-                ExecutorHelper.postDelayed({
-                    authenticateInternal(biometricCryptoObject, listener, restartPredicate)
-                }, skipTimeout.toLong())
-            } else
-                if (failureReason == AuthenticationFailureReason.TIMEOUT || restartPredicate?.invoke(
-                        failureReason
-                    ) == true
-                ) {
-                    listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                    if (!isAuthenticationCurrent(listener)) return
-                    selfCanceled = true
-                    cancellationSignal?.cancel()
-                    ExecutorHelper.postDelayed({
-                        authenticateInternal(biometricCryptoObject, listener, restartPredicate)
-                    }, skipTimeout.toLong())
-                } else {
-                    when (failureReason) {
-                        AuthenticationFailureReason.SENSOR_FAILED,
-                        AuthenticationFailureReason.AUTHENTICATION_FAILED -> recordLockout(permanent = false) {
-                            reportTerminalFailure(AuthenticationFailureReason.LOCKED_OUT, errMsgId, errString)
-                        }
-                        else -> reportTerminalFailure(failureReason, errMsgId, errString)
-                    }
+            if (attempt.handleRetry(
+                    failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId),
+                    restartPredicate, skipTimeout.toLong(),
+                    stop = {
+                        selfCanceled = true
+                        cancellationSignal?.cancel()
+                    },
+                    restart = { authenticateInternal(biometricCryptoObject, listener, restartPredicate) }
+                )) return
+
+            when (failureReason) {
+                AuthenticationFailureReason.SENSOR_FAILED,
+                AuthenticationFailureReason.AUTHENTICATION_FAILED -> recordLockout(permanent = false) {
+                    reportTerminalFailure(AuthenticationFailureReason.LOCKED_OUT, errMsgId, errString)
                 }
+                else -> reportTerminalFailure(failureReason, errMsgId, errString)
+            }
         }
 
         private fun reportTerminalFailure(reason: AuthenticationFailureReason, errorCode: Int, message: CharSequence?) {
@@ -370,6 +356,7 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
 
         @Deprecated("Deprecated in Java")
         override fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?) {
+            if (!attempt.acceptsFeedback()) return
             if (lockoutPending) return
             if (helpString.isNullOrBlank()) return
             d("$name.onAuthenticationHelp: $helpMsgId-$helpString")
@@ -380,10 +367,7 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
         override fun onAuthenticationSucceeded(result: FingerprintManager.AuthenticationResult?) {
             if (lockoutPending || !isAuthenticationActive(listener)) return
             d("$name.onAuthenticationSucceeded: $result; Crypto=${result?.cryptoObject}")
-            val tmp = System.currentTimeMillis()
-            if (tmp - errorTs <= skipTimeout || tmp - authCallTimestamp.get() <= skipTimeout)
-                return
-            errorTs = tmp
+            if (!attempt.claimSuccess()) return
             listener?.onSuccess(
                 tag(),
                 BiometricCryptoObject(
@@ -396,6 +380,7 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
 
         @Deprecated("Deprecated in Java")
         override fun onAuthenticationFailed() {
+            if (!attempt.acceptsFeedback()) return
             if (lockoutPending) return
             d("$name.onAuthenticationFailed: ")
             listener?.onFailure(tag(), AuthenticationFailureReason.AUTHENTICATION_FAILED, null)

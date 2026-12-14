@@ -66,8 +66,10 @@ data class TensorFlowFaceConfig(
     // AUTO prefers verified FP32 GPU inference. CPU_ONLY skips GPU preparation.
     val backendPreference: TensorFlowBackendPreference = TensorFlowBackendPreference.AUTO,
     val antiSpoofingMode: AntiSpoofingMode = AntiSpoofingMode.AUTO,
+    // Together these flags enable the former high-end policy across all device classes.
     val allowAdaptiveDeviceTuning: Boolean = true,
     val strictPolicyOnModernDevices: Boolean = true,
+    // Retained for compatibility. A slower device no longer reduces authentication requirements.
     val relaxedPolicyOnLowEndDevices: Boolean = true,
     @FloatRange(from = 0.0, to = 45.0)
     val maxHeadAngleX: Float = 22f,
@@ -160,6 +162,7 @@ data class TensorFlowFaceConfig(
         require(antiSpoofingScoreThreshold in 0f..1f) {
             "antiSpoofingScoreThreshold must be in 0..1"
         }
+        require(antiSpoofingMinFramesToDecide > 0) { "antiSpoofingMinFramesToDecide must be > 0" }
         require(antiSpoofingWindowSize >= antiSpoofingMinFramesToDecide) {
             "antiSpoofingWindowSize must be >= antiSpoofingMinFramesToDecide"
         }

@@ -9,6 +9,9 @@ internal class FaceTemplateCache<T>(
     private var cached: Snapshot<T>? = null
 
     @Synchronized
+    fun clear(): T? = cached?.value.also { cached = null }
+
+    @Synchronized
     fun snapshot(): T {
         // Read first, including on cache hits: a failed protected-storage read must propagate.
         val payload = readPayload()

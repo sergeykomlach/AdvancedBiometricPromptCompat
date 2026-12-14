@@ -77,6 +77,13 @@ class BiometricPublicApiContractTest {
     }
 
     @Test
+    fun emptyCryptoWrapperHasNoBinding() {
+        val empty = BiometricCryptoObject()
+        assertEquals(CryptoSecurityLevel.NONE, empty.cryptoSecurityLevel)
+        assertEquals(CryptoSecurityLevel.NONE, AuthenticationResult(BiometricType.BIOMETRIC_FACE, empty).cryptoSecurityLevel)
+    }
+
+    @Test
     fun authenticationResultDefaultsCryptoSecurityLevelFromCryptoObject() {
         val cryptoObject = BiometricCryptoObject(
             cryptoSecurityLevel = CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND

@@ -19,6 +19,7 @@
 
 package dev.skomlach.biometric.compat.engine.core
 
+import android.os.Bundle
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricCryptoObject
@@ -37,6 +38,7 @@ import dev.skomlach.biometric.compat.engine.core.interfaces.onStatus
 import dev.skomlach.biometric.compat.engine.core.interfaces.onTerminalFailure
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
+import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.misc.ExecutorHelper
 import java.util.Collections
@@ -180,6 +182,7 @@ object Core {
         restartPredicate: RestartPredicate? = RestartPredicatesImpl.defaultPredicate(),
         allowCryptoFallback: Boolean = false,
         selectedModules: List<BiometricModule>? = null,
+        softwareExtras: Bundle? = null,
         appFlowDecryption: AppFlowDecryption? = null,
         dispatchCryptoPreparation: (Runnable) -> Unit = ExecutorHelper::startOnBackground,
         isActive: () -> Boolean = { true },
@@ -193,11 +196,11 @@ object Core {
             if (!isActive() || !canStart()) return
             if (ownedPurpose == null) {
                 startRequest(null, module, listener, restartPredicate, isActive = isActive, canStart = canStart,
-                    selectedRoute = selectedModules != null)
+                    selectedRoute = selectedModules != null, softwareExtras = softwareExtras)
             } else {
                 val keyName = "BiometricModule${module.tag()}"
                 startRequest(null, module, listener, restartPredicate, isActive, keyName,
-                    canStart = canStart, dispatchCryptoPreparation = dispatchCryptoPreparation,
+                    canStart = canStart, dispatchCryptoPreparation = dispatchCryptoPreparation, softwareExtras = softwareExtras,
                     selectedRoute = selectedModules != null) {
                     val appFlow = !module.isUserAuthCanByUsedWithCrypto ||
                         ownedPurpose.requiresAppFlowDecryption(appFlowDecryption)
@@ -231,6 +234,7 @@ object Core {
         isActive: () -> Boolean = { true },
         cryptoKeyName: String? = null,
         selectedRoute: Boolean = false,
+        softwareExtras: Bundle? = null,
         canStart: () -> Boolean = { true },
         dispatchCryptoPreparation: (Runnable) -> Unit = ExecutorHelper::startOnBackground,
         prepare: (() -> BiometricCryptoObject)? = null
@@ -238,7 +242,7 @@ object Core {
         val signal = CancellationSignal()
         val owner = ModuleRequestOwner()
         val consumer = AtomicReference(listener)
-        val runtime = (module as? dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule)?.runtime
+        val runtime = (module as? SoftwareBiometricModule)?.runtime
         fun ownsRequest() = owner.isCurrent() && !signal.isCanceled && runtime?.isRetired != true && isActive()
         val onProviderRetired: ((AuthenticationListener) -> Unit)? = if (runtime != null) {
             { retiredConsumer ->
@@ -276,9 +280,8 @@ object Core {
             if (!canLaunch()) return
             val appFlow = prepare != null &&
                 prepared?.cryptoSecurityLevel == CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND
-            if (prepared != null) {
-                consumer.compareAndSet(listener, listener.withPreparedCryptoObject(prepared, appFlow))
-            }
+            // Only the operation owned by this request can establish crypto binding.
+            consumer.compareAndSet(listener, listener.withPreparedCryptoObject(prepared, appFlow))
             val requestListener = ModuleFeedbackListener(
                 null, module.tag(), owner, cancelRequest = { cancelAuthentication(module, signal) },
                 consumer = consumer,
@@ -286,7 +289,12 @@ object Core {
                 isActive = { !signal.isCanceled && runtime?.isRetired != true && isActive() }
             )
             try {
-                module.authenticate(if (appFlow) null else prepared, signal, requestListener, restartPredicate)
+                val providerCrypto = if (appFlow) null else prepared
+                if (selectedRoute && module is SoftwareBiometricModule) {
+                    module.authenticateWithExtras(providerCrypto, signal, requestListener, restartPredicate, softwareExtras)
+                } else {
+                    module.authenticate(providerCrypto, signal, requestListener, restartPredicate)
+                }
             } catch (error: Exception) {
                 BiometricLoggerImpl.e(error)
                 try {
@@ -393,7 +401,7 @@ object Core {
 
     @JvmSynthetic
     internal fun AuthenticationListener?.withPreparedCryptoObject(
-        biometricCryptoObject: BiometricCryptoObject,
+        biometricCryptoObject: BiometricCryptoObject?,
         appFlow: Boolean
     ): AuthenticationListener? {
         val delegate = this ?: return null
@@ -410,7 +418,9 @@ object Core {
                 moduleTag: Int,
                 resultCryptoObject: BiometricCryptoObject?
             ) {
-                if ((appFlow && biometricCryptoObject.hasSinglePrimitive()) ||
+                if (biometricCryptoObject == null) {
+                    delegate.onSuccess(moduleTag, null)
+                } else if ((appFlow && biometricCryptoObject.hasSinglePrimitive()) ||
                     biometricCryptoObject.matchesPrimitive(resultCryptoObject)
                 ) {
                     delegate.onSuccess(moduleTag, biometricCryptoObject)

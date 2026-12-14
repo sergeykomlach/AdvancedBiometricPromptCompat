@@ -95,6 +95,19 @@ class TensorFlowFacePreflightTest {
     }
 
     @Test
+    fun enrollmentRequiresTheConfiguredCaptureSourceToo() {
+        assertEquals(
+            TensorFlowFacePreflightIssue.UNTRUSTED_CAPTURE_PROVIDER,
+            resolveTensorFlowFacePreflightIssue(
+                isHardwareDetected = true, usesRealCameraProvider = false,
+                isCameraBlocked = false, isCameraInUse = false,
+                isEnrolling = true, hasEnrolledBiometric = false,
+                requireRealCameraProvider = true
+            )
+        )
+    }
+
+    @Test
     fun resolveTensorFlowFacePreflightIssueRejectsInjectedProviderWhenRequired() {
         assertEquals(
             TensorFlowFacePreflightIssue.UNTRUSTED_CAPTURE_PROVIDER,

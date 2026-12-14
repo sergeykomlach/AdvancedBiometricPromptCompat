@@ -1,8 +1,39 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
+import java.nio.ByteBuffer
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
+
+/** Run only after the native call returns. The next capture can reuse the allocation. */
+internal fun clearFaceInput(pixels: IntArray, input: ByteBuffer) {
+    pixels.fill(0)
+    input.clear()
+    while (input.remaining() >= Long.SIZE_BYTES) input.putLong(0L)
+    while (input.hasRemaining()) input.put(0)
+    input.rewind()
+}
+
+/** GPU adapters own the scratch array and readback copy. The CPU may still need the input. */
+internal inline fun <T> withFaceGpuBuffers(
+    input: ByteBuffer,
+    scratch: FloatArray,
+    infer: (FloatArray) -> FloatArray,
+    consume: (FloatArray) -> T
+): T {
+    try {
+        input.rewind()
+        input.asFloatBuffer().get(scratch)
+        val output = infer(scratch)
+        try {
+            return consume(output)
+        } finally {
+            output.fill(0f)
+        }
+    } finally {
+        scratch.fill(0f)
+    }
+}
 
 /** A native model stays on the thread that created it. */
 internal class FaceTfInferenceThread(name: String) {

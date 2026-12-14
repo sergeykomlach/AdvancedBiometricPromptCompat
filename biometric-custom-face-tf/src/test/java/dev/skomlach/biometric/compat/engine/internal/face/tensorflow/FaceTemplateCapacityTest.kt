@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.graphics.RectF
 import dev.skomlach.common.storage.SharedPreferenceProvider
 import org.junit.Assert.assertEquals
@@ -18,6 +19,21 @@ import java.util.concurrent.ConcurrentMap
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], manifest = Config.NONE)
 class FaceTemplateCapacityTest {
+    @Test fun legacyModelRejectsWrongSizeBeforeReadingAnyPixels() {
+        val model = TFLiteObjectDetectionAPIModel::class.java.getDeclaredConstructor()
+            .apply { isAccessible = true }.newInstance()
+        TFLiteObjectDetectionAPIModel::class.java.getDeclaredField("inputSize")
+            .apply { isAccessible = true }.setInt(model, 112)
+        for (width in listOf(111, 113)) {
+            val frame = Bitmap.createBitmap(width, 112, Bitmap.Config.ARGB_8888)
+            try {
+                assertTrue(model.recognizeImage(frame, false).isEmpty())
+            } finally {
+                frame.recycle()
+            }
+        }
+    }
+
     @Test fun fullStoreRejectsANewIdBeforeWritingAndAllowsAReplacement() {
         val context = RuntimeEnvironment.getApplication()
         val prefs = context.getSharedPreferences("face-capacity-test", Context.MODE_PRIVATE)

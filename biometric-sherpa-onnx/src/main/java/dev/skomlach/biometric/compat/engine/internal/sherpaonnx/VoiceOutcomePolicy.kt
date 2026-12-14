@@ -8,6 +8,7 @@ internal data class VoiceOutcomeProgress(
 internal sealed interface VoiceOutcomeDecision {
     data class Retry(val progress: VoiceOutcomeProgress) : VoiceOutcomeDecision
     data class Lockout(val progress: VoiceOutcomeProgress) : VoiceOutcomeDecision
+    data object RecorderUnavailable : VoiceOutcomeDecision
 }
 
 internal class VoiceOutcomePolicy(
@@ -19,6 +20,9 @@ internal class VoiceOutcomePolicy(
         rejection: VoiceCaptureDecision,
         nowMs: Long
     ): VoiceOutcomeDecision {
+        if (rejection.rejectReason == VoiceCaptureRejectReason.RECORDER_FAILURE) {
+            return VoiceOutcomeDecision.RecorderUnavailable
+        }
         val nextProgress = VoiceOutcomeProgress(
             suspiciousCaptureAttempts = if (shouldCountTowardsAutoCaptureLockout(rejection)) {
                 progress.suspiciousCaptureAttempts + 1
@@ -41,7 +45,6 @@ internal class VoiceOutcomePolicy(
 
 internal fun shouldCountTowardsAutoCaptureLockout(decision: VoiceCaptureDecision): Boolean {
     return when (decision.rejectReason) {
-        VoiceCaptureRejectReason.RECORDER_FAILURE -> true
         VoiceCaptureRejectReason.QUALITY_ISSUE -> {
             decision.hadSpeechActivity && decision.qualityIssue in AUTO_CAPTURE_LOCKOUT_QUALITY_ISSUES
         }

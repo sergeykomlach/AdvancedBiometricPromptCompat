@@ -4,6 +4,37 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FaceChallengePolicyTest {
+    @Test fun everyStepRequiresMovementEvenForLongChallenges() {
+        for (nonce in 0L..100L) {
+            val challenge = generateFaceChallenge(nonce, 4)
+            assertEquals(4, challenge.size)
+            assertEquals(false, challenge.zipWithNext().any { (a, b) -> a == b })
+        }
+    }
+
+    @Test fun waitingAndTransitionFramesDoNotConsumeAttemptsAtAnyFrameRate() {
+        for (interval in listOf(16L, 40L, 100L, 200L)) {
+            val timer = FaceChallengeStepTimer()
+            timer.restart(0L)
+            for (time in 0L..1_800L step interval) {
+                timer.observeRejectedPose(FaceChallengeAction.LEFT, if (time < 1_000L) 0f else -7f, 12f, time)
+            }
+            assertEquals(0, timer.rejectedAttempts)
+            for (time in 2_000L..3_200L step interval) {
+                timer.observeRejectedPose(FaceChallengeAction.LEFT, 12f, 12f, time)
+            }
+            assertEquals(1, timer.rejectedAttempts)
+            timer.observeRejectedPose(FaceChallengeAction.LEFT, 0f, 12f, 3_500L)
+            timer.observeRejectedPose(FaceChallengeAction.LEFT, 12f, 12f, 3_600L)
+            timer.observeRejectedPose(FaceChallengeAction.LEFT, 12f, 12f, 4_000L)
+            assertEquals(2, timer.rejectedAttempts)
+            timer.restart(4_100L, previous = FaceChallengeAction.RIGHT)
+            timer.observeRejectedPose(FaceChallengeAction.LEFT, 12f, 12f, 4_150L)
+            timer.observeRejectedPose(FaceChallengeAction.LEFT, 12f, 12f, 4_600L)
+            assertEquals(0, timer.rejectedAttempts)
+        }
+    }
+
     @Test
     fun `same session nonce produces the same challenge sequence`() {
         val first = generateFaceChallenge(sessionNonce = 42L, length = 3)

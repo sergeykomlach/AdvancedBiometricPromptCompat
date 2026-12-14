@@ -60,7 +60,13 @@ class FaceAuthenticationAttemptPolicyTest {
             )
             assertEquals(FaceAuthenticationAttemptOutcome.RETRY, attempt.outcome)
         }
-        assertEquals(FaceAuthenticationAttemptOutcome.RETRY,
-            evaluateFaceAuthenticationAttempt(FaceAuthenticationAttemptState(), null, 0.1f, 0.3f, 1).outcome)
+        for (id in listOf(null, "", "   ")) {
+            assertEquals(FaceAuthenticationAttemptOutcome.RETRY,
+                evaluateFaceAuthenticationAttempt(FaceAuthenticationAttemptState(), id, 0.1f, 0.3f, 1).outcome)
+        }
+        for (limit in listOf(Float.NaN, Float.POSITIVE_INFINITY)) {
+            assertEquals(FaceAuthenticationAttemptOutcome.RETRY,
+                evaluateFaceAuthenticationAttempt(FaceAuthenticationAttemptState(), "face", 0.1f, limit, 1).outcome)
+        }
     }
 }

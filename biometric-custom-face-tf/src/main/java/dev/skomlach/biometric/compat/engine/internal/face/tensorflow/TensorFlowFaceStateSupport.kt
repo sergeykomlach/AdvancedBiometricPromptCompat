@@ -1,6 +1,7 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import android.content.res.AssetManager
+import org.json.JSONException
 import org.json.JSONObject
 import java.util.UUID
 
@@ -31,16 +32,27 @@ internal fun requireIntelFaceProfileMetadata(template: JSONObject) {
     }
 }
 
+// Android JSON parser errors may contain parts of a decrypted profile. Never propagate the cause.
+internal fun parseFaceTemplates(jsonString: String?): JSONObject = try {
+    if (jsonString == null) JSONObject() else JSONObject(jsonString)
+} catch (_: JSONException) {
+    throw JSONException("Invalid face profile data")
+}
+
 private fun readFaceEnrollmentIds(jsonString: String?, validate: (JSONObject) -> Unit): Set<String> {
-    if (jsonString == null) return emptySet()
-    val templates = JSONObject(jsonString)
+    val templates = parseFaceTemplates(jsonString)
     val ids = sortedSetOf<String>()
     val keys = templates.keys()
     while (keys.hasNext()) {
         val id = keys.next()
+        require(id.isNotBlank()) { "Missing stored face enrollment ID" }
         // Do not accept partially corrupt entries as a complete enrollment snapshot.
         val template = requireNotNull(templates.optJSONObject(id)) { "Invalid stored face enrollment entry" }
-        validate(template)
+        try {
+            validate(template)
+        } catch (_: JSONException) {
+            throw JSONException("Invalid stored face enrollment entry")
+        }
         ids.add(id)
     }
     return ids
@@ -68,7 +80,7 @@ internal fun countRegisteredTemplates(jsonString: String?): Int {
     }
 }
 
-// A stored but unreadable legacy record still requires independent confirmation to replace it.
+// Even an unreadable legacy record warrants a re-enrollment hint when no Intel profile exists.
 internal fun hasLegacyFaceEnrollmentState(payload: String?): Boolean = payload != null &&
     runCatching { JSONObject(payload).length() != 0 }.getOrDefault(true)
 

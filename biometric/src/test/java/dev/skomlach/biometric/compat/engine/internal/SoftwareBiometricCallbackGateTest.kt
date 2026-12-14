@@ -34,6 +34,16 @@ class SoftwareBiometricCallbackGateTest {
         assertTrue(gate.tryHelp("Look at the camera"))
     }
 
+    @Test fun aNewChallengeStepIsImmediateButDuplicateAndStaleStepsStaySuppressed() {
+        assertTrue(gate.tryHelp("Center"))
+        now = 50
+        assertTrue(gate.tryHelp("Turn left", stepChanged = true))
+        assertFalse(gate.tryHelp("Turn left", stepChanged = true))
+        assertFalse(gate.tryHelp("Move closer"))
+        sessions.start()
+        assertFalse(gate.tryHelp("Turn right", stepChanged = true))
+    }
+
     @Test fun suppressionOfHelpNeverSuppressesSuccessOrError() {
         assertTrue(gate.tryHelp("Look at the camera"))
         assertFalse(gate.tryHelp("Look at the camera"))

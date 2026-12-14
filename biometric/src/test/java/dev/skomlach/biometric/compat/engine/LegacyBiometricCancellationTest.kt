@@ -41,6 +41,46 @@ import org.junit.Test
 
 class LegacyBiometricCancellationTest {
 
+    @Test fun directAuthenticationWithoutCryptoCannotClaimProviderCryptoOrHardwareBinding() {
+        val method = BiometricMethod.FINGERPRINT_API23
+        val module = RecordingModule(method.id)
+        val results = RecordingLegacyListener()
+        withTestModules(mapOf(BiometricModuleKey.hardware(method) to module)) {
+            for (providerResult in listOf(BiometricCryptoObject(),
+                BiometricCryptoObject(cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")))) {
+                LegacyBiometric.authenticate(null, null, listOf(BiometricType.BIOMETRIC_FINGERPRINT), results, null)
+                module.listener!!.onSuccess(module.tag(), providerResult)
+            }
+            assertEquals(2, results.successes.size)
+            results.successes.forEach {
+                assertNull(it.cryptoObject)
+                assertEquals(dev.skomlach.biometric.compat.CryptoSecurityLevel.NONE, it.cryptoSecurityLevel)
+            }
+        }
+    }
+
+    @Test fun trustFailureReleasesDirectRequestBeforeListenerRetries() {
+        val method = BiometricMethod.FINGERPRINT_API23
+        val module = RecordingModule(method.id)
+        val results = object : RecordingLegacyListener() {
+            fun start() = LegacyBiometric.authenticate(null, null, listOf(BiometricType.BIOMETRIC_FINGERPRINT), this, null)
+            override fun onFailure(result: AuthenticationResult) {
+                super.onFailure(result)
+                if (failures.size == 1) start()
+            }
+        }
+        withTestModules(mapOf(BiometricModuleKey.hardware(method) to module)) {
+            results.start()
+            val old = module.listener!!
+            old.onFailure(module.tag(), AuthenticationFailureReason.INSUFFICIENT_TRUST, null)
+            assertEquals(2, module.starts)
+            old.onSuccess(module.tag(), null)
+            module.listener!!.onSuccess(module.tag(), null)
+            assertEquals(1, results.successes.size)
+            assertEquals(AuthenticationFailureReason.INSUFFICIENT_TRUST, results.failures.single().reason)
+        }
+    }
+
     @Test
     fun `prepared built in fingerprint owns the launch if USB becomes ready afterwards`() {
         val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT

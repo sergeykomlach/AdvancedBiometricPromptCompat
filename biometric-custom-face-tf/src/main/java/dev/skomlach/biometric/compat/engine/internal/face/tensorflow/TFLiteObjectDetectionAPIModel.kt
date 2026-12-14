@@ -25,6 +25,7 @@ import android.graphics.RectF
 import android.util.Base64
 import android.util.Pair
 import dev.skomlach.common.storage.editProtected
+import dev.skomlach.common.storage.runProtectedStorageMaintenance
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
 import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 import dev.skomlach.biometric.custom.face.tf.BuildConfig
@@ -65,7 +66,7 @@ internal fun intelMatchNeedsCpu(
         abs(distance - (maximumDistance + mismatchGrace)) <= INTEL_GPU_EMBEDDING_TOLERANCE ||
         nextDistance - distance <= 2 * INTEL_GPU_EMBEDDING_TOLERANCE
 
-private fun faceEmbeddingDistance(first: FloatArray, second: FloatArray): Float {
+internal fun faceEmbeddingDistance(first: FloatArray, second: FloatArray): Float {
     var squared = 0f
     for (i in first.indices) {
         val delta = first[i] - second[i]
@@ -91,6 +92,7 @@ class TFLiteObjectDetectionAPIModel private constructor(
         private const val MAX_REGISTERED_TEMPLATES = 32
         private const val MAX_DEBUG_CROP_BASE64_CHARS = 512 * 1024
         private const val MAX_TEMPLATE_NAME_LENGTH = 80
+        private const val PENDING_LEGACY_CLEANUP = "legacy_cleanup_ids"
         private val templateStorageLock = Any()
 
         internal fun hasLegacyStoredTemplates(): Boolean =
@@ -101,24 +103,60 @@ class TFLiteObjectDetectionAPIModel private constructor(
 
         internal fun deleteIntelStoredTemplates(name: String?) = deleteStoredTemplates(name, FaceEmbeddingSpace.INTEL)
 
-        private fun deleteStoredTemplates(name: String?, space: FaceEmbeddingSpace) {
+        /** Called after setup publishes its exact IDs, and on later snapshots after an interruption. */
+        internal fun hasPendingLegacyCleanup(): Boolean =
+            getProtectedPreferences(INTEL_STORAGE_NAME).contains(PENDING_LEGACY_CLEANUP)
+
+        internal fun retireLegacyTemplates() {
+            runProtectedStorageMaintenance({ LogCat.logError("FaceTF", "Legacy template cleanup deferred") }) {
+                synchronized(templateStorageLock) {
+                    val intel = getProtectedPreferences(INTEL_STORAGE_NAME)
+                    val pending = intel.getStringSet(PENDING_LEGACY_CLEANUP, null) ?: return@synchronized
+                    val ids = try {
+                        readIntelFaceEnrollmentIds(intel.getString(REGISTERED_TEMPLATES_PREF_KEY, null))
+                    } catch (_: Exception) {
+                        // An incomplete or unreadable replacement never authorizes deletion.
+                        return@synchronized
+                    }
+                    if (pending.none { it in ids && SoftwareBiometricEnrollmentVisibility.isVisible(it) }) {
+                        return@synchronized
+                    }
+                    // Remove templates first. Interruption leaves an idempotent cleanup to retry.
+                    deleteStoredTemplates(null, FaceEmbeddingSpace.LEGACY, templatesOnly = true)
+                    intel.editProtected { remove(PENDING_LEGACY_CLEANUP) }
+                }
+            }
+        }
+
+        private fun deleteStoredTemplates(name: String?, space: FaceEmbeddingSpace, templatesOnly: Boolean = false) {
             synchronized(templateStorageLock) {
                 val prefs = getProtectedPreferences(space.storageName)
                 val cleanLegacyDebugCrops = space == FaceEmbeddingSpace.LEGACY && BuildConfig.DEBUG
                 val templates = if (name == null && !cleanLegacyDebugCrops) JSONObject() else {
                     val stored = prefs.getString(REGISTERED_TEMPLATES_PREF_KEY, null)
                     if (name == null) runCatching { JSONObject(stored ?: "{}") }.getOrDefault(JSONObject())
-                    else JSONObject(stored ?: "{}")
+                    else parseFaceTemplates(stored)
                 }
                 val removed = if (name == null) {
                     prefs.editProtected {
-                        if (space == FaceEmbeddingSpace.LEGACY) clear()
-                        else remove(REGISTERED_TEMPLATES_PREF_KEY)
+                        if (space == FaceEmbeddingSpace.LEGACY && !templatesOnly) clear()
+                        else {
+                            remove(REGISTERED_TEMPLATES_PREF_KEY)
+                            if (space == FaceEmbeddingSpace.INTEL) remove(PENDING_LEGACY_CLEANUP)
+                        }
                     }
                     templates.keys().asSequence().mapNotNull(templates::optJSONObject).toList()
                 } else {
                     val entry = templates.remove(name) as? JSONObject
-                    prefs.editProtected { putString(REGISTERED_TEMPLATES_PREF_KEY, templates.toString()) }
+                    val pending = if (space == FaceEmbeddingSpace.INTEL)
+                        prefs.getStringSet(PENDING_LEGACY_CLEANUP, null) else null
+                    prefs.editProtected {
+                        putString(REGISTERED_TEMPLATES_PREF_KEY, templates.toString())
+                        if (pending != null && name in pending) {
+                            if (pending.size == 1) remove(PENDING_LEGACY_CLEANUP)
+                            else putStringSet(PENDING_LEGACY_CLEANUP, pending - name)
+                        }
+                    }
                     listOfNotNull(entry)
                 }
                 if (cleanLegacyDebugCrops) removed.forEach { rec ->
@@ -256,14 +294,12 @@ class TFLiteObjectDetectionAPIModel private constructor(
             val gpu = object : EmbeddingModel {
                 private val values = FloatArray(INTEL_INPUT_SIZE * INTEL_INPUT_SIZE * 3)
 
-                override fun infer(input: ByteBuffer, output: Array<FloatArray>): Boolean {
-                    input.rewind()
-                    input.asFloatBuffer().get(values)
-                    val embedding = compiled.infer(values)
-                    check(space.prepareEmbedding(embedding)) { "Invalid Intel GPU embedding" }
-                    embedding.copyInto(output[0])
-                    return true
-                }
+                override fun infer(input: ByteBuffer, output: Array<FloatArray>): Boolean =
+                    withFaceGpuBuffers(input, values, compiled::infer) { embedding ->
+                        check(space.prepareEmbedding(embedding)) { "Invalid Intel GPU embedding" }
+                        embedding.copyInto(output[0])
+                        true
+                    }
 
                 override fun close() = compiled.close()
             }
@@ -308,22 +344,26 @@ class TFLiteObjectDetectionAPIModel private constructor(
     private fun decodeTemplates(jsonString: String?): HashMap<String?, SimilarityClassifier.Recognition?> {
         val map = HashMap<String?, SimilarityClassifier.Recognition?>()
         try {
-            val jsonObjectRoot = if (jsonString == null) JSONObject() else JSONObject(jsonString)
+            val jsonObjectRoot = parseFaceTemplates(jsonString)
             val keys = jsonObjectRoot.keys()
             while (keys.hasNext() && map.size < MAX_REGISTERED_TEMPLATES) {
                 val name = keys.next()
                 try {
+                    if (embeddingSpace == FaceEmbeddingSpace.INTEL) require(name.isNotBlank())
                     val jsonObject = jsonObjectRoot.getJSONObject(name)
                     val recognition = json2recognition(jsonObject)
                     map[name] = recognition
-                } catch (e: Throwable) {
-                    LogCat.logException(e)
+                } catch (_: Exception) {
+                    if (embeddingSpace == FaceEmbeddingSpace.INTEL) {
+                        throw ProtectedStorageUnavailableException("Invalid Intel face profile")
+                    }
+                    LogCat.logError("FaceTF", "Unreadable legacy template")
                 }
             }
         } catch (error: ProtectedStorageUnavailableException) {
             throw error
-        } catch (e: Throwable) {
-            LogCat.logException(e)
+        } catch (_: JSONException) {
+            throw ProtectedStorageUnavailableException("Invalid face profile storage")
         }
         LogCat.log(javaClass.simpleName, "registered: size ${map.size}")
         return map
@@ -473,7 +513,7 @@ class TFLiteObjectDetectionAPIModel private constructor(
             val safeName = sanitizeName(name)
             val sharedPreferences = getProtectedPreferences(embeddingSpace.storageName)
             val jsonString = sharedPreferences.getString(REGISTERED_TEMPLATES_PREF_KEY, null)
-            val jsonObjectRoot = if (jsonString == null) JSONObject() else JSONObject(jsonString)
+            val jsonObjectRoot = parseFaceTemplates(jsonString)
             if (!replaceExisting && jsonObjectRoot.has(safeName)) return false
             val size = jsonObjectRoot.length()
             val canRegister = when {
@@ -485,8 +525,20 @@ class TFLiteObjectDetectionAPIModel private constructor(
             }
             if (!canRegister) throw FaceTemplateCapacityException()
             jsonObjectRoot.put(safeName, recognition2json(rec))
+            // Only a staged setup has a subsequent publication event. A raw model write
+            // or an update of a previously published ID cannot authorize a migration.
+            val retireLegacy = embeddingSpace == FaceEmbeddingSpace.INTEL &&
+                !SoftwareBiometricEnrollmentVisibility.isVisible(safeName) && try {
+                    getProtectedPreferences(STORAGE_NAME).contains(REGISTERED_TEMPLATES_PREF_KEY)
+                } catch (_: ProtectedStorageUnavailableException) {
+                    true // Retry cleanup after the old store becomes readable.
+                }
             sharedPreferences.editProtected {
                 putString(REGISTERED_TEMPLATES_PREF_KEY, jsonObjectRoot.toString())
+                if (retireLegacy) {
+                    putStringSet(PENDING_LEGACY_CLEANUP,
+                        sharedPreferences.getStringSet(PENDING_LEGACY_CLEANUP, null).orEmpty() + safeName)
+                }
             }
             return true
         }
@@ -530,7 +582,7 @@ class TFLiteObjectDetectionAPIModel private constructor(
         bitmap: Bitmap,
         storeExtra: Boolean
     ): MutableList<SimilarityClassifier.Recognition> {
-        if (embeddingSpace == FaceEmbeddingSpace.INTEL && (bitmap.width != inputSize || bitmap.height != inputSize)) {
+        if (bitmap.width != inputSize || bitmap.height != inputSize) {
             return mutableListOf()
         }
         bitmap.getPixels(
@@ -578,7 +630,9 @@ class TFLiteObjectDetectionAPIModel private constructor(
         var recognitionId = "unknown"
         var label: String? = "face"
 
-        val templates = registered
+        // Enrollment checks continuity against its first frame. Avoid decrypting and
+        // matching every prior Intel profile on every enrollment frame.
+        val templates = if (storeExtra && embeddingSpace == FaceEmbeddingSpace.INTEL) emptyMap() else registered
         var nearest = findNearest(embeddings[0], templates)
         if (inference.backend == TfBackend.GPU && nearest != null &&
             intelMatchNeedsCpu(nearest.distance, nearest.nextDistance, maximumDistance, mismatchGrace)) {
@@ -601,6 +655,14 @@ class TFLiteObjectDetectionAPIModel private constructor(
         return recognitions
     }
 
+    @Synchronized internal fun clearCaptureData() {
+        clearFaceInput(intValues, imgData)
+        embeddings.forEach { it.fill(0f) }
+        templateCache.clear()?.values?.forEach { recognition ->
+            (recognition?.extra as? Array<*>)?.forEach { (it as? FloatArray)?.fill(0f) }
+        }
+    }
+
     @Synchronized fun close() {
         val interpreter = synchronized(interpreterLock) {
             closed = true
@@ -610,6 +672,8 @@ class TFLiteObjectDetectionAPIModel private constructor(
             if (interpreter != null) FaceTfInference.call { interpreter.close() }
         } catch (t: Throwable) {
             LogCat.logException(t)
+        } finally {
+            clearCaptureData()
         }
     }
 }

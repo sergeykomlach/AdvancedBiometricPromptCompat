@@ -254,8 +254,8 @@ class VoiceAutoCaptureSessionTest {
         session.start(nowMs = 1_000L)
         session.onCaptureOutcome(
             VoiceCaptureOutcome.Rejected(
-                VoiceCaptureDecision(null, VoiceCaptureRejectReason.RECORDER_FAILURE,
-                    VoiceQualityIssue.SAMPLE_MISSING, false, false)
+                VoiceCaptureDecision(null, VoiceCaptureRejectReason.QUALITY_ISSUE,
+                    VoiceQualityIssue.SAMPLE_REPLAY_RISK, false, true)
             ),
             nowMs = 1_100L
         )
@@ -265,6 +265,60 @@ class VoiceAutoCaptureSessionTest {
         deliver(AuthenticationResult(BiometricType.BIOMETRIC_VOICE,
             reason = AuthenticationFailureReason.LOCKED_OUT, description = "locked"))
         assertEquals(listOf("AUTH", "LOCKOUT", "error:locked"), callback.messages)
+    }
+
+    @Test
+    fun suppliedAudioBecomesReadyOnlyWhenEnrollmentCheckAllowsStart() {
+        val callerAudio = floatArrayOf(0.25f)
+        val extras = Bundle().apply {
+            putInt(VOICE_EXTRA_SAMPLE_RATE, 16_000)
+            putFloatArray(VOICE_EXTRA_PCM_FLOAT, callerAudio)
+        }
+        val callback = RecordingCallback()
+        val session = VoiceAutoCaptureSession(false, extras, null, callback)
+        assertFalse(session.isReadyToStartAuth())
+        session.start(1000L)
+        session.start(1010L)
+        assertTrue(session.isReadyToStartAuth())
+        assertEquals(1, callback.readyCount)
+        assertFalse(session.shouldContinueCapture())
+        session.dispose()
+        assertFalse(session.isReadyToStartAuth())
+        assertEquals(0.25f, callerAudio.single(), 0f)
+    }
+
+    @Test
+    fun speechAndRepeatedShortSamplesCannotExtendDeadlineOrDeliverLateSuccess() {
+        val callback = RecordingCallback()
+        val session = VoiceAutoCaptureSession(false, null, null, callback,
+            promptMessageResolver = ::renderPrompt)
+        session.start(1000L)
+        repeat(5) { index ->
+            session.onCaptureOutcome(VoiceCaptureOutcome.Rejected(VoiceCaptureDecision(
+                null, VoiceCaptureRejectReason.INCOMPLETE_SAMPLE, VoiceQualityIssue.SAMPLE_TOO_SHORT,
+                false, true)), 6000L + 5000L * index)
+        }
+        assertFalse(session.shouldEmitTimeoutOutcome(30_999L))
+        assertTrue(session.shouldEmitTimeoutOutcome(31_000L))
+        session.onCaptureOutcome(VoiceCaptureOutcome.Accepted(validSample(7), true), 31_000L)
+        session.onCaptureOutcome(VoiceCaptureOutcome.Timeout, 31_001L)
+        assertEquals(listOf(AuthenticationFailureReason.TIMEOUT), callback.errors)
+        assertEquals(0, callback.readyCount)
+        assertFalse(session.shouldContinueCapture())
+    }
+
+    @Test
+    fun recorderFailureEndsOnceWithoutCallingLockout() {
+        val callback = RecordingCallback()
+        val session = VoiceAutoCaptureSession(false, null, null, callback,
+            promptMessageResolver = ::renderPrompt, onCaptureLockout = { error("Unexpected lockout") })
+        session.start(1000L)
+        repeat(4) {
+            session.onCaptureOutcome(VoiceCaptureOutcome.Rejected(VoiceCaptureDecision(null,
+                VoiceCaptureRejectReason.RECORDER_FAILURE, VoiceQualityIssue.NONE, false, false)), 1100L)
+        }
+        assertEquals(listOf(AuthenticationFailureReason.HARDWARE_UNAVAILABLE), callback.errors)
+        assertFalse(session.shouldContinueCapture())
     }
 
     private fun validSample(seed: Int): FloatArray {
@@ -291,6 +345,7 @@ class VoiceAutoCaptureSessionTest {
             VoicePromptState.Matching -> VoicePromptRender("MATCHING")
             VoicePromptState.Timeout -> VoicePromptRender("TIMEOUT")
             VoicePromptState.Lockout -> VoicePromptRender("LOCKOUT")
+            VoicePromptState.Unavailable -> VoicePromptRender("UNAVAILABLE")
         }
     }
 
@@ -313,10 +368,16 @@ class VoiceAutoCaptureSessionTest {
             lastState = state
         }
 
-        override fun onReady(extras: Bundle) = Unit
+        var readyCount = 0
+        val errors = mutableListOf<AuthenticationFailureReason?>()
+
+        override fun onReady(extras: Bundle) {
+            readyCount++
+        }
 
         override fun onError(result: AuthenticationResult) {
             messages += "error:${result.description}"
+            errors += result.reason
         }
 
         override fun isPromptActive(): Boolean = true

@@ -30,12 +30,16 @@ internal class SoftwareBiometricCallbackGate(
     }
 
     @Synchronized
-    fun tryHelp(message: CharSequence?): Boolean {
+    fun tryHelp(message: CharSequence?, stepChanged: Boolean = false): Boolean {
         if (!canDispatch()) return false
         val text = message?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         val now = elapsedRealtime()
         lastHelpAt?.let {
-            val interval = if (text == lastMessage) 2_000L else 250L
+            val interval = when {
+                text == lastMessage -> 2_000L
+                stepChanged -> 0L
+                else -> 250L
+            }
             if (now - it < interval) return false
         }
         lastMessage = text

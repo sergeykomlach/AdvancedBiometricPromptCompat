@@ -67,6 +67,7 @@ class FaceEmbeddingSpaceTest {
         assertEquals(expected, readIntelFaceEnrollmentIds(valid))
         assertFalse(hasUsableIntelFaceEnrollment(valid, false))
         assertTrue(hasUsableIntelFaceEnrollment(valid, true))
+        assertFalse(hasUsableIntelFaceEnrollment(valid.replace("face_1", "  "), true))
         assertFalse(hasUsableIntelFaceEnrollment(payload(List(256) { 1.0 }, "different-model"), true))
         assertFalse(hasUsableIntelFaceEnrollment(payload(List(256) { "1.0" }, intel.modelId), true))
         assertFalse(hasUsableIntelFaceEnrollment(payload(List(256) { 0.0 }, intel.modelId), true))

@@ -5,6 +5,7 @@ import android.os.SystemClock
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
 import dev.skomlach.biometric.compat.BiometricType
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricSecurityProfile
 
 internal class VoiceAutoCaptureSession(
     private val enroll: Boolean,
@@ -65,13 +66,20 @@ internal class VoiceAutoCaptureSession(
     )
     private var terminal = false
 
-    fun shouldAutoCapture(): Boolean = !hasVoiceInput(preservedExtras)
+    var captureDeadlineMs = 0L
+        private set
 
     fun start(nowMs: Long = SystemClock.elapsedRealtime()) {
-        if (!shouldAutoCapture() || !callback.isPromptActive()) {
+        if (terminal || preparedExtras != null || captureDeadlineMs != 0L || !callback.isPromptActive()) return
+        // The delegate starts the session only after checking enrollment. Supplied PCM
+        // must wait for that same check and must never initiate microphone recording.
+        if (hasVoiceInput(preservedExtras)) {
+            preparedExtras = preservedExtras
+            callback.onReady(preservedExtras)
             return
         }
-        terminal = false
+        captureDeadlineMs = nowMs + SoftwareBiometricSecurityProfile
+            .passiveCompatibility(BiometricType.BIOMETRIC_VOICE).maxCaptureDurationMs
         progress = VoiceOutcomeProgress(
             suspiciousCaptureAttempts = 0,
             lastProgressAtMs = nowMs
@@ -80,7 +88,9 @@ internal class VoiceAutoCaptureSession(
     }
 
     fun onCaptureOutcome(outcome: VoiceCaptureOutcome, nowMs: Long) {
-        if (!callback.isPromptActive() || terminal) {
+        if (!callback.isPromptActive() || !shouldContinueCapture()) return
+        if (shouldEmitTimeoutOutcome(nowMs)) {
+            handleTimeout()
             return
         }
         when (outcome) {
@@ -92,10 +102,11 @@ internal class VoiceAutoCaptureSession(
 
     fun isReadyToStartAuth(): Boolean = preparedExtras != null
 
-    fun shouldContinueCapture(): Boolean = shouldAutoCapture() && !terminal && preparedExtras == null
+    fun shouldContinueCapture(): Boolean = captureDeadlineMs != 0L && !terminal && preparedExtras == null
 
     fun shouldEmitTimeoutOutcome(nowMs: Long): Boolean {
-        return !terminal && outcomePolicy.isTimedOut(progress.lastProgressAtMs, nowMs)
+        return shouldContinueCapture() && (nowMs >= captureDeadlineMs ||
+            outcomePolicy.isTimedOut(progress.lastProgressAtMs, nowMs))
     }
 
     fun collectedSampleCount(): Int = capturedSamples.size
@@ -139,11 +150,15 @@ internal class VoiceAutoCaptureSession(
         decision: VoiceCaptureDecision,
         nowMs: Long
     ) {
-        if (outcomePolicy.isTimedOut(progress.lastProgressAtMs, nowMs)) {
-            handleTimeout()
-            return
-        }
         when (val policyDecision = outcomePolicy.onCaptureRejected(progress, decision, nowMs)) {
+            VoiceOutcomeDecision.RecorderUnavailable -> {
+                val render = emitState(VoicePromptState.Unavailable)
+                emitTerminalError(null, AuthenticationResult(
+                    type = BiometricType.BIOMETRIC_VOICE,
+                    reason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE,
+                    description = render.primaryMessage
+                ))
+            }
             is VoiceOutcomeDecision.Retry -> {
                 progress = policyDecision.progress
                 emitState(nextInstructionState(retryReason = decision.toRetryReason()))
@@ -185,6 +200,8 @@ internal class VoiceAutoCaptureSession(
     }
 
     private fun clearTransientState() {
+        // Prepared extras have a separate copy that can still be in transit to the provider.
+        capturedSamples.forEach { it.fill(0f) }
         capturedSamples.clear()
         preparedExtras = null
         progress = VoiceOutcomeProgress(

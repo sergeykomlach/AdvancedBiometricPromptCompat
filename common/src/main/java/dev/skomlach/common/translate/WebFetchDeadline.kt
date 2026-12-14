@@ -47,19 +47,25 @@ internal class WebFetchDeadline private constructor() {
     companion object {
         private const val TIMEOUT_MILLIS = 15_000L
         private val requests = newPool("BiometricCompat-web")
+        // All four request workers may be waiting for this same cold-start lookup.
+        private val metadata = newPool("BiometricCompat-web-metadata", 2)
         private val disconnects = newPool("BiometricCompat-web-disconnect")
 
-        private fun newPool(name: String) = ThreadPoolExecutor(
-            0, 4, 5L, TimeUnit.SECONDS, SynchronousQueue(),
+        private fun newPool(name: String, limit: Int = 4) = ThreadPoolExecutor(
+            0, limit, 5L, TimeUnit.SECONDS, SynchronousQueue(),
             { task -> Thread(task, name).apply { isDaemon = true } }
         )
 
-        fun <T> run(fetch: (WebFetchDeadline) -> T): T? {
+        fun <T> run(fetch: (WebFetchDeadline) -> T): T? = run(requests, fetch)
+
+        fun <T> runMetadata(fetch: (WebFetchDeadline) -> T): T? = run(metadata, fetch)
+
+        private fun <T> run(pool: ThreadPoolExecutor, fetch: (WebFetchDeadline) -> T): T? {
             if (Looper.myLooper() == Looper.getMainLooper()) return null
             val deadline = WebFetchDeadline()
             val task = FutureTask { fetch(deadline) }
             return try {
-                requests.execute(task)
+                pool.execute(task)
                 task.get(deadline.remainingMillis().toLong(), TimeUnit.MILLISECONDS)
             } catch (_: TimeoutException) {
                 null

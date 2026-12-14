@@ -15,79 +15,85 @@ class FakeAssetProvider(
     private val assetPath: String
 ) : IFrameProvider {
 
-    private var onFrame: ((Bitmap, List<Face>) -> Unit)? = null
-    private var onError: ((Int, String) -> Unit)? = null
-    private var backgroundHandler: Handler? = null
-    private var mlKitDetector: FaceDetector? = null
-    private var isRunning = false
-    private val assetFiles = mutableListOf<String>()
-    private var currentIndex = 0
-    private var backgroundThread: HandlerThread? = null
+    private class Playback(
+        val handler: Handler,
+        val files: Array<String>,
+        val detector: FaceDetector,
+        val listener: (Bitmap, List<Face>) -> Unit
+    ) {
+        var nextIndex = 0
+    }
 
+    private var playback: Playback? = null
+
+    @Synchronized
     override fun start(
         faceDetector: FaceDetector,
         frameListener: (bitmap: Bitmap, faces: List<Face>) -> Unit,
         errorListener: (code: Int, message: String) -> Unit
     ) {
-        if (backgroundThread == null) {
-            backgroundThread = HandlerThread("FakeAssetProvider").apply {
-                start()
-                backgroundHandler = Handler(looper)
-            }
+        stop()
+        val files = try {
+            context.assets.list(assetPath)
+        } catch (error: IOException) {
+            errorListener(0, error.message ?: "Asset Error")
+            return
         }
-        this.mlKitDetector = faceDetector
-        this.onFrame = frameListener
-        this.onError = errorListener
-        this.isRunning = true
+        if (files.isNullOrEmpty()) {
+            errorListener(0, "No assets found")
+            return
+        }
 
-        try {
-            context.assets.list(assetPath)?.let { assetFiles.addAll(it) }
-            if (assetFiles.isNotEmpty()) {
-                postNextFrame()
-            } else {
-                errorListener(0, "No assets found")
-            }
-        } catch (e: IOException) {
-            errorListener(0, e.message ?: "Asset Error")
-        }
+        val thread = HandlerThread("FakeAssetProvider").apply { start() }
+        val handler = Handler(thread.looper)
+        playback = Playback(handler, files, faceDetector, frameListener)
+        postNextFrame(handler)
     }
 
-    private fun postNextFrame() {
-        if (!isRunning) return
+    @Synchronized
+    private fun postNextFrame(owner: Handler) {
+        val current = playback?.takeIf { it.handler === owner } ?: return
+        val fileName = current.files[current.nextIndex]
+        current.nextIndex = (current.nextIndex + 1) % current.files.size
+        owner.postDelayed({ detectFrame(owner, fileName) }, 500)
+    }
 
-        backgroundHandler?.postDelayed({
-            if (!isRunning) return@postDelayed
+    private fun detectFrame(owner: Handler, fileName: String) {
+        val bitmap = try {
+            context.assets.open("$assetPath/$fileName").use { BitmapFactory.decodeStream(it) }
+        } catch (_: Exception) {
+            null
+        } ?: return postNextFrame(owner)
 
-            if (currentIndex >= assetFiles.size) currentIndex = 0
-            val fileName = assetFiles[currentIndex++]
-
-            try {
-                context.assets.open("$assetPath/$fileName").use { stream ->
-                    val bitmap = BitmapFactory.decodeStream(stream)
-                    if (bitmap != null) {
-                        val inputImage = InputImage.fromBitmap(bitmap, 0)
-                        mlKitDetector?.process(inputImage)
-                            ?.addOnSuccessListener { faces ->
-                                onFrame?.invoke(bitmap, faces)
-                                postNextFrame()
-                            }
-                            ?.addOnFailureListener { postNextFrame() }
-                    } else {
-                        postNextFrame()
-                    }
+        val task = try {
+            synchronized(this) {
+                val current = playback?.takeIf { it.handler === owner } ?: return bitmap.recycle()
+                current.detector.process(InputImage.fromBitmap(bitmap, 0))
+            }
+        } catch (_: Exception) {
+            bitmap.recycle()
+            return postNextFrame(owner)
+        }
+        // ML Kit owns the bitmap until completion, even when stop() has retired its handler.
+        task.addOnCompleteListener { result ->
+            synchronized(this) {
+                val current = playback
+                if (current == null || current.handler !== owner || !result.isSuccessful) {
+                    bitmap.recycle()
+                } else {
+                    current.listener(bitmap, result.result)
                 }
-            } catch (e: Exception) {
-                postNextFrame()
+                postNextFrame(owner)
             }
-        }, 500) // 500ms delay to simulate real time and not spam the log
+        }
     }
 
+    @Synchronized
     override fun stop() {
-        isRunning = false
-        backgroundHandler?.removeCallbacksAndMessages(null)
-        backgroundHandler = null
-        backgroundThread?.quitSafely()
-        backgroundThread = null
+        val previous = playback ?: return
+        playback = null
+        previous.handler.removeCallbacksAndMessages(null)
+        previous.handler.looper.quitSafely()
     }
 
     override fun isHardwareSupported(): Boolean {

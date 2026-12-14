@@ -329,7 +329,6 @@ class AndroidIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
                 }
                 d("$name.authenticate:  Crypto=$crypto")
                 try {
-                    authCallTimestamp.set(System.currentTimeMillis())
                     it.authenticate(
                         crypto,
                         signalObject,
@@ -341,7 +340,6 @@ class AndroidIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
                 } catch (e: Throwable) {
                 }
                 try {
-                    authCallTimestamp.set(System.currentTimeMillis())
                     it.authenticate(
                         crypto,
                         signalObject,
@@ -354,7 +352,6 @@ class AndroidIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
                 } catch (e: Throwable) {
                 }
                 try {
-                    authCallTimestamp.set(System.currentTimeMillis())
                     it.authenticate(
                         crypto,
                         signalObject,
@@ -365,7 +362,6 @@ class AndroidIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
                     return
                 } catch (e: Throwable) {
                 }
-                authCallTimestamp.set(System.currentTimeMillis())
                 it.authenticate(
                     crypto,
                     signalObject,
@@ -399,17 +395,14 @@ class AndroidIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
         private val cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
     ) : IrisManager.AuthenticationCallback() {
-        private var errorTs = 0L
+        private val attempt = NativeAttempt(listener, cancellationSignal)
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)
         private var selfCanceled = false
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
             if (!isAuthenticationCurrent(listener)) return
             d("$name.onAuthenticationError: $errMsgId-$errString")
-            val tmp = System.currentTimeMillis()
-            if (tmp - errorTs <= skipTimeout)
-                return
-            errorTs = tmp
+            if (!attempt.claimError()) return
             var failureReason = AuthenticationFailureReason.UNKNOWN
             when (if (errMsgId < 1000) errMsgId else errMsgId % 1000) {
                 IRIS_ERROR_HW_UNAVAILABLE -> failureReason =
@@ -477,48 +470,37 @@ class AndroidIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
                     return
                 }
             }
-            if (restartCauseTimeout(failureReason)) {
-                selfCanceled = true
-                cancellationSignal?.cancel()
-                ExecutorHelper.postDelayed({
-                    authenticateInternal(biometricCryptoObject, listener, restartPredicate)
-                }, skipTimeout.toLong())
-            } else
-                if (failureReason == AuthenticationFailureReason.TIMEOUT || restartPredicate?.invoke(
-                        failureReason
-                    ) == true
-                ) {
-                    listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                    if (!isAuthenticationCurrent(listener)) return
-                    selfCanceled = true
-                    cancellationSignal?.cancel()
-                    ExecutorHelper.postDelayed({
-                        authenticateInternal(biometricCryptoObject, listener, restartPredicate)
-                    }, skipTimeout.toLong())
-                } else {
-                    if (mutableListOf(
-                            AuthenticationFailureReason.SENSOR_FAILED,
-                            AuthenticationFailureReason.AUTHENTICATION_FAILED
-                        ).contains(failureReason)
-                    ) {
-                        if (!isAuthenticationCurrent(listener)) return
-                        lockout()
-                        failureReason = AuthenticationFailureReason.LOCKED_OUT
-                    }
-                    listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                    if (!isAuthenticationCurrent(listener)) return
-                    postCancelTask(listener) {
+            if (attempt.handleRetry(
+                    failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId),
+                    restartPredicate, skipTimeout.toLong(),
+                    stop = {
+                        selfCanceled = true
+                        cancellationSignal?.cancel()
+                    },
+                    restart = { authenticateInternal(biometricCryptoObject, listener, restartPredicate) }
+                )) return
 
-                        if (cancellationSignal?.isCanceled == false) {
-                            selfCanceled = true
-                            listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                            cancelAuthentication(listener)
-                        }
-                    }
+            if (failureReason == AuthenticationFailureReason.SENSOR_FAILED ||
+                failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED
+            ) {
+                if (!isAuthenticationCurrent(listener)) return
+                lockout()
+                failureReason = AuthenticationFailureReason.LOCKED_OUT
+            }
+            listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
+            if (!isAuthenticationCurrent(listener)) return
+            postCancelTask(listener) {
+
+                if (cancellationSignal?.isCanceled == false) {
+                    selfCanceled = true
+                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
+                    cancelAuthentication(listener)
                 }
+            }
         }
 
         override fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?) {
+            if (!attempt.acceptsFeedback()) return
             if (helpString.isNullOrBlank()) return
             d("$name.onAuthenticationHelp: $helpMsgId-$helpString")
             listener?.onHelp(helpString)
@@ -526,10 +508,7 @@ class AndroidIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
 
         override fun onAuthenticationSucceeded(result: IrisManager.AuthenticationResult?) {
             d("$name.onAuthenticationSucceeded: $result; Crypto=${result?.cryptoObject}")
-            val tmp = System.currentTimeMillis()
-            if (tmp - errorTs <= skipTimeout || tmp - authCallTimestamp.get() <= skipTimeout)
-                return
-            errorTs = tmp
+            if (!attempt.claimSuccess()) return
             listener?.onSuccess(
                 tag(),
                 BiometricCryptoObject(
@@ -541,6 +520,7 @@ class AndroidIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
         }
 
         override fun onAuthenticationFailed() {
+            if (!attempt.acceptsFeedback()) return
             d("$name.onAuthenticationFailed: ")
             listener?.onFailure(tag(), AuthenticationFailureReason.AUTHENTICATION_FAILED, null)
         }

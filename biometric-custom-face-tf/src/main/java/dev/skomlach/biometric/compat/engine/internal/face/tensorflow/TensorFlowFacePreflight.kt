@@ -32,7 +32,7 @@ internal fun resolveTensorFlowFacePreflightIssue(
     if (!isEnrolling && !hasEnrolledBiometric) {
         return TensorFlowFacePreflightIssue.NO_ENROLLED_BIOMETRIC
     }
-    if (!isEnrolling && requireRealCameraProvider && !usesRealCameraProvider) {
+    if (requireRealCameraProvider && !usesRealCameraProvider) {
         return TensorFlowFacePreflightIssue.UNTRUSTED_CAPTURE_PROVIDER
     }
     if (requireAntiSpoofing && !antiSpoofingAvailable) {

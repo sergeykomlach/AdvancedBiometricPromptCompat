@@ -8,6 +8,7 @@ import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetector
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkerCallback
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.IFrameProvider
 import dev.skomlach.common.storage.SharedPreferenceProvider
 import org.junit.Assert.*
@@ -59,6 +60,29 @@ class FaceChallengeInvalidFrameTest {
 
     @Test fun permanentSpoofLockoutAlsoSurvivesFrameLoss() =
         assertLockoutSurvivesFrameLoss(spoof = true, permanent = true)
+
+    @Test fun firstSpoofStopsCaptureEvenIfTheFaceLeavesDuringTheAttemptWrite() = withManager { manager ->
+        val session = FaceCaptureSession(SoftwareBiometricWorkSession())
+        field("frameSession").set(manager, session)
+        field("frameTicket").set(manager, checkNotNull(session.acquireFrame()))
+        val active = field("isSessionActive").get(manager) as AtomicBoolean
+        active.set(true)
+        val errors = mutableListOf<Int>()
+        field("authCallback").set(manager, object : AbstractSoftwareBiometricManager.AuthenticationCallback() {
+            override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) { errors.add(errMsgId) }
+        })
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("face-invalid-frame", Context.MODE_PRIVATE)
+        val gap = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> session.discontinue() }
+        prefs.registerOnSharedPreferenceChangeListener(gap)
+        try {
+            managerClass.getDeclaredMethod("handleSpoofFailure").apply { isAccessible = true }.invoke(manager)
+        } finally {
+            prefs.unregisterOnSharedPreferenceChangeListener(gap)
+        }
+        assertEquals(1, prefs.getInt("failed_attempts", 0))
+        assertEquals(listOf(SoftwareBiometricWorkerCallback.ERROR_LIVENESS_REJECTED), errors)
+        assertFalse(active.get())
+    }
 
     private fun assertLockoutSurvivesFrameLoss(spoof: Boolean, permanent: Boolean = false) =
         withManager(permanentAfter = if (permanent) 1 else 3) { manager ->

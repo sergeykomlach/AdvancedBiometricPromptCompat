@@ -84,14 +84,7 @@ object LocalizationHelper {
     private val chromeVersion = ChromeUserAgentVersion()
 
     val agents: Array<String>
-        get() {
-            val engine = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion.major}.0.0.0 Safari/537.36"
-            return arrayOf(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) $engine",
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) $engine",
-                "Mozilla/5.0 (X11; Linux x86_64) $engine"
-            )
-        }
+        get() = chromeVersion.agents
 
     // V3 could persist partial instructions with no completeness marker.
     private const val PREF_NAME = "LocalizationHelperV4"
@@ -176,10 +169,8 @@ object LocalizationHelper {
             urlConnection.requestMethod = "GET"
             urlConnection.instanceFollowRedirects = false
 
-            val requestAgent = userAgent ?: run {
-                chromeVersion.refreshIfDue()
-                agents.random()
-            }
+            val requestAgent = userAgent ?: chromeVersion.agentForRequest(deadline.remainingMillis())
+            deadline.remainingMillis()
             urlConnection.setRequestProperty("User-Agent", requestAgent)
             urlConnection.connect()
 

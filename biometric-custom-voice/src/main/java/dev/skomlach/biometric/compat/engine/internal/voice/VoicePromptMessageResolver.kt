@@ -50,6 +50,10 @@ internal object VoicePromptMessageResolver {
         resourceId = R.string.biometriccompat_voice_help_lockout,
         fallback = "Voice authentication is temporarily locked"
     )
+    private val unavailable = PromptTemplate(
+        resourceId = R.string.biometriccompat_voice_help_unavailable,
+        fallback = "Voice authentication is unavailable"
+    )
     private val retryNoSpeech = PromptTemplate(
         resourceId = R.string.biometriccompat_voice_prompt_retry_no_speech,
         fallback = "No speech detected. Try the same phrase again."
@@ -112,6 +116,7 @@ internal object VoicePromptMessageResolver {
             VoicePromptState.Matching -> VoicePromptRender(matching.format(stringResolver))
             VoicePromptState.Timeout -> VoicePromptRender(timeout.format(stringResolver))
             VoicePromptState.Lockout -> VoicePromptRender(lockout.format(stringResolver))
+            VoicePromptState.Unavailable -> VoicePromptRender(unavailable.format(stringResolver))
         }
     }
 
