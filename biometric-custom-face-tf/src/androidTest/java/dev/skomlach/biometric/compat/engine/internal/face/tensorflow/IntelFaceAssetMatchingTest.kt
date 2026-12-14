@@ -82,7 +82,7 @@ class IntelFaceAssetMatchingTest {
             val count = TestPortrait.entries.size
             withIntelModel(context.assets, context.cacheDir, cpuSelection, cpuConfig) { cpu ->
                 withIntelModel(context.assets, context.cacheDir, autoSelection, config) { gpu ->
-                    awaitGpu(gpu::activeBackend)
+                    awaitGpu(FaceTfRecognitionGpu, gpu::activeBackend)
                     var largestDelta = 0f
                     for ((enrolledIndex, enrolled) in TestPortrait.entries.withIndex()) {
                         val template = "synthetic-${UUID.randomUUID()}"
@@ -144,28 +144,30 @@ class IntelFaceAssetMatchingTest {
                 }
             }
 
-            val cpu = measurePad(assets, cpuSelection, crops, cpuConfig)
-            val gpu = measurePad(assets, autoSelection, crops, config)
+            // Exercise the production threshold on the same verified GPU, without compiling
+            // a second model or changing its guard. Then replay every portrait on sticky CPU.
+            val boundary = crops.size
+            crops += boundaryProbe()
+            val sequence = crops + crops.take(boundary)
+            val cpu = measurePad(assets, cpuSelection, sequence, cpuConfig)
+            val margin = cpu.scores[boundary] - config.antiSpoofingScoreThreshold
+            assertTrue("Probe no longer covers the PAD guard: $margin",
+                margin in 0f..(MINI_FAS_NET_GPU_SCORE_TOLERANCE / 2))
+            val gpu = measurePad(assets, autoSelection, sequence, config)
             val maxDelta = cpu.scores.zip(gpu.scores).maxOf { (first, second) -> abs(first - second) }
-            Log.i(TAG, "PAD AUTO ran on GPU, CPU=$cpu, GPU=$gpu, maxScoreDelta=$maxDelta")
+            Log.i(TAG, "PAD GPU portraits=$boundary, CPU recheck margin=$margin, maxScoreDelta=$maxDelta")
             // The synthetic images exercise runtime parity without an assertion about physical liveness.
             assertEquals(TfBackend.CPU, cpu.backend)
-            assertEquals(TfBackend.GPU, gpu.backend)
+            assertEquals(TfBackend.GPU, gpu.initialBackend)
             assertTrue(cpu.backends.all { it == TfBackend.CPU })
-            assertTrue(gpu.backends.all { it == TfBackend.GPU })
+            assertTrue(gpu.backends.take(boundary).all { it == TfBackend.GPU })
             assertTrue("Managed GPU score delta $maxDelta", maxDelta < 1e-4f)
             assertEquals(cpu.decisions, gpu.decisions)
-
-            val threshold = cpu.scores.first()
-            val boundaryCpu = measurePad(assets, cpuSelection, crops, cpuConfig.copy(antiSpoofingScoreThreshold = threshold))
-            val boundaryAuto = measurePad(assets, autoSelection, crops, config.copy(antiSpoofingScoreThreshold = threshold))
-            assertEquals(TfBackend.GPU, boundaryAuto.initialBackend)
-            assertEquals(TfBackend.CPU, boundaryAuto.backend)
+            assertEquals(TfBackend.CPU, gpu.backend)
             assertTrue("The threshold frame and the following frames must run on CPU",
-                boundaryAuto.backends.all { it == TfBackend.CPU })
-            assertEquals(boundaryCpu.scores, boundaryAuto.scores)
-            assertEquals(FaceAntiSpoofingDecision.SPOOF, boundaryCpu.decisions.first())
-            assertEquals(boundaryCpu.decisions, boundaryAuto.decisions)
+                gpu.backends.drop(boundary).all { it == TfBackend.CPU })
+            assertEquals(cpu.scores.drop(boundary), gpu.scores.drop(boundary))
+            assertEquals(FaceAntiSpoofingDecision.SPOOF, gpu.decisions[boundary])
         } finally {
             crops.forEach(Bitmap::recycle)
             detector.close()
@@ -473,10 +475,23 @@ class IntelFaceAssetMatchingTest {
         }
     }
 
+    // Fixed RGB noise/ramp mixture calibrated on the pinned MiniFASNetV2 (CPU score ~0.085020).
+    private fun boundaryProbe(): Bitmap {
+        val random = java.util.Random(0)
+        fun channel(index: Int): Int {
+            val ramp = (index * 37 + index / 79 + 5) and 255
+            return (random.nextInt(256) * 533846 + ramp * 466154 + 500000) / 1000000
+        }
+        val size = MINI_FAS_NET_INPUT_SIZE
+        val pixels = IntArray(size * size) { i ->
+            android.graphics.Color.rgb(channel(i * 3), channel(i * 3 + 1), channel(i * 3 + 2))
+        }
+        return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+    }
+
     private data class PadMeasurements(
         val scores: List<Float>,
         val decisions: List<FaceAntiSpoofingDecision>,
-        val inferenceMillis: List<Double>,
         val backends: List<TfBackend>,
         val initialBackend: TfBackend?,
         val backend: TfBackend?
@@ -493,16 +508,13 @@ class IntelFaceAssetMatchingTest {
         )
         try {
             assertTrue("MiniFASNetV2 failed to initialize (${selection.backend})", model.waitUntilReady(10_000))
-            if (selection.backend == TfBackend.GPU) awaitGpu(model::activeBackend)
+            if (selection.backend == TfBackend.GPU) awaitGpu(FaceTfLivenessGpu, model::activeBackend)
             val initialBackend = model.activeBackend()
             val scores = mutableListOf<Float>()
             val decisions = mutableListOf<FaceAntiSpoofingDecision>()
-            val inferenceMillis = mutableListOf<Double>()
             val backends = mutableListOf<TfBackend>()
             for ((index, crop) in crops.withIndex()) {
-                val started = SystemClock.elapsedRealtimeNanos()
                 val result = checkNotNull(model.evaluate(crop)) { "PAD produced no result for crop $index" }
-                inferenceMillis += (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
                 backends += result.backend
                 val score = result.value
                 assertTrue("Invalid PAD output for crop $index (${selection.backend}): $score", score in 0f..1f)
@@ -513,11 +525,11 @@ class IntelFaceAssetMatchingTest {
                     config.antiSpoofingScoreThreshold
                 )
                 repeat(config.antiSpoofingMinFramesToDecide - 1) {
-                    assertEquals(FaceAntiSpoofingDecision.PENDING, window.add(score))
+                    assertEquals(FaceAntiSpoofingDecision.PENDING, window.add(score, result.backend))
                 }
-                decisions += window.add(score)
+                decisions += window.add(score, result.backend)
             }
-            return PadMeasurements(scores, decisions, inferenceMillis, backends, initialBackend, model.activeBackend())
+            return PadMeasurements(scores, decisions, backends, initialBackend, model.activeBackend())
         } finally {
             model.close()
         }
@@ -560,12 +572,14 @@ class IntelFaceAssetMatchingTest {
         return checkNotNull(result.distance)
     }
 
-    private fun awaitGpu(activeBackend: () -> TfBackend?) {
+    private fun awaitGpu(worker: FaceTfInferenceThread, activeBackend: () -> TfBackend?) {
         val deadline = SystemClock.elapsedRealtime() + 10_000
-        while (activeBackend() != TfBackend.GPU && SystemClock.elapsedRealtime() < deadline) {
+        while (SystemClock.elapsedRealtime() < deadline) {
+            // The model is published just before its initialization leaves the worker queue.
+            if (activeBackend() == TfBackend.GPU && worker.tryCall { true } == true) return
             SystemClock.sleep(25)
         }
-        assertEquals("GPU did not become active after CPU readiness", TfBackend.GPU, activeBackend())
+        throw AssertionError("GPU not ready for inference after 10 s, backend=${activeBackend()}")
     }
 
     private fun evaluate(distance: Float, config: EffectiveTensorFlowFaceConfig): FaceAuthenticationAttemptOutcome {
@@ -585,22 +599,43 @@ class IntelFaceAssetMatchingTest {
     }
 }
 
-private enum class TestPortrait {
-    FIRST_TWIN,
-    SECOND_TWIN,
-    UNRELATED
+private enum class PortraitSheet(val fileName: String, val columns: Int, val rows: Int) {
+    ORIGINAL("synthetic-portrait-sheet.png", 3, 2),
+    PAIRS("synthetic-portrait-pairs.png", 4, 4)
 }
 
-/** Bounded test frame source. Only the instrumentation APK can load this asset. */
-private class TestPortraitFrames(assets: AssetManager) : AutoCloseable {
-    private val sheet = assets.open("facetf-fixtures/synthetic-portrait-sheet.png").use {
-        checkNotNull(BitmapFactory.decodeStream(it)) { "Unable to decode the synthetic portrait sheet" }
-    }
-    private val frameWidth = sheet.width / TestPortrait.entries.size
-    private val frameHeight = sheet.height / 2
+private enum class TestPortrait(val sheet: PortraitSheet, val column: Int, val referenceRow: Int) {
+    FIRST_TWIN(PortraitSheet.ORIGINAL, 0, 0),
+    SECOND_TWIN(PortraitSheet.ORIGINAL, 1, 0),
+    UNRELATED(PortraitSheet.ORIGINAL, 2, 0),
+    PAIR_01(PortraitSheet.PAIRS, 0, 0),
+    PAIR_02(PortraitSheet.PAIRS, 1, 0),
+    PAIR_03(PortraitSheet.PAIRS, 2, 0),
+    PAIR_04(PortraitSheet.PAIRS, 3, 0),
+    PAIR_05(PortraitSheet.PAIRS, 0, 2),
+    PAIR_06(PortraitSheet.PAIRS, 1, 2),
+    PAIR_07(PortraitSheet.PAIRS, 2, 2),
+    PAIR_08(PortraitSheet.PAIRS, 3, 2)
+}
+
+/** Bounded test frame source. Only the instrumentation APK can load these assets. */
+private class TestPortraitFrames(private val assets: AssetManager) : AutoCloseable {
+    private val sheets = mutableMapOf<PortraitSheet, Bitmap>()
 
     fun <T> withPortrait(identity: TestPortrait, row: Int, consume: (Bitmap) -> T): T {
-        val frame = Bitmap.createBitmap(sheet, identity.ordinal * frameWidth, row * frameHeight, frameWidth, frameHeight)
+        val grid = identity.sheet
+        val x = identity.column
+        val y = identity.referenceRow + row
+        require(row in 0..1 && x in 0 until grid.columns && y in 0 until grid.rows)
+        val sheet = sheets.getOrPut(grid) {
+            assets.open("facetf-fixtures/${grid.fileName}").use { checkNotNull(BitmapFactory.decodeStream(it)) }
+        }
+        // The 1254 px sheet has fractional tile widths. Divide the edges independently.
+        val left = x * sheet.width / grid.columns
+        val top = y * sheet.height / grid.rows
+        val right = (x + 1) * sheet.width / grid.columns
+        val bottom = (y + 1) * sheet.height / grid.rows
+        val frame = Bitmap.createBitmap(sheet, left, top, right - left, bottom - top)
         try {
             return consume(frame)
         } finally {
@@ -608,21 +643,23 @@ private class TestPortraitFrames(assets: AssetManager) : AutoCloseable {
         }
     }
 
-    fun <T> withPair(first: TestPortrait, second: TestPortrait, consume: (Bitmap) -> T): T {
-        val pair = Bitmap.createBitmap(frameWidth * 2, frameHeight, Bitmap.Config.ARGB_8888)
-        try {
-            val canvas = Canvas(pair)
-            withPortrait(first, 0) { canvas.drawBitmap(it, null, Rect(0, 0, frameWidth, frameHeight), null) }
-            withPortrait(second, 0) {
-                canvas.drawBitmap(it, null, Rect(frameWidth, 0, frameWidth * 2, frameHeight), null)
+    fun <T> withPair(first: TestPortrait, second: TestPortrait, consume: (Bitmap) -> T): T =
+        withPortrait(first, 0) { left ->
+            withPortrait(second, 0) { right ->
+                val pair = Bitmap.createBitmap(left.width * 2, left.height, Bitmap.Config.ARGB_8888)
+                try {
+                    val canvas = Canvas(pair)
+                    canvas.drawBitmap(left, null, Rect(0, 0, left.width, pair.height), null)
+                    canvas.drawBitmap(right, null, Rect(left.width, 0, pair.width, pair.height), null)
+                    consume(pair)
+                } finally {
+                    pair.recycle()
+                }
             }
-            return consume(pair)
-        } finally {
-            pair.recycle()
         }
-    }
 
     override fun close() {
-        sheet.recycle()
+        sheets.values.forEach(Bitmap::recycle)
+        sheets.clear()
     }
 }

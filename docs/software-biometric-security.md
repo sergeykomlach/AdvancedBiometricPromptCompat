@@ -37,15 +37,41 @@ A capture gap resets the evidence. A definitive spoof ends the attempt without a
 automatic retry. It counts once against the sign-in budget. Enrollment cannot reset
 the budget. Camera capture is required by default for both operations.
 
-With bundled LiteRT 2.4.2, `AUTO` prefers FP32 GPU for Intel 0095 recognition
-and MiniFASNetV2 PAD on eligible devices. `CPU_ONLY` skips GPU preparation.
+With bundled LiteRT 2.4.2, adaptive `AUTO` chooses a common execution preference
+for Intel 0095 and MiniFASNetV2 at the first usable frame of a trusted sign-in.
+It starts on CPU when there is no history or either GPU model is still preparing.
+It learns across captures from complete foreground pairs, without running extra
+camera frames or waiting for a benchmark. Mixed results and CPU retries cannot
+train the selector. It gathers at least 20 steady pairs on CPU, then at least
+20 on GPU, in consecutive captures. The first complete pair still contributes
+to authentication. Its latency is tracked separately on a change of backend.
+The preference stays fixed during capture. `CPU_ONLY` skips GPU preparation.
 The CPU models are ready while the GPU compiles in the background. GPU is used
 only after deterministic probes agree with the CPU reference. A busy GPU
 worker, unavailable GPU inference, or invalid GPU output falls back to CPU
 with the same input and policy.
 
+The manager keeps a bounded history of durations in the app's private cache.
+The file contains timing statistics and integrity metadata only. It expires after
+seven days without updates and is invalidated by firmware, app or relevant
+execution configuration changes. Cache access runs on a separate I/O thread.
+Once both modes have enough measurements, GPU must improve the median by more
+than 5% without increasing P95 by more than 5% or increasing the fraction of
+pairs over 100 ms. After 16 consecutive captures the selector normally samples
+the other mode. A first pair over 100 ms after a switch extends that interval
+to 48. If GPU wins on median but loses on stability, it gets a fresh probe
+after 8 captures (16 after a costly switch or a missed GPU deadline). When at
+least three steady pairs from a probe beat the current mode under the same
+criteria, the alternative starts a fresh trial. It must reach 20 samples again
+before the selector can settle on it. The cache version changes only for
+timing history. Enrolled templates are independent of this cache.
+Enrollment, untrusted inputs and explicit backend overrides do not train this history.
+Setting `allowAdaptiveDeviceTuning` to false also opts out of timing-based selection.
+
 Configure FaceTF before the manager first resolves its settings. The LiteRT 1.4.2
 compatibility database and `forceDeviceClass` affect performance classification only.
+The manager skips legacy EGL classification on the first-frame path. Explicit
+device-class queries retain the legacy compatibility check.
 The default policy now uses the former high-end requirements on every device. The
 effective Intel distance limit is `0.98` by default and `0.96` with `STRICT`.
 The compatibility flag `relaxedPolicyOnLowEndDevices` has no effect. Disabling

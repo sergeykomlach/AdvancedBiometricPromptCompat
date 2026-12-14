@@ -125,6 +125,12 @@ object TfLiteBackendHelper {
     fun resolveEffectiveConfig(base: TensorFlowFaceConfig): EffectiveTensorFlowFaceConfig =
         resolveEffectiveConfig(base, Build.VERSION.SDK_INT, availableCpuCores(), ::checkLegacyGpuSupport)
 
+    // The manager only distinguishes low-end from GPU candidates. Do not initialize EGL
+    // for the legacy high/mid label before the CPU can start processing frames.
+    @JvmSynthetic
+    internal fun resolveRuntimeConfig(base: TensorFlowFaceConfig): EffectiveTensorFlowFaceConfig =
+        resolveEffectiveConfig(base, Build.VERSION.SDK_INT, availableCpuCores()) { false }
+
     internal fun resolveEffectiveConfig(
         base: TensorFlowFaceConfig,
         sdk: Int,

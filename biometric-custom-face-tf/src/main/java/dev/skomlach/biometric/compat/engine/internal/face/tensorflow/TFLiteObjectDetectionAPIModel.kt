@@ -578,10 +578,18 @@ class TFLiteObjectDetectionAPIModel private constructor(
         return nearestId?.let { FaceMatch(it, nearestDistance, nextDistance) }
     }
 
-    @Synchronized override fun recognizeImage(
+    override fun recognizeImage(
         bitmap: Bitmap,
         storeExtra: Boolean
+    ): MutableList<SimilarityClassifier.Recognition> = recognizeFrame(bitmap, storeExtra, null)
+
+    @JvmSynthetic
+    @Synchronized internal fun recognizeFrame(
+        bitmap: Bitmap,
+        storeExtra: Boolean,
+        timing: FaceTfFrameTiming?
     ): MutableList<SimilarityClassifier.Recognition> {
+        val started = if (timing != null) System.nanoTime() else 0L
         if (bitmap.width != inputSize || bitmap.height != inputSize) {
             return mutableListOf()
         }
@@ -621,7 +629,7 @@ class TFLiteObjectDetectionAPIModel private constructor(
         }
         val infer = { model: EmbeddingModel -> model.infer(imgData, embeddings) }
         val inference = FaceTfInference.call {
-            if (storeExtra) FaceTfResult(runtime.runCpu(infer), TfBackend.CPU)
+            if (storeExtra || timing?.backend == TfBackend.CPU) FaceTfResult(runtime.runCpu(infer), TfBackend.CPU)
             else runtime.evaluate(infer)
         }
         if (!inference.value) return mutableListOf()
@@ -638,6 +646,8 @@ class TFLiteObjectDetectionAPIModel private constructor(
             intelMatchNeedsCpu(nearest.distance, nearest.nextDistance, maximumDistance, mismatchGrace)) {
             if (!FaceTfInference.call { runtime.runCpu(infer) }) return mutableListOf()
             nearest = findNearest(embeddings[0], templates)
+        } else if (!storeExtra) {
+            timing?.recognition(inference.backend, System.nanoTime() - started)
         }
         if (nearest != null) {
             recognitionId = nearest.id

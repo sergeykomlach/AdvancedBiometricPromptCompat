@@ -63,7 +63,7 @@ data class TensorFlowFaceConfig(
     @IntRange(from = 1)
     val requiredConsecutiveMatches: Int = 2,
     val performanceProfile: TensorFlowPerformanceProfile = TensorFlowPerformanceProfile.AUTO,
-    // AUTO prefers verified FP32 GPU inference. CPU_ONLY skips GPU preparation.
+    // AUTO learns from complete recognition/liveness pairs. CPU_ONLY skips GPU preparation.
     val backendPreference: TensorFlowBackendPreference = TensorFlowBackendPreference.AUTO,
     val antiSpoofingMode: AntiSpoofingMode = AntiSpoofingMode.AUTO,
     // Together these flags enable the former high-end policy across all device classes.

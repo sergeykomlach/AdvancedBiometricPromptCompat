@@ -154,7 +154,7 @@ class TensorFlowFaceUnlockManager(
     private val baseConfig: TensorFlowFaceConfig by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { config }
 
     private val effectiveConfig: EffectiveTensorFlowFaceConfig by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        TfLiteBackendHelper.resolveEffectiveConfig(baseConfig).also {
+        TfLiteBackendHelper.resolveRuntimeConfig(baseConfig).also {
             LogCat.log(TAG, "Effective config: $it")
         }
     }
@@ -283,6 +283,20 @@ class TensorFlowFaceUnlockManager(
     }
     private val detector: TFLiteObjectDetectionAPIModel? by detectorState
 
+    // Only the serial face worker owns this state. Warm models may outlive a capture.
+    private val autoStore by lazy { FaceTfAutoStore(context, effectiveConfig) }
+    private var captureStore: FaceTfAutoStore? = null
+    private var autoSession: FaceTfAutoSession? = null
+
+    private fun beginFrameTiming(): FaceTfFrameTiming? {
+        val store = captureStore ?: return null
+        val session = autoSession ?: FaceTfAutoSession(
+            store.load(),
+            detector?.activeBackend() == TfBackend.GPU && antiSpoofing?.activeBackend() == TfBackend.GPU
+        ).also { autoSession = it }
+        return FaceTfFrameTiming(session.backend)
+    }
+
     internal fun closeRuntime() {
         if (!retired.compareAndSet(false, true)) return
         synchronized(this) { cancelPendingOperation?.invoke() }
@@ -367,6 +381,10 @@ class TensorFlowFaceUnlockManager(
 
     private fun stopAuthentication() {
         if (!isSessionActive.compareAndSet(true, false)) return
+
+        autoSession?.snapshot()?.let { captureStore?.save(it) }
+        autoSession = null
+        captureStore = null
 
         frameDiagnostics?.let { counts ->
             val summary = FrameOutcome.entries.mapNotNull { outcome ->
@@ -787,6 +805,8 @@ class TensorFlowFaceUnlockManager(
         val session = frameSession ?: return
         if (!canStartAuthenticationSession()) return
         runningProvider = provider
+        // Start the asynchronous cache read while Camera2 opens.
+        captureStore = if (effectiveConfig.canTuneFaceTf(isEnrolling, trustedCapture)) autoStore else null
         (provider as? CaptureContinuityProvider)?.setCaptureDiscontinuityListener {
             onCaptureDiscontinuity(session)
         }
@@ -992,12 +1012,14 @@ class TensorFlowFaceUnlockManager(
         }
     }
 
-    private fun readAntiSpoofingScore(frame: Bitmap, face: Face): FaceTfResult<Float>? {
+    private fun readAntiSpoofingScore(
+        frame: Bitmap, face: Face, timing: FaceTfFrameTiming? = null
+    ): FaceTfResult<Float>? {
         val engine = antiSpoofing ?: return null
         return try {
             val crop = createMiniFasNetCrop(frame, face.boundingBox) ?: return null
             try {
-                engine.evaluate(crop).also { sample ->
+                engine.evaluate(crop, timing).also { sample ->
                     if (frameDiagnostics != null && sample != null && sample.value in 0f..1f) {
                         recordFrameOutcome(if (sample.backend == TfBackend.GPU) FrameOutcome.PAD_GPU else FrameOutcome.PAD_CPU)
                         if (miniFasNetCropScale(face.boundingBox, frame.width, frame.height) < MINI_FAS_NET_CROP_SCALE) {
@@ -1244,9 +1266,10 @@ class TensorFlowFaceUnlockManager(
             )
             val measuredBefore = !isEnrolling && needsLiveness &&
                 antiSpoofStageBefore == AntiSpoofingStage.BEFORE_RECOGNITION
-            val scoreBefore = if (measuredBefore) readAntiSpoofingScore(bitmap, face) else null
+            val timing = beginFrameTiming()
+            val scoreBefore = if (measuredBefore) readAntiSpoofingScore(bitmap, face, timing) else null
 
-            val results = detector?.recognizeImage(alignedFace, isEnrolling)
+            val results = detector?.recognizeFrame(alignedFace, isEnrolling, timing)
             if (results.isNullOrEmpty()) {
                 recordFrameOutcome(FrameOutcome.EMBEDDING_UNAVAILABLE)
                 clearAntiSpoofingWindow()
@@ -1347,8 +1370,11 @@ class TensorFlowFaceUnlockManager(
                     antiSpoofStageForMatch == AntiSpoofingStage.AFTER_CANDIDATE ||
                     attempt.outcome == FaceAuthenticationAttemptOutcome.SUCCESS)) {
                 // Always measure the terminal candidate, even on a frame skipped by the stride.
-                checkFaceLiveness(if (measuredBefore) scoreBefore else readAntiSpoofingScore(bitmap, face))
-                    ?.let { return it }
+                val score = if (measuredBefore) scoreBefore else readAntiSpoofingScore(bitmap, face, timing)
+                if (timing != null && AndroidContext.resumedActivityLiveData.value != null) {
+                    commitSessionState { autoSession?.observe(timing) }
+                }
+                checkFaceLiveness(score)?.let { return it }
             }
             when (attempt.outcome) {
                 FaceAuthenticationAttemptOutcome.SUCCESS -> {

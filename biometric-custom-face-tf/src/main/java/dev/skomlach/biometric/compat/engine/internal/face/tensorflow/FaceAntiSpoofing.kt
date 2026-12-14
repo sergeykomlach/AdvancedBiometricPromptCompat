@@ -229,7 +229,11 @@ class FaceAntiSpoofing private constructor(
      */
     fun antiSpoofing(bitmap: Bitmap): Float = evaluate(bitmap)?.value ?: Float.MAX_VALUE
 
-    @Synchronized internal fun evaluate(bitmap: Bitmap): FaceTfResult<Float>? {
+    internal fun evaluate(bitmap: Bitmap): FaceTfResult<Float>? = evaluate(bitmap, null)
+
+    @JvmSynthetic
+    @Synchronized internal fun evaluate(bitmap: Bitmap, timing: FaceTfFrameTiming?): FaceTfResult<Float>? {
+        val started = if (timing != null) System.nanoTime() else 0L
         if (!waitUntilReady()) {
             LogCat.logError(javaClass.simpleName, "Interpreter is not ready")
             return null
@@ -243,12 +247,16 @@ class FaceAntiSpoofing private constructor(
                 Model.MINI_FAS_NET_V2 -> writeMiniFasNetInput(intValues, imgData)
             }
             return FaceTfInference.call {
-                val result = current.evaluate { it.score(imgData) }
+                val result = if (timing?.backend == TfBackend.CPU) {
+                    FaceTfResult(current.runCpu { it.score(imgData) }, TfBackend.CPU)
+                } else current.evaluate { it.score(imgData) }
                 if (result.backend == TfBackend.GPU &&
                     abs(result.value - spoofThreshold) <= MINI_FAS_NET_GPU_SCORE_TOLERANCE) {
                     current.disableGpu()
                     FaceTfResult(current.runCpu { it.score(imgData) }, TfBackend.CPU)
                 } else result
+            }.also { sample ->
+                if (sample.value in 0f..1f) timing?.liveness(sample.backend, System.nanoTime() - started)
             }
         } finally {
             if (bitmapScale !== bitmap && !bitmapScale.isRecycled) {
