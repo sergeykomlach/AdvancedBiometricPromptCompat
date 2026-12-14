@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">चेहरा पहचान मॉडल उपलब्ध नहीं हैं</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">नामांकन टैग प्रदान नहीं किया गया</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">बायोमेट्रिक पंजीकृत नहीं है</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">चेहरा धुंधला है, स्थिर रहें</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">चेहरा धुंधला है। रोशनी की ओर मुँह करें और फ़ोन को स्थिर रखें।</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">नकली चेहरा मिला</string>
     <string name="biometriccompat_tf_face_help_model_retry">चेहरा पहचाना नहीं गया। फिर से कोशिश करें</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">बहुत सारे चेहरे हैं। केवल एक चेहरा होना चाहिए</string>

@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Modellen voor gezichtsdetectie niet beschikbaar</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Registratietag niet opgegeven</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometrie niet geregistreerd</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Gezicht is wazig, houd stil</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Gezicht onscherp. Draai naar het licht en houd de telefoon stil.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Nepgezicht gedetecteerd</string>
     <string name="biometriccompat_tf_face_help_model_retry">Gezicht niet herkend. Probeer het opnieuw</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Te veel gezichten. Er mag maar één gezicht zijn</string>

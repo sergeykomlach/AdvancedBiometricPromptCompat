@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">顔検出モデルを利用できません</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">登録タグが指定されていません</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">生体情報が登録されていません</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">顔がぼやけています。動かないでください</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">顔がぼやけています。光の方を向き、スマートフォンを動かさないでください。</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">偽の顔が検出されました</string>
     <string name="biometriccompat_tf_face_help_model_retry">顔を認識できませんでした。もう一度お試しください</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">顔が多すぎます。顔は1つだけにしてください</string>

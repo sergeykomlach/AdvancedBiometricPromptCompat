@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Gesichtserkennungsmodelle nicht verfügbar</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Registrierungs-Tag wurde nicht angegeben</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometrie nicht registriert</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Gesicht ist unscharf, halten Sie still</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Gesicht unscharf. Wenden Sie sich dem Licht zu und halten Sie das Handy ruhig.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Falsches Gesicht erkannt</string>
     <string name="biometriccompat_tf_face_help_model_retry">Gesicht nicht erkannt. Versuchen Sie es erneut</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Zu viele Gesichter. Es darf nur ein Gesicht vorhanden sein</string>

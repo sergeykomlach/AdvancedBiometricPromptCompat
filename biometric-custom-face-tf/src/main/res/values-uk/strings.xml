@@ -24,7 +24,7 @@
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Тег реєстрації не вказано</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Біометрію не зареєстровано</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">Щоб продовжити, зареєструйте обличчя повторно.</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Обличчя розмите, не рухайтеся</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Обличчя розмите. Поверніться до світла й тримайте телефон нерухомо.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Не вдалося підтвердити живість. Спробуйте ще раз за рівномірного освітлення.</string>
     <string name="biometriccompat_tf_face_help_model_retry">Обличчя не розпізнано. Спробуйте ще раз</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Забагато облич. Має бути лише одне обличчя</string>

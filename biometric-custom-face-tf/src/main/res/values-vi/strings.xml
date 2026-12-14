@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Không có mô hình phát hiện khuôn mặt</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Chưa cung cấp thẻ đăng ký</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Sinh trắc học chưa được đăng ký</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Khuôn mặt bị mờ, hãy đứng yên</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Khuôn mặt bị mờ. Hãy quay mặt về phía ánh sáng và giữ yên điện thoại.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Đã phát hiện khuôn mặt giả</string>
     <string name="biometriccompat_tf_face_help_model_retry">Không nhận ra khuôn mặt. Hãy thử lại</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Có quá nhiều khuôn mặt. Chỉ được có một khuôn mặt</string>

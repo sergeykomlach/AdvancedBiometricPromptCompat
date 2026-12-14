@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Modelos de detección facial no disponibles</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">No se proporcionó la etiqueta de registro</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometría no registrada</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">La cara está borrosa, quédate quieto</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Rostro borroso. Ponte de cara a la luz y mantén el móvil quieto.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Se detectó una cara falsa</string>
     <string name="biometriccompat_tf_face_help_model_retry">Cara no reconocida. Inténtalo de nuevo</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Demasiadas caras. Solo debe haber una</string>

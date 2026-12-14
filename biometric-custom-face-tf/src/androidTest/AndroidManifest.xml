@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="dev.skomlach.biometric.compat.engine.internal.face.tensorflow.FacePresentationActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="dev.skomlach.biometric.custom.face.tf.test.camera"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+    </application>
+</manifest>

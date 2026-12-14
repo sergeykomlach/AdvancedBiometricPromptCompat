@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">نماذج اكتشاف الوجه غير متاحة</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">لم يتم توفير وسم التسجيل</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">القياسات الحيوية غير مسجلة</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">الوجه ضبابي، ابق ثابتًا</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">الوجه غير واضح. اتجه نحو الضوء وثبّت الهاتف.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">تم اكتشاف وجه مزيف</string>
     <string name="biometriccompat_tf_face_help_model_retry">لم يتم التعرف على الوجه. حاول مرة أخرى</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">هناك وجوه كثيرة جدًا. يجب أن يكون هناك وجه واحد فقط</string>

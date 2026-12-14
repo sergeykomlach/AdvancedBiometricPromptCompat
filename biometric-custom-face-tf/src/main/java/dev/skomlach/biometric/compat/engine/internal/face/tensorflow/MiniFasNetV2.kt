@@ -15,6 +15,14 @@ private const val PROBABILITY_SUM_TOLERANCE = 0.001f
 
 internal fun createMiniFasNetCrop(bitmap: Bitmap, face: Rect): Bitmap? {
     val bounds = miniFasNetCropBounds(face, bitmap.width, bitmap.height) ?: return null
+    return createMiniFasNetInput(bitmap, bounds)
+}
+
+@JvmSynthetic
+internal fun createMiniFasNetInput(bitmap: Bitmap, bounds: Rect): Bitmap? {
+    if (bounds.isEmpty || bounds.left < 0 || bounds.top < 0 ||
+        bounds.right > bitmap.width || bounds.bottom > bitmap.height
+    ) return null
     val crop = Bitmap.createBitmap(bitmap, bounds.left, bounds.top, bounds.width(), bounds.height())
     return transformFaceCrop(bitmap, crop, Bitmap::recycle) {
         val scaled = it.scale(MINI_FAS_NET_INPUT_SIZE, MINI_FAS_NET_INPUT_SIZE, filter = true)
@@ -23,14 +31,20 @@ internal fun createMiniFasNetCrop(bitmap: Bitmap, face: Rect): Bitmap? {
     }
 }
 
-internal fun miniFasNetCropBounds(face: Rect, frameWidth: Int, frameHeight: Int): Rect? {
+internal fun miniFasNetCropBounds(face: Rect, frameWidth: Int, frameHeight: Int): Rect? =
+    miniFasNetCropBounds(face, frameWidth, frameHeight, MINI_FAS_NET_CROP_SCALE)
+
+// The instrumentation comparison can narrow the same geometry without changing the manager's policy.
+@JvmSynthetic
+internal fun miniFasNetCropBounds(face: Rect, frameWidth: Int, frameHeight: Int, maxScale: Double): Rect? {
+    if (maxScale !in 1.0..MINI_FAS_NET_CROP_SCALE) return null
     if (frameWidth < 2 || frameHeight < 2 || face.left < 0 || face.top < 0 ||
         face.right > frameWidth || face.bottom > frameHeight || face.isEmpty
     ) return null
 
     val width = face.width().toDouble()
     val height = face.height().toDouble()
-    val scale = miniFasNetCropScale(face, frameWidth, frameHeight)
+    val scale = minOf(maxScale, miniFasNetCropScale(face, frameWidth, frameHeight))
     val horizontal = cropAxis(face.left, width, width * scale, frameWidth - 1)
     val vertical = cropAxis(face.top, height, height * scale, frameHeight - 1)
     // The source crop includes its last pixel. Android Rect uses exclusive right and bottom edges.

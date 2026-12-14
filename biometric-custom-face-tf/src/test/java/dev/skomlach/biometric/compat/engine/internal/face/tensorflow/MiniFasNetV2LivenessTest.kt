@@ -18,6 +18,31 @@ import java.nio.ByteOrder
 @Config(sdk = [29], manifest = Config.NONE)
 class MiniFasNetV2LivenessTest {
     @Test
+    fun comparisonCannotChangeTheNextProductionCrop() {
+        val face = Rect(240, 300, 420, 520)
+        assertEquals(Rect(204, 256, 457, 565), miniFasNetCropBounds(face, 720, 1280, 1.4))
+        assertEquals(Rect(86, 113, 574, 708), miniFasNetCropBounds(face, 720, 1280))
+        val close = Rect(10, 20, 190, 380)
+        assertEquals(Rect(0, 1, 200, 400), miniFasNetCropBounds(close, 200, 400, 1.4))
+        for (scale in listOf(Double.NaN, Double.NEGATIVE_INFINITY, 0.999, 2.71, Double.POSITIVE_INFINITY)) {
+            assertNull(miniFasNetCropBounds(face, 720, 1280, scale))
+        }
+    }
+
+    @Test
+    fun invalidComparisonBoundsCannotRecycleOrReadOutsideTheCameraFrame() {
+        val frame = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
+        try {
+            for (invalid in listOf(Rect(), Rect(-1, 0, 20, 20), Rect(0, 0, 321, 240), Rect(0, 0, 320, 241))) {
+                assertNull(createMiniFasNetInput(frame, invalid))
+                assertFalse(frame.isRecycled)
+            }
+        } finally {
+            frame.recycle()
+        }
+    }
+
+    @Test
     fun cropUsesVendorScaleAndInclusiveEndpoints() {
         assertEquals(
             Rect(86, 113, 574, 708),

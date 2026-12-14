@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Модели распознавания лица недоступны</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Тег регистрации не указан</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Биометрия не зарегистрирована</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Лицо размыто, не двигайтесь</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Лицо размыто. Повернитесь к свету и держите телефон неподвижно.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Обнаружено поддельное лицо</string>
     <string name="biometriccompat_tf_face_help_model_retry">Лицо не распознано. Попробуйте снова</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Слишком много лиц. Должно быть только одно лицо</string>

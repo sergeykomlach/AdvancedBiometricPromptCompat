@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">얼굴 감지 모델을 사용할 수 없습니다</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">등록 태그가 제공되지 않았습니다</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">생체 정보가 등록되지 않았습니다</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">얼굴이 흐립니다. 가만히 계세요</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">얼굴이 흐릿합니다. 빛을 마주 보고 휴대전화를 움직이지 마세요.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">가짜 얼굴이 감지되었습니다</string>
     <string name="biometriccompat_tf_face_help_model_retry">얼굴을 인식하지 못했습니다. 다시 시도하세요</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">얼굴이 너무 많습니다. 한 사람의 얼굴만 있어야 합니다</string>

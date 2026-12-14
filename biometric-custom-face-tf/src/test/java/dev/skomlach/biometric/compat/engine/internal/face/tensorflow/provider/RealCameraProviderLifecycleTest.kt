@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider
 
 import android.graphics.Rect
 import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.CaptureRequest
 import android.util.Size
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -17,6 +18,163 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class RealCameraProviderLifecycleTest {
+    @Test
+    fun exposureDoesNotRequireAutofocusAndCannotEnableItOnAFixedLens() {
+        val fixed = continuousFaceFocus(0f, intArrayOf(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE))
+        val options = checkNotNull(faceCameraOptions(true, fixed, 1, 1))
+        assertEquals(null, options.focusMode)
+        assertFalse(options.meterFocus)
+        assertTrue(options.meterExposure)
+        assertEquals(null, faceCameraOptions(true, fixed, 1, 0))
+        assertEquals(null, faceCameraOptions(true, null, null, null))
+        val mode = CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+        assertEquals(null, faceCameraOptions(false, mode, 1, 1))
+        assertEquals(null, faceCameraOptions(false, null, null, 1))
+        val afOnly = checkNotNull(faceCameraOptions(true, mode, 1, null))
+        assertEquals(mode, afOnly.focusMode)
+        assertTrue(afOnly.meterFocus)
+        assertFalse(afOnly.meterExposure)
+        assertEquals(mode, faceCameraOptions(true, mode, 0, 0)?.focusMode)
+    }
+
+    @Test
+    fun onlyConsecutiveFailuresOfTheCurrentRepeatingRequestCanRestorePreview() {
+        val recovery = FacePreviewRecovery()
+        recovery.submitted(0)
+        repeat(2) { assertFalse(recovery.failed(0)) }
+        recovery.submitted(2)
+        repeat(4) { assertFalse(recovery.failed(0)) }
+        repeat(2) { assertFalse(recovery.failed(2)) }
+        recovery.completed(2)
+        repeat(2) { assertFalse(recovery.failed(2)) }
+        recovery.completed(1) // A late one-shot AF cancel cannot reset the repeating sequence.
+        assertTrue(recovery.failed(2))
+        recovery.completed(2)
+        repeat(6) { assertFalse(recovery.failed(2)) }
+        val baseline = FacePreviewRecovery()
+        repeat(3) { assertFalse(baseline.failed(-1)) }
+        baseline.submitted(3)
+        repeat(2) { assertFalse(baseline.failed(3)) }
+        assertTrue(baseline.failed(3))
+        repeat(3) { assertFalse(baseline.failed(3)) }
+    }
+
+    @Test
+    fun rejectedRegionResubmitsPreviewExactlyOnceAndDoesNotMaskRestoreFailure() {
+        val requests = mutableListOf<String>()
+        assertTrue(tryFaceMetering({ requests.add("restore") }) { requests.add("accepted") })
+        assertFalse(tryFaceMetering({ requests.add("restore") }) {
+            requests.add("rejected")
+            throw IllegalArgumentException()
+        })
+        assertEquals(listOf("accepted", "rejected", "restore"), requests)
+        val failure = runCatching {
+            tryFaceMetering({ error("closed") }) { throw IllegalArgumentException() }
+        }
+        assertEquals("closed", failure.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun continuousFocusNeedsACompatibleLensAndMode() {
+        val picture = CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+        val video = CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+        assertEquals(null, continuousFaceFocus(0f, intArrayOf(picture)))
+        assertEquals(null, continuousFaceFocus(5f, intArrayOf(0, 1)))
+        assertEquals(null, continuousFaceFocus(null, null))
+        assertEquals(picture, continuousFaceFocus(5f, intArrayOf(0, 1, 2, picture, video)))
+        assertEquals(video, continuousFaceFocus(null, intArrayOf(0, video)))
+    }
+
+    @Test
+    fun preserveKnownGoodFixedFocusStreamsAndOnlyUpgradeSmallFastAutofocusStreams() {
+        val small = Size(960, 720)
+        val reference = Size(1024, 768)
+        val detail = Size(1440, 1080)
+        val wide = Size(1280, 720)
+        val sizes = listOf(small, wide, detail, Size(1920, 1080), Size(1600, 1200))
+        val sensor = Rect(0, 0, 4208, 3120)
+        assertEquals(small, chooseFacePreviewSize(sizes, sensor))
+        assertEquals(reference, chooseFacePreviewSize(sizes + reference, sensor))
+        assertEquals(reference, detailedFacePreview(sizes + reference, reference) { 33_333_333L })
+        assertEquals(detail, detailedFacePreview(sizes, small) { 33_333_332L })
+        assertEquals(small, detailedFacePreview(sizes, small) { if (it == detail) 50_000_000L else 33_333_333L })
+        assertEquals(small, detailedFacePreview(sizes, small) { 0L })
+        assertEquals(small, detailedFacePreview(sizes, small) { throw IllegalArgumentException() })
+        assertEquals(wide, detailedFacePreview(sizes, wide) { 33_333_333L })
+        assertEquals(small, detailedFacePreview(sizes - detail, small) { 33_333_333L })
+    }
+
+    @Test
+    fun focusMayDelayUnstableStartupButCannotAddToTheExistingTimeBudget() {
+        val startup = FaceCameraWarmup()
+        startup.update(null, null, 10L, CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN)
+        assertFalse(startup.acceptsFrame(10L, 0L))
+        startup.update(null, null, 20L, CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED)
+        assertFalse(startup.acceptsFrame(20L, 200L))
+        startup.update(null, null, 30L, CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED)
+        assertFalse(startup.acceptsFrame(20L, 225L))
+        assertTrue(startup.acceptsFrame(30L, 230L))
+        val stuck = FaceCameraWarmup()
+        stuck.update(null, null, 1L, CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN)
+        assertFalse(stuck.acceptsFrame(1L, 0L))
+        assertTrue(stuck.acceptsFrame(2L, 500L))
+    }
+
+    @Test
+    fun meterOnlyStableSubjectsAndBoundRecoveryForStuckFocus() {
+        val state = FaceMeteringState()
+        val area = Rect(100, 200, 400, 500)
+        val shifted = Rect(110, 210, 410, 510)
+        val second = Rect(800, 200, 1100, 500)
+        assertEquals(null, state.update(area, 0))
+        assertEquals(null, state.update(second, 70))
+        assertEquals(null, state.update(area, 130))
+        assertEquals(MeteringChange.METER, state.update(shifted, 200))
+        assertEquals(null, state.update(area, 500))
+        assertEquals(null, state.update(area, 1300))
+        state.focus(CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED, 1300)
+        assertEquals(null, state.update(area, 1700))
+        assertEquals(null, state.update(area, 2100))
+        assertEquals(null, state.update(area, 2400))
+        assertEquals(MeteringChange.REFOCUS, state.update(area, 2600))
+        assertEquals(null, state.update(area, 2700))
+        state.focus(CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED, 2900)
+        assertEquals(null, state.update(area, 6000))
+        assertEquals(null, state.update(null, 6100))
+        assertEquals(MeteringChange.CLEAR, state.update(null, 7000))
+        assertEquals(null, state.update(null, 8000))
+    }
+
+    @Test
+    fun initialLensScanSuppressesOnlyTransientFeedbackAndDoesNotRestartTheLensPrematurely() {
+        val state = FaceMeteringState()
+        assertFalse(state.initialScan(0L))
+        val area = Rect(100, 100, 350, 350)
+        for (time in 0L..1800L step 200) {
+            state.focus(CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN, time)
+            assertTrue(state.initialScan(time))
+            assertTrue(state.update(area, time) != MeteringChange.REFOCUS)
+        }
+        assertFalse(state.initialScan(2000))
+        state.focus(CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED, 2100)
+        assertEquals(null, state.update(area, 2300))
+        val quicklyFocused = FaceMeteringState()
+        quicklyFocused.focus(CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN, 0)
+        quicklyFocused.focus(CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED, 100)
+        assertFalse(quicklyFocused.initialScan(100))
+    }
+
+    @Test
+    fun unresolvedFocusCanOnlyRestartTwicePerCameraSession() {
+        val state = FaceMeteringState()
+        val area = Rect(100, 200, 400, 500)
+        val changes = (0L..12_000L step 200L).mapNotNull { now ->
+            state.focus(CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN, now)
+            state.update(area, now)
+        }
+        assertEquals(listOf(MeteringChange.METER, MeteringChange.REFOCUS, MeteringChange.REFOCUS), changes)
+    }
+
     @Test
     fun analysisPrefersComparableFourByThreeSizesWithoutDroppingToVgaOrUsingFullSensorFrames() {
         val hd = Size(1280, 720)

@@ -111,6 +111,7 @@ data class TensorFlowFaceConfig(
     val antiSpoofingMinFramesToDecide: Int = 3,
     @IntRange(from = 1)
     val antiSpoofingFrameStride: Int = 2,
+    // AFTER_CANDIDATE counts consecutive matches of one identity, including the current frame.
     @IntRange(from = 1)
     val antiSpoofingWarmupMatches: Int = 1,
     val antiSpoofingOnEnrollment: Boolean = true,

@@ -12,6 +12,7 @@ import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
@@ -25,8 +26,11 @@ import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceDetector
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
+import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.FaceFrame
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.ImageUtils
+import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.measureFaceDetail
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
+import dev.skomlach.biometric.custom.face.tf.BuildConfig
 import dev.skomlach.biometric.custom.face.tf.R
 import dev.skomlach.common.logging.LogCat
 import dev.skomlach.common.misc.ExecutorHelper
@@ -46,10 +50,11 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         }
     }
 
-    private var onFrame: ((List<Face>, () -> Bitmap) -> Unit)? = null
+    private var onFrame: ((List<Face>, () -> FaceFrame) -> Unit)? = null
     private var onError: ((Int, String) -> Unit)? = null
     private var onDiscontinuity: (() -> Unit)? = null
     private var captureOwner: SoftwareBiometricWorkSession? = null
+    private var stabilizeStartup = false
 
     @Synchronized
     override fun setCaptureDiscontinuityListener(listener: (() -> Unit)?) {
@@ -65,7 +70,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
     private var cameraDevice: CameraDevice? = null
     private var imageReader: ImageReader? = null
     private var imageLifetime: FrameResourceLifetime? = null
-    private var warmup: FaceCameraWarmup? = null
+    @Volatile private var warmup: FaceCameraWarmup? = null
     private var captureSession: CameraCaptureSession? = null
     private var sensorOrientation: Int = 0
     private var backgroundThread: HandlerThread? = null
@@ -80,21 +85,23 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         frameListener: (bitmap: Bitmap, faces: List<Face>) -> Unit,
         errorListener: (code: Int, message: String) -> Unit
     ) = startWithDeferredBitmap(faceDetector, { faces, createBitmap ->
-        frameListener(createBitmap(), faces)
+        frameListener(createBitmap().bitmap, faces)
     }, errorListener)
 
     /** The bitmap supplier is valid only during this callback while the image is owned. */
     @Synchronized
     internal fun startWithDeferredBitmap(
         faceDetector: FaceDetector,
-        frameListener: (List<Face>, () -> Bitmap) -> Unit,
+        frameListener: (List<Face>, () -> FaceFrame) -> Unit,
         errorListener: (code: Int, message: String) -> Unit,
         source: FaceCameraSource? = null,
-        owner: SoftwareBiometricWorkSession? = null
+        owner: SoftwareBiometricWorkSession? = null,
+        stabilize: Boolean = false
     ) {
         if (owner != null && !owner.isActive) return
         if (backgroundThread != null) stop()
         captureOwner = owner
+        stabilizeStartup = stabilize
         if (backgroundThread == null) {
             backgroundThread = HandlerThread("TensorFlowFaceCameraProvider").apply {
                 start()
@@ -117,6 +124,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
     @Synchronized
     override fun stop() {
         captureOwner = null
+        stabilizeStartup = false
         val reader = imageReader
         val lifetime = imageLifetime
         val session = captureSession
@@ -125,6 +133,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         val thread = backgroundThread
         imageReader = null
         imageLifetime = null
+        val controls = warmup?.controls
         warmup = null
         captureSession = null
         cameraDevice = null
@@ -155,6 +164,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
             SensorPrivacyCheck.notifySelfCameraClosed()
         }
         handler?.removeCallbacksAndMessages(null)
+        if (BuildConfig.DEBUG && controls != null) handler?.post { controls.report() }
         thread?.quitSafely()
         // An in-flight detector still owns its image and releases it before closing the reader.
         runCatching { lifetime?.close() }.onFailure { LogCat.logException(it) }
@@ -212,23 +222,27 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                 return
             }
 
-            val previewSize = chooseFacePreviewSize(
+            val baseline = chooseFacePreviewSize(
                 validSizes, characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
             )
-            LogCat.log(
-                javaClass.simpleName,
-                "Using camera preview size: ${previewSize.width}x${previewSize.height}, sensorOrientation=$sensorOrientation"
-            )
-
-            imageReader = ImageReader.newInstance(
-                previewSize.width,
-                previewSize.height,
-                ImageFormat.YUV_420_888,
-                2
-            )
-            val sessionReader = imageReader ?: return
-            imageLifetime = FrameResourceLifetime { sessionReader.close() }
-            imageReader?.setOnImageAvailableListener(this, backgroundHandler)
+            val options = runCatching {
+                faceCameraOptions(
+                    selected.trusted,
+                    continuousFaceFocus(characteristics[CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE],
+                        characteristics[CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES]),
+                    characteristics[CameraCharacteristics.CONTROL_MAX_REGIONS_AF],
+                    characteristics[CameraCharacteristics.CONTROL_MAX_REGIONS_AE]
+                )
+            }.getOrNull()
+            val preview = if (options?.focusMode == null) baseline else detailedFacePreview(validSizes, baseline) {
+                map.getOutputMinFrameDuration(ImageFormat.YUV_420_888, it)
+            }
+            val sessionReader = try {
+                prepareReader(preview)
+            } catch (error: RuntimeException) {
+                if (preview == baseline) throw error
+                prepareReader(baseline)
+            }
             sessionSource = selected
 
             cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
@@ -250,13 +264,14 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                         }
                         SensorPrivacyCheck.notifySelfCameraOpened()
                         cameraDevice = camera
-                        createCaptureSession()
+                        val fallback = baseline.takeUnless { it.width == sessionReader.width && it.height == sessionReader.height }
+                        createCaptureSession(openedCharacteristics, options, fallback)
                     }
                 }
 
                 override fun onClosed(camera: CameraDevice) {
                     synchronized(this@RealCameraProvider) {
-                        if (imageReader === sessionReader && cameraDevice === camera) failCapture()
+                        if (cameraDevice === camera) failCapture()
                     }
                 }
 
@@ -286,12 +301,35 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
     private fun isCurrentFailedDevice(camera: CameraDevice, reader: ImageReader): Boolean {
         // Errors can arrive before onOpened or after stop has detached the old attempt.
         if (cameraDevice !== camera) runCatching { camera.close() }.onFailure { LogCat.logException(it) }
-        return imageReader === reader
+        return cameraDevice === camera || imageReader === reader
     }
 
-    private fun createCaptureSession() {
+    private fun prepareReader(size: Size): ImageReader {
+        imageLifetime?.close()
+        val reader = ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, 2)
+        imageReader = reader
+        imageLifetime = FrameResourceLifetime { reader.close() }
+        reader.setOnImageAvailableListener(this, backgroundHandler)
+        LogCat.log(javaClass.simpleName, "Using camera preview size: $size, sensorOrientation=$sensorOrientation")
+        return reader
+    }
+
+    private fun createCaptureSession(info: CameraCharacteristics, options: FaceCameraOptions?, fallback: Size?) {
+        val sessionReader = imageReader ?: return
+        fun retryOrFail() {
+            if (imageReader !== sessionReader) return
+            if (fallback != null && captureOwner?.isActive != false) {
+                try {
+                    prepareReader(fallback)
+                    createCaptureSession(info, null, null)
+                    return
+                } catch (error: Exception) {
+                    LogCat.logException(error)
+                }
+            }
+            failCapture()
+        }
         try {
-            val sessionReader = imageReader ?: return
             val surface = sessionReader.surface
             val requestBuilder =
                 cameraDevice?.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)?.apply {
@@ -309,16 +347,26 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                             }
                             captureSession = session
                             try {
+                                val handler = checkNotNull(backgroundHandler)
+                                val original = requestBuilder.build()
+                                if (options != null) {
+                                    try {
+                                        warmup = FaceCameraControls(
+                                            session, handler, requestBuilder, options, info, stabilizeStartup
+                                        ) { controls -> restorePreview(session, controls, original) }.start()
+                                        return
+                                    } catch (_: Exception) {
+                                        // An optional setting must not break a previously usable preview.
+                                    }
+                                }
                                 val startup = FaceCameraWarmup()
+                                startup.repeatPreview(session, original, handler)
                                 warmup = startup
-                                session.setRepeatingRequest(
-                                    requestBuilder.build(),
-                                    startup,
-                                    backgroundHandler
-                                )
                             } catch (e: Exception) {
                                 LogCat.logException(e)
-                                failCapture()
+                                captureSession = null
+                                session.close()
+                                retryOrFail()
                             }
                         }
                     }
@@ -326,7 +374,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                     override fun onConfigureFailed(session: CameraCaptureSession) {
                         synchronized(this@RealCameraProvider) {
                             session.close()
-                            if (imageReader === sessionReader) failCapture()
+                            retryOrFail()
                         }
                     }
                 },
@@ -334,7 +382,30 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
             )
         } catch (e: Exception) {
             LogCat.logException(e)
-            failCapture()
+            retryOrFail()
+        }
+    }
+
+    // The unmodified TEMPLATE_PREVIEW has no optional controls and cannot trigger another restore.
+    @Synchronized
+    private fun restorePreview(session: CameraCaptureSession, controls: FaceCameraControls, original: CaptureRequest) {
+        fun isCurrent() = captureSession === session && warmup?.controls === controls && captureOwner?.isActive != false
+        if (!isCurrent()) return
+        try {
+            onDiscontinuity?.invoke()
+            if (!isCurrent()) return
+            val fallback = FaceCameraWarmup { failed ->
+                synchronized(this@RealCameraProvider) {
+                    if (warmup === failed && captureSession === session && captureOwner?.isActive != false) {
+                        failCapture()
+                    }
+                }
+            }
+            fallback.repeatPreview(session, original, checkNotNull(backgroundHandler))
+            warmup = fallback
+        } catch (error: Exception) {
+            LogCat.logException(error)
+            if (isCurrent()) failCapture()
         }
     }
 
@@ -357,22 +428,26 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
             lifetime.acquireFrame { reader.acquireLatestImage() }
         } catch (e: Exception) {
             LogCat.logException(e)
+            warmup?.stability?.interrupt()
             onDiscontinuity?.invoke()
             null
         } ?: return
 
+        val startup = warmup
+        val receivedMs = SystemClock.elapsedRealtime()
+        val focusing = startup?.controls?.initialScan() == true
         val task = try {
-            val startup = warmup
             if (startup != null) {
-                if (!startup.acceptsFrame(image.timestamp, SystemClock.elapsedRealtime())) {
+                if (!startup.acceptsFrame(image.timestamp, receivedMs)) {
                     lifetime.completeFrame { image.close() }
                     return
                 }
-                warmup = null
+                if (startup.controls == null) warmup = null
             }
             detector.process(InputImage.fromMediaImage(image, sensorOrientation))
         } catch (e: Exception) {
             lifetime.completeFrame { image.close() }
+            startup?.stability?.interrupt()
             LogCat.logException(e)
             onDiscontinuity?.invoke()
             return
@@ -383,20 +458,39 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
             try {
                 synchronized(this) {
                     if (reader !== imageReader || !lifetime.isOpen()) return@synchronized
+                    // Restoring the preview reuses the same reader. An older ML Kit result
+                    // must not seed the next window after the discontinuity.
+                    if (startup?.controls != null && startup !== warmup) return@synchronized
                     if (result.isSuccessful) {
                         val faces = result.result
+                        val single = faces.singleOrNull()
+                        startup?.controls?.let { postMetering(it, single, image.width, image.height) }
                         if (faces.isEmpty()) {
+                            startup?.stability?.interrupt()
                             onDiscontinuity?.invoke()
                             return@synchronized
                         }
+                        val stability = startup?.stability
+                        if (stability != null && !stability.complete) {
+                            val box = single?.boundingBox
+                            val native = box?.let { nativeFaceBounds(it, image.width, image.height, sensorOrientation) }
+                            val luma = native?.let {
+                                val plane = image.planes[0]
+                                sampleFaceLuma(plane.buffer, plane.rowStride, it)
+                            }
+                            if (!stability.accepts(image.timestamp, receivedMs, box, luma)) return@synchronized
+                        }
                         var bitmap: Bitmap? = null
                         try {
-                            onFrame?.invoke(faces) { createImageBitmap(image).also { bitmap = it } }
+                            onFrame?.invoke(faces) {
+                                createImageBitmap(image, single, focusing).also { bitmap = it.bitmap }
+                            }
                         } catch (error: Throwable) {
                             bitmap?.takeUnless { it.isRecycled }?.recycle()
                             throw error
                         }
                     } else {
+                        startup?.stability?.interrupt()
                         result.exception?.let { LogCat.logException(it) }
                         onDiscontinuity?.invoke()
                     }
@@ -404,7 +498,10 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
             } catch (e: Exception) {
                 LogCat.logException(e)
                 synchronized(this) {
-                    if (reader === imageReader && lifetime.isOpen()) onDiscontinuity?.invoke()
+                    if (reader === imageReader && lifetime.isOpen()) {
+                        startup?.stability?.interrupt()
+                        onDiscontinuity?.invoke()
+                    }
                 }
             } finally {
                 lifetime.completeFrame { image.close() }
@@ -412,7 +509,27 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         }
     }
 
-    private fun createImageBitmap(image: android.media.Image): Bitmap {
+    // Copy only the rectangle. The ML Kit completion releases the image before this may run.
+    private fun postMetering(controls: FaceCameraControls, face: Face?, width: Int, height: Int) {
+        val bounds = face?.boundingBox?.let(::Rect)
+        val orientation = sensorOrientation
+        val owner = captureOwner
+        backgroundHandler?.post {
+            if (warmup?.controls !== controls || owner?.isActive == false) return@post
+            try {
+                controls.onFace(bounds, width, height, orientation)
+            } catch (error: Exception) {
+                synchronized(this@RealCameraProvider) {
+                    if (warmup?.controls === controls && owner?.isActive != false) {
+                        LogCat.logException(error)
+                        failCapture()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun createImageBitmap(image: android.media.Image, face: Face?, focusing: Boolean): FaceFrame {
         val width = image.width
         val height = image.height
         val planes = image.planes
@@ -426,6 +543,9 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         yBuffer.get(yData)
         uBuffer.get(uData)
         vBuffer.get(vData)
+        val native = if (BuildConfig.DEBUG && face != null) {
+            measureFaceDetail(yData, planes[0].rowStride, width, height, sensorOrientation, face.boundingBox)
+        } else null
 
         if (argbPixels.size != width * height) argbPixels = IntArray(width * height)
         ImageUtils.convertYUV420ToARGB8888(
@@ -437,7 +557,8 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         var rotated: Bitmap? = null
         try {
             val matrix = Matrix().apply { postRotate(sensorOrientation.toFloat()) }
-            return Bitmap.createBitmap(original, 0, 0, width, height, matrix, true).also { rotated = it }
+            rotated = Bitmap.createBitmap(original, 0, 0, width, height, matrix, true)
+            return FaceFrame(rotated, native, focusing)
         } finally {
             if (rotated !== original) original.recycle()
         }
@@ -505,34 +626,61 @@ internal fun chooseFacePreviewSize(validSizes: List<Size>, activeArray: Rect?): 
 }
 
 /** One per capture, with results and images dispatched on the same camera handler. */
-internal class FaceCameraWarmup : CameraCaptureSession.CaptureCallback() {
+internal class FaceCameraWarmup(
+    val controls: FaceCameraControls? = null,
+    val stability: FaceStartupStability? = null,
+    private val onStalled: ((FaceCameraWarmup) -> Unit)? = null
+) : CameraCaptureSession.CaptureCallback() {
+    private val recovery = if (onStalled == null) null else FacePreviewRecovery()
     private var firstFrameMs: Long? = null
     private var settledSinceNs: Long? = null
     private var finished = false
 
+    fun repeatPreview(session: CameraCaptureSession, request: CaptureRequest, handler: Handler) {
+        val sequence = session.setRepeatingRequest(request, this, handler)
+        recovery?.submitted(sequence)
+    }
+
+    override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure) {
+        if (failure.reason == CaptureFailure.REASON_ERROR && !failure.wasImageCaptured() &&
+            recovery?.failed(failure.sequenceId) == true
+        ) {
+            onStalled?.invoke(this)
+        }
+    }
+
     override fun onCaptureCompleted(
         session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult
     ) {
-        if (finished) return
+        recovery?.completed(result.sequenceId)
+        val focus = controls?.onResult(result)
+        if (finished && (stability == null || stability.complete)) return
         update(
             result.get(CaptureResult.CONTROL_AE_STATE),
             result.get(CaptureResult.CONTROL_AWB_STATE),
-            result.get(CaptureResult.SENSOR_TIMESTAMP)
+            result.get(CaptureResult.SENSOR_TIMESTAMP),
+            focus,
+            stability != null && result.get(CaptureResult.LENS_STATE) == CaptureResult.LENS_STATE_MOVING
         )
     }
 
-    fun update(ae: Int?, awb: Int?, timestampNs: Long?) {
+    fun update(ae: Int?, awb: Int?, timestampNs: Long?, af: Int? = null, moving: Boolean = false) {
         // Each metadata key is optional. A reported search still has to finish.
         val exposed = ae == null || ae == CaptureResult.CONTROL_AE_STATE_CONVERGED ||
             ae == CaptureResult.CONTROL_AE_STATE_LOCKED || ae == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED
         val balanced = awb == null || awb == CaptureResult.CONTROL_AWB_STATE_CONVERGED ||
             awb == CaptureResult.CONTROL_AWB_STATE_LOCKED
-        settledSinceNs = if (exposed && balanced) settledSinceNs ?: timestampNs ?: 0L else null
+        val settled = exposed && balanced && !isFocusUnsettled(af)
+        stability?.record(timestampNs, settled && !moving && af != CaptureResult.CONTROL_AF_STATE_INACTIVE)
+        settledSinceNs = if (settled) settledSinceNs ?: timestampNs ?: 0L else null
     }
 
     fun acceptsFrame(timestampNs: Long, nowMs: Long): Boolean {
         if (finished) return true
-        val start = firstFrameMs ?: nowMs.also { firstFrameMs = it }
+        val start = firstFrameMs ?: nowMs.also {
+            firstFrameMs = it
+            stability?.start(it)
+        }
         // Compare only camera timestamps with each other. Missing or stuck metadata must
         // never stall the session. Normal quality and liveness checks still apply.
         finished = nowMs - start >= 500L || settledSinceNs?.let { timestampNs >= it } == true

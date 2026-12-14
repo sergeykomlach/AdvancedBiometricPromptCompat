@@ -5,14 +5,45 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
+import com.google.mlkit.vision.face.Face
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+internal enum class FaceQualityRejection { SMALL, POSE, CROP, DARK, BLUR }
+
 /** Owned by the inference worker. Read pixels once, preserving the aspect of a close face. */
 internal class FaceQualityEvaluator {
     private val pixels = IntArray(FaceAntiSpoofing.INPUT_IMAGE_SIZE * FaceAntiSpoofing.INPUT_IMAGE_SIZE)
+
+    /** The same preconditions apply before comparing PAD crops and before collecting real votes. */
+    fun rejection(
+        frame: FaceFrame,
+        face: Face,
+        config: EffectiveTensorFlowFaceConfig,
+        checkSharpness: Boolean = true,
+        stats: FaceQualityStats? = null
+    ): FaceQualityRejection? {
+        val box = face.boundingBox
+        if (box.width() < config.minFaceSizePx || box.height() < config.minFaceSizePx) {
+            return FaceQualityRejection.SMALL
+        }
+        if (!face.headEulerAngleX.isFinite() || !face.headEulerAngleY.isFinite() ||
+            abs(face.headEulerAngleX) > config.maxHeadAngleX || abs(face.headEulerAngleY) > config.maxHeadAngleY
+        ) return FaceQualityRejection.POSE
+
+        val crop = createFaceLivenessCrop(frame.bitmap, box, config.livenessCropScale, face.headEulerAngleZ)
+            ?: return FaceQualityRejection.CROP
+        val score = try {
+            sharpness(crop, config.minBrightnessLuma)
+        } finally {
+            crop.recycle()
+        } ?: return FaceQualityRejection.DARK
+        val blurry = checkSharpness && score < config.minLaplacianScore
+        frame.detail?.let { stats?.add(it, maxOf(box.width(), box.height()), score, blurry) }
+        return if (blurry) FaceQualityRejection.BLUR else null
+    }
 
     /** A null score means the center of the face was too dark to evaluate. */
     fun sharpness(bitmap: Bitmap, minimumBrightness: Int): Int? {

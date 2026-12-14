@@ -32,6 +32,28 @@ FaceTF uses MiniFASNetV2 for passive PAD. Its effective spoof threshold is cappe
 `STRICT` profile lowers the threshold further. The score is specific to this model.
 The default policy requires three consecutive identity matches and four live votes
 within a window of up to six samples. The current score and window mean must also pass.
+In `AFTER_CANDIDATE` mode, `antiSpoofingWarmupMatches` includes the current match
+of the same identity. By default the first vote is on match two, so the earliest
+sign-in is on match five. A terminal match still needs a current vote after warmup.
+Enrollment and `BEFORE_RECOGNITION` do not use this identity warmup.
+
+For passive verification and enrollment on cameras using continuous autofocus,
+ML Kit can meter the face while focus, exposure, brightness and face size settle.
+This initial wait is capped at 1.5 seconds from the first camera frame, including
+the initial camera warmup. Fixed-focus cameras and timed challenges skip the
+additional wait. The deadline only starts normal analysis. It cannot accept a
+face or discard a liveness vote. Trusted cameras that support exposure regions
+can meter a stable face even without autofocus. Fixed lenses retain their preview
+size and receive no focus commands. If optional controls fail, the provider
+returns to the original preview request and discards partial evidence.
+
+The sharpness check runs before PAD and uses a separate crop. Production uses
+the model's 2.7× context, limited by the available frame. The
+[manual comparison](../biometric-custom-face-tf/src/androidTest/README.md)
+also evaluates a 1.4× cap in the test APK only. A lower rejection rate on live
+subjects does not establish resistance to prints or screen replays. The manager
+never retries a failed PAD decision with a different crop.
+
 Enrollment compares each candidate to the first accepted embedding in the sequence.
 A capture gap resets the evidence. A definitive spoof ends the attempt without an
 automatic retry. It counts once against the sign-in budget. Enrollment cannot reset

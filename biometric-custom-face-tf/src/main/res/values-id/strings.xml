@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Model deteksi wajah tidak tersedia</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Tag pendaftaran tidak diberikan</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometrik belum terdaftar</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Wajah buram, jangan bergerak</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Wajah buram. Hadap ke arah cahaya dan pegang ponsel dengan stabil.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Wajah palsu terdeteksi</string>
     <string name="biometriccompat_tf_face_help_model_retry">Wajah tidak dikenali. Coba lagi</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Terlalu banyak wajah. Hanya boleh ada satu wajah</string>

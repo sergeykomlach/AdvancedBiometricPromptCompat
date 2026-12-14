@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Modelli di rilevamento del volto non disponibili</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Tag di registrazione non fornito</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometria non registrata</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Il volto è sfocato, resta fermo</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Volto sfocato. Rivolgiti verso la luce e tieni fermo il telefono.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Volto falso rilevato</string>
     <string name="biometriccompat_tf_face_help_model_retry">Volto non riconosciuto. Riprova</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Troppi volti. Deve esserci un solo volto</string>

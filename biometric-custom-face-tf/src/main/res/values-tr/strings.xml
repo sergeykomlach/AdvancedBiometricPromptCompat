@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Yüz algılama modelleri kullanılamıyor</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Kayıt etiketi sağlanmadı</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biyometri kayıtlı değil</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Yüz bulanık, kıpırdamayın</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Yüz bulanık. Işığa dönün ve telefonu sabit tutun.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Sahte yüz algılandı</string>
     <string name="biometriccompat_tf_face_help_model_retry">Yüz tanınmadı. Tekrar deneyin</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Çok fazla yüz var. Yalnızca bir yüz olmalı</string>

@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">人臉偵測模型無法使用</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">未提供註冊標籤</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">生物辨識未註冊</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">人臉模糊，請保持不動</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">臉部模糊。請面向光源，保持手機穩定。</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">偵測到偽造人臉</string>
     <string name="biometriccompat_tf_face_help_model_retry">無法辨識人臉。請再試一次</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">人臉太多。畫面中只能有一張臉</string>

@@ -32,6 +32,21 @@ internal fun classifyFaceAntiSpoofingScore(
 
 internal enum class FaceAntiSpoofingDecision { PENDING, PASS, SPOOF, UNAVAILABLE, RETRY_ON_CPU }
 
+internal enum class FaceLivenessStep { SKIP, WARMUP, EVALUATE }
+
+/** Sign-in only. A terminal match must wait for warmup and then always supply a current vote. */
+internal fun EffectiveTensorFlowFaceConfig.faceLivenessStep(
+    attempt: FaceAuthenticationAttempt,
+    frameNumber: Int
+): FaceLivenessStep = when {
+    attempt.outcome == FaceAuthenticationAttemptOutcome.RETRY -> FaceLivenessStep.SKIP
+    antiSpoofingMode == AntiSpoofingMode.AFTER_CANDIDATE &&
+        attempt.state.consecutiveMatches < antiSpoofingWarmupMatches -> FaceLivenessStep.WARMUP
+    attempt.outcome == FaceAuthenticationAttemptOutcome.SUCCESS ||
+        frameNumber % antiSpoofingFrameStride == 0 -> FaceLivenessStep.EVALUATE
+    else -> FaceLivenessStep.SKIP
+}
+
 internal fun isFaceLivenessAccepted(
     decision: FaceAntiSpoofingDecision,
     required: Boolean

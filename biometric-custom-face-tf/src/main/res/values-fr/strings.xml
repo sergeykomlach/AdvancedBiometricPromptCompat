@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Modèles de détection du visage indisponibles</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Tag d’inscription non fourni</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biométrie non enregistrée</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Le visage est flou, restez immobile</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Visage flou. Tournez-vous vers la lumière et gardez le téléphone immobile.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Faux visage détecté</string>
     <string name="biometriccompat_tf_face_help_model_retry">Visage non reconnu. Réessayez</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Trop de visages. Il ne doit y avoir qu’un seul visage</string>

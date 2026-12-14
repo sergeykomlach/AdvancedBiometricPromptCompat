@@ -15,3 +15,17 @@ Run `:biometric-custom-face-tf:connectedDebugAndroidTest` with `-Pandroid.testIn
 `IntelPreluGpuCompatibilityTest` independently expands each Intel 0095 scalar PReLU coefficient across the activation channels, then compares the result with the packaged overlay. It checks CPU embedding parity and runs the production GPU graph in FP32. Read `FaceTfIntelGpuProbe` for the embedding differences and the original graph's GPU compilation result.
 
 `MiniFasGpuOperatorProbeTest` runs the first activation operators in isolation on numeric tensors. It requires the OpenCL output to match the independent per-column reference. The LiteRT 1.4.2 delegate previously used the mask from column zero on Pixel 7a and OnePlus 8T. The [SelectV2 code in 2.4.2](https://github.com/google-ai-edge/LiteRT/blob/v2.4.2/tflite/delegates/gpu/common/tasks/select_v2.cc) uses the output column when the condition has full width.
+
+## Manual MiniFASNetV2 camera comparison
+
+Run only with a consenting participant, the unlocked phone in the foreground, and camera permission granted to the isolated test package. Prepare one presentation per invocation. Use `live` for a real face, `print` for a printed photo, or `video` for playback on another screen. Keep all live faces outside the camera view during the two replay tests. Place the subject at the same distance in even light. The test does not verify the operator-supplied presentation label.
+
+After installing the debug instrumentation APK, select one device and the exact class. The regular test suite skips camera capture.
+
+```shell
+adb -s SERIAL shell am instrument -w -r -e class dev.skomlach.biometric.compat.engine.internal.face.tensorflow.MiniFasNetPresentationTest -e faceTfPresentation live dev.skomlach.biometric.custom.face.tf.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Each invocation captures up to 7.5 seconds. Press Back to stop. Repeat each presentation independently, then revoke the test package's camera permission. No image, embedding or profile is saved. The test compares the standard crop and a test-only 1.4× cap on the same eligible frames using the same CPU model, threshold and independent voting windows. Consecutive eligible frames approximate identity warmup without matching a person.
+
+Read the instrumentation stream for paired frames, differing bounds, blur rejections, each crop's first decision and its count of frames at or above the threshold. A pass for either crop on a print or video fails the test. Each deciding window must include a vote with different crop bounds. No usable frames, identical deciding crops or a missing decision are inconclusive and cannot count as evidence of resistance. This comparison measures PAD only, without performing sign-in.

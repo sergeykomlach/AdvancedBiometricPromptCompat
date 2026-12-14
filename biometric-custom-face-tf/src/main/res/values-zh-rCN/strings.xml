@@ -23,7 +23,7 @@
     <string name="biometriccompat_tf_face_help_model_not_available">人脸检测模型不可用</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">未提供注册标签</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">生物识别未注册</string>
-    <string name="biometriccompat_tf_face_help_model_image_is_blurry">人脸模糊，请保持不动</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">人脸模糊。请面向光源，保持手机稳定。</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">检测到伪造人脸</string>
     <string name="biometriccompat_tf_face_help_model_retry">未识别人脸。请重试</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">人脸过多。画面中只能有一张脸</string>
