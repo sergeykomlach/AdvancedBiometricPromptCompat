@@ -22,7 +22,7 @@ gradle.projectsEvaluated {
         'biometric-sherpa-onnx': ['common', 'biometric'],
         'biometric-zkfinger': ['common', 'biometric']
     ]
-    assert root.subprojects.findAll { !(it.name in ['app', 'biometric-custom-behavior', 'biometric-huawei-sdk-stubs']) }*.name.toSet() == expectedDependencies.keySet() &&
+    assert root.subprojects.findAll { !(it.name in ['app', 'biometric-custom-behavior']) }*.name.toSet() == expectedDependencies.keySet() &&
             expectedDependencies.keySet() == fixture.ALL_MODULES :
             'Update the Maven consumer contract for the selected release module set'
     root.tasks.register('stageMavenConsumerRepository') {
@@ -74,9 +74,10 @@ gradle.projectsEvaluated {
                         }
                         if (name == 'biometric-custom-face-tf') fixture.verifyFaceTfAssets(aar, false)
                         if (name == 'biometric') {
-                            fixture.verifySoterCore(aar)
+                            fixture.verifyBiometricCore(aar)
+                        } else {
                             assert !aar.entries().any { it.name =~ /(?i)localauthentication[^\/]*\.jar$/ } :
-                                    'Huawei LocalAuthentication binary leaked into biometric AAR'
+                                    "Huawei LocalAuthentication belongs only in the biometric AAR, found in $name"
                         }
                         if (name in ['biometric', 'biometric-api']) {
                             def classes = aar.getEntry('classes.jar')
@@ -84,10 +85,11 @@ gradle.projectsEvaluated {
                                 def entry
                                 while ((entry = jar.nextEntry) != null) {
                                     assert !entry.name.startsWith('com/huawei/security/localauthentication/') &&
+                                            entry.name != 'com/huawei/facerecognition/FaceManagerFactory.class' &&
                                             entry.name != 'com/huawei/facerecognition/HwFaceManagerFactory.class' &&
                                             entry.name != 'com/huawei/facerecognition/FaceManager.class' &&
                                             !entry.name.startsWith('com/huawei/facerecognition/FaceManager$') :
-                                            "Huawei SDK or its private declarations leaked into $name"
+                                            "Duplicate Huawei SDK classes in $name/classes.jar"
                                 }
                             }
                         }

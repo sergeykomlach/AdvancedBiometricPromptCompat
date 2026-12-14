@@ -242,7 +242,7 @@ dependencies {
 
 Optional providers are discovered as part of the library lifecycle. Verify each selected provider and its required Android permissions on real target devices before releasing your app.
 
-For SDK-backed Huawei 3D face authentication, add [Huawei LocalAuthentication](docs/publishing/huawei-localauthentication.md) in the consuming app.
+The core AAR includes [Huawei LocalAuthentication 1.0.1](docs/publishing/huawei-localauthentication.md) for Huawei 3D face authentication on supported firmware.
 
 **Verify the user's identity in your app before calling `setupBiometric` for FaceTF.** FaceTF enrolls from a fresh live capture without a separate screen-lock prompt. Signing in never creates a profile. Once setup publishes a new Intel profile, FaceTF retires the incompatible MobileFaceNet templates in that app's FaceTF store. Existing Intel profiles remain usable. [FaceTF migration and security details](docs/software-biometric-security.md#tfface)
 

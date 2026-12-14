@@ -41,10 +41,10 @@ reflection-based build; the old Debug AAR inspection is not evidence for today's
 
 ## Huawei LocalAuthentication packaging update
 
-The current core builds against a private compile-only API declaration project. The Huawei
-binary has been removed from the source tree and the core packaging inputs. Applications
-can obtain the optional SDK directly from Huawei under the applicable terms. See the
-[Huawei integration instructions](publishing/huawei-localauthentication.md).
+The core AAR again bundles the original LocalAuthentication 1.0.1 JAR as a compatibility
+exception for existing applications. The repository still contains no recorded Huawei
+redistribution grant. See the [Huawei integration instructions](publishing/huawei-localauthentication.md)
+and [binary provenance](../biometric/THIRD_PARTY_NOTICES.md#huawei-localauthentication-101).
 
 ## Not a licence blocker from this inspection
 

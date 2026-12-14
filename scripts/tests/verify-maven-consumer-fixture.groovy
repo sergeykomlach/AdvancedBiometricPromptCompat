@@ -186,11 +186,20 @@ try {
     def soterCore = [(soterJar): new File('biometric', soterJar).bytes,
                      ("META-INF/third-party-licenses/$soterLicense".toString()): soterLicenseBytes,
                      ("assets/$soterLicense".toString()): soterLicenseBytes]
-    new ZipFile(binaryArchive(soterCore, false)).withCloseable { fixture.verifySoterCore(it) }
-    requireFailure('SHA-256 mismatch') {
-        def tampered = new LinkedHashMap(soterCore)
-        tampered[soterJar] = 'different Soter binary'.getBytes('UTF-8')
-        new ZipFile(binaryArchive(tampered, false)).withCloseable { fixture.verifySoterCore(it) }
+    def huaweiJar = 'libs/localauthentication-1.0.1.jar'
+    def verifyCore = { entries ->
+        new ZipFile(binaryArchive(entries, false)).withCloseable { fixture.verifyBiometricCore(it) }
+    }
+    requireFailure(huaweiJar) { verifyCore(soterCore) }
+    def core = soterCore + [(huaweiJar): new File('biometric', huaweiJar).bytes]
+    verifyCore(core)
+    [soterJar, huaweiJar].each { path ->
+        requireFailure('SHA-256 mismatch') {
+            verifyCore(core + [(path): 'different binary'.getBytes('UTF-8')])
+        }
+    }
+    requireFailure('Unexpected Huawei') {
+        verifyCore(core + ['libs/localauthentication-1.1.1.jar': core[huaweiJar]])
     }
     println 'Maven staging integrity, model and license assets, and APK vendor payload regressions passed.'
 } finally {

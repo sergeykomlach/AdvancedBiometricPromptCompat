@@ -35,6 +35,9 @@ class MavenConsumerFixture {
     private static final String SOTER_LICENSE = 'TENCENT-SOTER-2.1.8-LICENSE.txt'
     private static final String SOTER_LICENSE_HASH = 'd9dec48dc571ae98138b73f2c5e829235f0672cc5c753b6bb782cfd8553e9f3e'
     private static final String SOTER_JAR_HASH = 'eca72ab98cec52f9d6049e1aec58eefe995cbb42273da4bd47e8ff9cd8a13f5d'
+    private static final String HUAWEI_JAR_HASH = '852697c5f7189d681b24cb0e11e94e91e3956aae42ad1f038199008e1868cc10'
+    // AGP 8.13.2 syncLibJars rewrites ZIP headers. All six class files match the original JAR.
+    private static final String HUAWEI_REPACKED_JAR_HASH = 'b38b94b4ba31f9c44ddeeca6d134670e50ff8794098d508d0034420374d442d6'
     private static final List<String> ARM_ABIS = ['arm64-v8a', 'armeabi-v7a']
     private static final List<String> SHERPA_ABIS = ARM_ABIS + ['x86', 'x86_64']
     private static final List<String> SHERPA_LIBS = ['libonnxruntime.so', 'libsherpa-onnx-c-api.so',
@@ -46,8 +49,7 @@ class MavenConsumerFixture {
 
     static String sourceFingerprint(File checkout, Set<String> modules) {
         Path root = checkout.toPath().toRealPath()
-        def sourceModules = modules.contains('biometric') ? modules + ['biometric-huawei-sdk-stubs'] : modules
-        def inputs = BUILD_INPUTS + sourceModules.collectMany { module ->
+        def inputs = BUILD_INPUTS + modules.collectMany { module ->
             def files = new File(checkout, module).listFiles()?.findAll { it.name.endsWith('.pro') } ?: []
             (['build.gradle', 'src/main', 'src/release', 'libs', 'README.md', 'THIRD_PARTY_NOTICES.md',
               'third-party-licenses'] + files*.name).collect { "$module/$it".toString() }
@@ -153,7 +155,7 @@ class MavenConsumerFixture {
             new ZipFile(inputs['.aar']).withCloseable { verifyFaceTfAssets(it, false) }
         }
         if (module == 'biometric') {
-            new ZipFile(inputs['.aar']).withCloseable { verifySoterCore(it) }
+            new ZipFile(inputs['.aar']).withCloseable { verifyBiometricCore(it) }
         }
     }
 
@@ -241,7 +243,11 @@ class MavenConsumerFixture {
         }
     }
 
-    static void verifySoterCore(ZipFile aar) {
+    static void verifyBiometricCore(ZipFile aar) {
+        verifyArchiveHash(aar, 'libs/localauthentication-1.0.1.jar', HUAWEI_JAR_HASH, HUAWEI_REPACKED_JAR_HASH)
+        if (aar.entries().count { it.name =~ /(?i)localauthentication[^\/]*\.jar$/ } != 1) {
+            throw new IllegalStateException("Unexpected Huawei LocalAuthentication JAR in ${aar.name}")
+        }
         verifyArchiveHash(aar, 'libs/soter-core2.1.8.jar', SOTER_JAR_HASH)
         verifyArchiveHash(aar, 'META-INF/third-party-licenses/' + SOTER_LICENSE, SOTER_LICENSE_HASH)
         verifySoterLicense(aar)
@@ -251,12 +257,13 @@ class MavenConsumerFixture {
         verifyArchiveHash(archive, 'assets/' + SOTER_LICENSE, SOTER_LICENSE_HASH)
     }
 
-    private static void verifyArchiveHash(ZipFile archive, String path, String expected) {
+    private static void verifyArchiveHash(ZipFile archive, String path, String... expected) {
         def entry = archive.getEntry(path)
         if (!(entry?.size > 0)) {
             throw new IllegalStateException("Missing or empty $path in ${archive.name}")
         }
-        if (archive.getInputStream(entry).withCloseable { sha256(it) } != expected) {
+        def actual = archive.getInputStream(entry).withCloseable { sha256(it) }
+        if (!expected.contains(actual)) {
             throw new IllegalStateException("SHA-256 mismatch for $path in ${archive.name}")
         }
     }

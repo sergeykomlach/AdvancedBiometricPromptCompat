@@ -14,7 +14,7 @@ staging state for operator inspection; there is no automatic cleanup or rollback
 - `:uploadReleaseArtifacts` uploads the batch without transferring it.
 - `:module:publish` uploads only that module; it does not transfer the namespace.
 - `:common:postRelease` also depends on the complete upload batch; it is not a transfer-only shortcut.
-- Generic `publish` excludes experimental `biometric-custom-behavior`, `app` and private Huawei API declarations. Explicit low-level
+- Generic `publish` excludes experimental `biometric-custom-behavior` and `app`. Explicit low-level
   publishing tasks are not a supported release workflow and can bypass the coordinator.
 - `biometric-custom-voice` is part of the standard release module set.
 - Do not run concurrent releases for the same Sonatype namespace. The staging API operates on

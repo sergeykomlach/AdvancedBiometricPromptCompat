@@ -15,11 +15,6 @@
 -dontwarn com.huawei.facerecognition.FaceRecognizeManager$FaceRecognitionAbility
 -dontwarn com.huawei.facerecognition.FaceRecognizeManager$FaceRecognizeCallback
 -dontwarn com.huawei.facerecognition.FaceRecognizeManager
--dontwarn com.huawei.facerecognition.FaceManager
--dontwarn com.huawei.facerecognition.FaceManager$AuthenticationCallback
--dontwarn com.huawei.facerecognition.FaceManager$AuthenticationResult
--dontwarn com.huawei.facerecognition.FaceManager$CryptoObject
--dontwarn com.huawei.facerecognition.HwFaceManagerFactory
 -dontwarn com.samsung.android.bio.face.SemBioFaceManager$AuthenticationCallback
 -dontwarn com.samsung.android.bio.face.SemBioFaceManager$AuthenticationResult
 -dontwarn com.samsung.android.bio.face.SemBioFaceManager$CryptoObject
@@ -37,12 +32,12 @@
 -dontwarn com.samsung.android.fingerprint.IFingerprintClient$Stub
 -dontwarn com.samsung.android.fingerprint.IFingerprintClient
 
-# Preserve the consumer-supplied SDK and matching Huawei system API.
+# Preserve the bundled LocalAuthentication SDK and matching Huawei system API.
 -keep class com.huawei.facerecognition.** { *; }
 -keep interface com.huawei.facerecognition.** { *; }
 -keep class com.huawei.security.localauthentication.** { *; }
 -keep interface com.huawei.security.localauthentication.** { *; }
-# Keep optional vendor references behind the adapter when optimizing a consumer without the SDK.
+# Isolate the adapter on firmware without the Huawei face service.
 -keep,allowobfuscation class dev.skomlach.biometric.compat.engine.internal.face.huawei.impl.HuaweiSdkAdapter** { *; }
 
 -keep class com.tencent.soter.core.** { *; }

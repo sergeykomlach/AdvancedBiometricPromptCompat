@@ -38,10 +38,9 @@ kotlin {
 dependencies {
     implementation project(":" + libArtifactId_common)
     compileOnly project(":" + libArtifactId_biometric_api)
-    compileOnly project(':biometric-huawei-sdk-stubs')
     // Export the runtime used by BiometricAuthRequest's @Parcelize in the Maven POM.
     implementation libs.kotlin.parcelize.runtime
-    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation files('libs/localauthentication-1.0.1.jar', 'libs/soter-core2.1.8.jar')
     implementation libs.androidx.lifecycle.process
     implementation libs.androidx.biometric
     implementation libs.androidx.appcompat
