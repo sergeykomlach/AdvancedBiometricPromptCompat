@@ -42,7 +42,12 @@ class BehaviorCaptureControllerTest {
     private lateinit var controller: BehaviorCaptureController
     private var readyCount = 0
 
-    private fun install(externalInput: TextView? = null, externalPad: ViewGroup? = null, hostAction: Button? = null) {
+    private fun install(
+        externalInput: TextView? = null,
+        externalPad: ViewGroup? = null,
+        hostAction: Button? = null,
+        dispatchMain: (Runnable) -> Unit = Runnable::run
+    ) {
         host.addView(container, ViewGroup.LayoutParams(600, 160))
         hostAction?.let(host::addView)
         root.addView(host)
@@ -50,7 +55,7 @@ class BehaviorCaptureControllerTest {
         builder.setBehaviorTypingView(externalInput)
         builder.setBehaviorSignatureContainer(externalPad)
         controller = BehaviorCaptureController(root, builder, false,
-            dispatchBackground = Runnable::run, dispatchMain = Runnable::run) { readyCount++ }
+            dispatchBackground = Runnable::run, dispatchMain = dispatchMain) { readyCount++ }
         if (hostAction == null) controller.install() else controller.installIn(container, hostAction)
     }
 
@@ -314,6 +319,33 @@ class BehaviorCaptureControllerTest {
         // Retained core/caller extras cannot recover a consumed or cancelled raw sample.
         assertNull(BehaviorSample.fromBundle(payload))
         assertNull(BehaviorCaptureSessionRegistry.consumeSample(nonce, SystemClock.elapsedRealtime(), false))
+    }
+
+    @Test fun cancelDuringValidationPreventsLatePublishAndRestartWhilePanelExits() {
+        val main = ArrayDeque<Runnable>()
+        val cancel = Button(context).apply {
+            text = "Cancel"
+            setOnClickListener { controller.cancel() }
+        }
+        install(hostAction = cancel, dispatchMain = main::addLast)
+        main.removeFirst().run() // Initial accessibility check
+        enterValidTypingSample()
+        key("Verify").performClick()
+        val publish = main.removeFirst()
+        val panel = overlay()
+        views().filterIsInstance<Button>().single { it !== cancel && it.text == cancel.text }.performClick()
+        builder.setExtras(Bundle().apply { putString("caller", "next request") })
+        publish.run()
+        key("Restart").performClick()
+        assertTrue(main.isEmpty())
+        assertEquals(0, readyCount)
+        assertFalse(controller.consumePrepared())
+        assertSame(panel, overlay())
+        assertEquals(View.GONE, cancel.visibility)
+        controller.dispose()
+        assertEquals(View.VISIBLE, cancel.visibility)
+        assertEquals("next request", builder.getExtras()?.getString("caller"))
+        assertFalse(builder.getExtras()!!.containsKey(EXTRA_BEHAVIOR_SESSION_NONCE))
     }
 
     @Test fun serviceEnabledDuringStrictCapturePreventsSubmission() {

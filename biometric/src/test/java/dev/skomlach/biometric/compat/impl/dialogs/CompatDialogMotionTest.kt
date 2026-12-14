@@ -12,6 +12,7 @@ import dev.skomlach.biometric.compat.BiometricAuthRequest
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.R
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptDelegate
 import dev.skomlach.biometric.compat.custom.SoftwarePromptStatus
 import dev.skomlach.biometric.compat.utils.activityView.ForegroundFeedbackSession
 import dev.skomlach.biometric.compat.utils.activityView.ForegroundFeedbackView
@@ -26,6 +27,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowViewRootImpl
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.util.ReflectionHelpers
 import java.util.concurrent.TimeUnit
 
@@ -88,7 +91,10 @@ class CompatDialogMotionTest {
             assertEquals(viewport.height.toFloat(), panel.y, 0.01f)
             advanceFrames(4)
             assertInMotion()
-            advanceFrames(25)
+            // At 288 ms the 350 ms entry must still be moving.
+            advanceFrames(14)
+            assertInMotion()
+            advanceFrames(6)
             assertTrue(viewport.height > panel.height)
             assertEquals((viewport.height - panel.height) / 2, panel.top)
             assertEquals(0f, panel.translationY, 0f)
@@ -158,6 +164,69 @@ class CompatDialogMotionTest {
     }
 
     @Test
+    fun firstVisibleFrameAfterFocusDelayStartsEntryAndRefocusDoesNotReplayIt() {
+        withDialog(configure = { hideWhenWindowUnfocused = true }) { dialog ->
+            val window = requireNotNull(dialog.requireDialog().window)
+            val root = Shadow.extract<ShadowViewRootImpl>(window.decorView.parent)
+            val panel = requireNotNull(dialog.rootView)
+            root.callWindowFocusChanged(true)
+            advanceFrames(12)
+            assertTrue(window.attributes.alpha > 0f)
+            assertEquals(0f, window.decorView.alpha, 0f)
+            assertEquals(0f, window.attributes.dimAmount, 0f)
+            advanceFrames(11)
+            assertEquals(1f, window.decorView.alpha, 0f)
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, dialog.requireView().importantForAccessibility)
+            assertTrue(window.attributes.dimAmount > 0f && window.attributes.dimAmount < 0.5f)
+            assertTrue(panel.y > panel.top && panel.y < dialog.requireView().height)
+            advanceFrames(25)
+            assertEquals(0f, panel.translationY, 0f)
+            assertEquals(0.5f, window.attributes.dimAmount, 0f)
+            root.callWindowFocusChanged(false)
+            advanceFrames(1)
+            assertFalse(window.decorView.hasWindowFocus())
+            assertEquals(0f, window.decorView.alpha, 0f)
+            assertEquals(0f, window.attributes.dimAmount, 0f)
+            root.callWindowFocusChanged(true)
+            advanceFrames(21)
+            assertTrue(window.decorView.hasWindowFocus())
+            assertEquals(0.5f, window.attributes.dimAmount, 0f)
+            assertEquals(0f, panel.translationY, 0f)
+        }
+    }
+
+    @Test
+    fun negativeButtonRetiresPendingCaptureBeforeTheExitAnimationCompletes() {
+        val host = Robolectric.buildActivity(CompatFallbackHostActivity::class.java).setup()
+        val builder = BiometricPromptCompat.Builder(BiometricAuthRequest.default(), host.get())
+        ShadowChoreographer.setPaused(true)
+        try {
+            val owner = BiometricPromptCompatDialogImpl(builder, null)
+            val dialog = ReflectionHelpers.getField<BiometricPromptCompatDialog>(owner, "dialog")
+            val events = mutableListOf<String>()
+            val capture = object : SoftwareBiometricPromptDelegate {
+                override fun isReadyToStartAuth() = false
+                override fun cancel() { events += "cancel" }
+                override fun dispose() { events += "dispose" }
+            }
+            dialog.setOnShowListener { ReflectionHelpers.setField(owner, "softwarePromptDelegate", capture) }
+            dialog.showNow(host.get().supportFragmentManager, "capture")
+            advanceFrames(25)
+            requireNotNull(dialog.negativeButton).performClick()
+            owner.dismissDialog()
+            assertTrue(dialog.isShowing)
+            assertEquals(listOf("cancel"), events)
+            advanceFrames(25)
+            assertFalse(dialog.isAdded)
+            assertEquals(listOf("cancel", "dispose"), events)
+        } finally {
+            ShadowChoreographer.setPaused(false)
+            builder.release()
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun coveredSensorPromptKeepsItsBoundedWindowHiddenWithoutDimming() {
         withDialog(inScreen = true, configure = { hideWhenWindowUnfocused = true }) { dialog ->
             val prompt = dialog.requireDialog()
@@ -165,7 +234,8 @@ class CompatDialogMotionTest {
             prompt.onWindowFocusChanged(false)
             advanceFrames(5)
             assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, window.attributes.height)
-            assertEquals(0f, window.attributes.alpha, 0f)
+            assertTrue(window.attributes.alpha > 0f)
+            assertEquals(0f, window.decorView.alpha, 0f)
             assertEquals(0f, window.attributes.dimAmount, 0f)
             assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
                 dialog.requireView().importantForAccessibility)

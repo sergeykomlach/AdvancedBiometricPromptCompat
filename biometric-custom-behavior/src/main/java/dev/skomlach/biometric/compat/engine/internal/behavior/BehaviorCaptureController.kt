@@ -85,6 +85,7 @@ internal class BehaviorCaptureController(
     private var captureInvalidated = false
     private val protectedOverlayViews = ArrayList<View>()
     private val inputProtection = ArrayList<InputProtection>()
+    private var canceled = false
     private var disposed = false
     private var consumerMode: BehaviorMode? = null
     private val inputOwner = Any()
@@ -127,6 +128,12 @@ internal class BehaviorCaptureController(
     }
 
     fun consumePrepared(): Boolean = prepared
+
+    fun cancel() {
+        if (disposed || canceled) return
+        canceled = true
+        invalidateCapture()
+    }
 
     fun dispose() {
         if (disposed) return
@@ -221,6 +228,7 @@ internal class BehaviorCaptureController(
     }
 
     private fun startCaptureSession() {
+        if (disposed || canceled) return
         BehaviorCaptureSessionRegistry.invalidate(sessionToken)
         resetCapturedSample()
         clearInputError()
@@ -675,7 +683,7 @@ internal class BehaviorCaptureController(
     private var submittedNonce: Long? = null
 
     private fun runtimeCaptureAllowed(): Boolean {
-        if (accessibilityPending || submissionPending) return false
+        if (canceled || disposed || accessibilityPending || submissionPending) return false
         if (accessibilityGeneration?.let { it != A11yDetection.settingsGeneration } == true) {
             rejectCaptureForAccessibility()
             return false

@@ -437,12 +437,11 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         val receivedMs = SystemClock.elapsedRealtime()
         val focusing = startup?.controls?.initialScan() == true
         val task = try {
-            if (startup != null) {
-                if (!startup.acceptsFrame(image.timestamp, receivedMs)) {
-                    lifetime.completeFrame { image.close() }
-                    return
-                }
-                if (startup.controls == null) warmup = null
+            // Keep the callback until the request is replaced or stopped. The restored preview
+            // has no controls, but still needs to report failures after its first usable frame.
+            if (startup != null && !startup.acceptsFrame(image.timestamp, receivedMs)) {
+                lifetime.completeFrame { image.close() }
+                return
             }
             detector.process(InputImage.fromMediaImage(image, sensorOrientation))
         } catch (e: Exception) {
@@ -460,7 +459,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                     if (reader !== imageReader || !lifetime.isOpen()) return@synchronized
                     // Restoring the preview reuses the same reader. An older ML Kit result
                     // must not seed the next window after the discontinuity.
-                    if (startup?.controls != null && startup !== warmup) return@synchronized
+                    if (startup !== warmup) return@synchronized
                     if (result.isSuccessful) {
                         val faces = result.result
                         val single = faces.singleOrNull()

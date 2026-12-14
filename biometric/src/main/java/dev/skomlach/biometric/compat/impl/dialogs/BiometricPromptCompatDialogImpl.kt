@@ -142,12 +142,9 @@ class BiometricPromptCompatDialogImpl(
             authCallback?.onUiClosed()
         }
         dialog.setOnCancelListener {
-            clearFeedback()
+            clearFeedback(cancelCapture = true)
             e("BiometricPromptGenericImpl.AbstractBiometricPromptCompat. canceled.")
 
-            softwarePromptDelegate?.cancel()
-            softwarePromptDelegate?.dispose()
-            softwarePromptDelegate = null
             authCallback?.cancelAuth()
             detachWindowListeners()
             if (inProgress.get()) {
@@ -439,17 +436,20 @@ class BiometricPromptCompatDialogImpl(
     val authPreview: SurfaceView?
         get() = dialog.authPreview
 
-    private fun clearFeedback() {
+    private fun clearFeedback(cancelCapture: Boolean = false) {
+        val capture = softwarePromptDelegate.takeIf { cancelCapture && !feedbackClosed }
         feedbackClosed = true
         feedbackGeneration++
         preparedExtras = null
         foregroundFeedback?.detachDialog(feedbackDialogView)
         feedbackDialogView = null
         animateHandler.removeCallbacksAndMessages(null)
+        // Stop pending input immediately. Keep the views mounted until the window finishes exiting.
+        runCatching { capture?.cancel() }.onFailure { e(it) }
     }
 
     fun dismissDialog() {
-        clearFeedback()
+        clearFeedback(cancelCapture = !inProgress.get())
         detachWindowListeners()
         cancelAuth()
         dialog.requestDismiss()

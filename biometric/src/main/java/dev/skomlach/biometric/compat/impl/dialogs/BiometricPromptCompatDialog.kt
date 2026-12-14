@@ -98,7 +98,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
         const val TAG =
             "dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialogImpl"
 
-        private const val SYSTEM_SHEET_ENTER_MS = 250L
+        private const val SYSTEM_SHEET_ENTER_MS = 350L
         private const val SYSTEM_SHEET_EXIT_MS = 350L
 
         fun getFragment(isInscreenLayout: Boolean): BiometricPromptCompatDialog {
@@ -279,6 +279,11 @@ class BiometricPromptCompatDialog : DialogFragment() {
         }
 
         val target = if (entering) 1f else 0f
+        if (entering && foregroundVisibility?.visible == false) {
+            // Lay out the hidden start frame. The first allowed reveal owns the transition.
+            render(0f)
+            return
+        }
         if (sheetProgress == target || foregroundVisibility?.visible == false ||
             (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled())) {
             render(target)
@@ -601,12 +606,15 @@ class BiometricPromptCompatDialog : DialogFragment() {
 
     private fun configureForegroundVisibility(window: Window) {
         val decor = window.decorView
-        val originalAlpha = window.attributes.alpha
+        val originalAlpha = decor.alpha
         fun render(visible: Boolean) {
-            window.attributes = window.attributes.apply {
-                alpha = if (visible) originalAlpha else 0f
-                dimAmount = if (visible) sheetDimAmount * sheetProgress else 0f
+            if (visible && pendingEnterAnimation == null && !enterAnimationFinished && sheetAnimator == null) {
+                view?.let(::startEntry)
             }
+            // A zero-alpha window can be excluded from input focus, so it could never
+            // pass canReveal even when the platform shows no fingerprint prompt.
+            decor.alpha = if (visible) originalAlpha else 0f
+            window.setDimAmount(if (visible) sheetDimAmount * sheetProgress else 0f)
             view?.importantForAccessibility =
                 if (visible) contentAccessibility else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
@@ -667,13 +675,17 @@ class BiometricPromptCompatDialog : DialogFragment() {
         // This one-shot callback allows the frame to draw; it never waits for OnShow/auth.
         pendingEnterAnimation = view.doOnPreDraw {
             pendingEnterAnimation = null
-            if (!isActive || this.view !== view) return@doOnPreDraw
-            animateSheet(entering = true) {
-                if (isActive && this.view === view) {
-                    enterAnimationFinished = true
-                    logDialogTiming("enter_animation_end")
-                    view.post { if (this.view === view) applyPendingNativeStyle() }
-                }
+            startEntry(view)
+        }
+    }
+
+    private fun startEntry(view: View) {
+        if (!isActive || this.view !== view) return
+        animateSheet(entering = true) {
+            if (isActive && this.view === view) {
+                enterAnimationFinished = true
+                logDialogTiming("enter_animation_end")
+                view.post { if (this.view === view) applyPendingNativeStyle() }
             }
         }
     }

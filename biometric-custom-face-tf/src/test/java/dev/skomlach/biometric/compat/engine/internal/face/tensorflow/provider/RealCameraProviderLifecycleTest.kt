@@ -1,19 +1,32 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider
 
+import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.media.ImageReader
+import android.os.Handler
+import android.os.Looper
 import android.util.Size
+import com.google.mlkit.vision.face.FaceDetector
+import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
+import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.common.contextprovider.AndroidContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowCameraCharacteristics
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
@@ -57,6 +70,55 @@ class RealCameraProviderLifecycleTest {
         repeat(2) { assertFalse(baseline.failed(3)) }
         assertTrue(baseline.failed(3))
         repeat(3) { assertFalse(baseline.failed(3)) }
+    }
+
+    @Test
+    fun restoredPreviewReportsRepeatedCameraFailureAfterItsFirstAdmittedImage() {
+        val provider = RealCameraProvider(AndroidContext.appContext)
+        val handler = Handler(Looper.getMainLooper())
+        val session = Shadow.newInstanceOf("android.hardware.camera2.impl.CameraCaptureSessionImpl") as CameraCaptureSession
+        val request = Shadow.newInstanceOf(CaptureRequest::class.java)
+        val controls = FaceCameraControls(session, handler, Shadow.newInstanceOf(CaptureRequest.Builder::class.java),
+            FaceCameraOptions(null, false, true), ShadowCameraCharacteristics.newCameraCharacteristics(), false
+        ) { error("Already restored") }
+        val reader = ImageReader.newInstance(32, 32, PixelFormat.RGBA_8888, 2)
+        val detector = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(FaceDetector::class.java)) { _, _, _ ->
+            error("The test frame has no ML Kit payload")
+        } as FaceDetector
+        val errors = mutableListOf<Int>()
+        val onError: (Int, String) -> Unit = { code, _ -> errors += code }
+        ReflectionHelpers.setField(provider, "onError", onError)
+        ReflectionHelpers.setField(provider, "backgroundHandler", handler)
+        ReflectionHelpers.setField(provider, "captureSession", session)
+        ReflectionHelpers.setField(provider, "warmup", FaceCameraWarmup(controls))
+        ReflectionHelpers.setField(provider, "imageReader", reader)
+        ReflectionHelpers.setField(provider, "imageLifetime", FrameResourceLifetime { reader.close() })
+        ReflectionHelpers.setField(provider, "mlKitDetector", detector)
+        try {
+            ReflectionHelpers.callInstanceMethod<Unit>(provider, "restorePreview",
+                ClassParameter.from(CameraCaptureSession::class.java, session),
+                ClassParameter.from(FaceCameraControls::class.java, controls),
+                ClassParameter.from(CaptureRequest::class.java, request))
+            val restored = ReflectionHelpers.getField<FaceCameraWarmup>(provider, "warmup")
+            assertEquals(null, restored.controls)
+            restored.update(null, null, null)
+            val surface = reader.surface
+            surface.unlockCanvasAndPost(surface.lockCanvas(null))
+            provider.onImageAvailable(reader)
+            assertTrue(ReflectionHelpers.getField<Boolean>(restored, "finished"))
+            val failure = Shadow.newInstanceOf(CaptureFailure::class.java).apply {
+                ReflectionHelpers.setField(this, "mReason", CaptureFailure.REASON_ERROR)
+                ReflectionHelpers.setField(this, "mDropped", true)
+                // ShadowCameraCaptureSessionImpl returns sequence 1 for a repeating request.
+                ReflectionHelpers.setField(this, "mSequenceId", 1)
+            }
+            repeat(2) { restored.onCaptureFailed(session, request, failure) }
+            assertTrue(errors.isEmpty())
+            repeat(4) { restored.onCaptureFailed(session, request, failure) }
+            assertEquals(listOf(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE), errors)
+        } finally {
+            provider.stop()
+        }
     }
 
     @Test

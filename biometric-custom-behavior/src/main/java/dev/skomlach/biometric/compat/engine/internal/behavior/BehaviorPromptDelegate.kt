@@ -36,7 +36,7 @@ internal class BehaviorPromptDelegate(
     }
 
     override fun cancel() {
-        dispose()
+        controller?.cancel()
     }
 
     override fun dispose() {
