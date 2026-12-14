@@ -151,6 +151,30 @@ class BehaviorCaptureControllerTest {
         assertTrue("Submit must fit in the compact host", bottom <= top + root.height)
     }
 
+    @Test fun compactWindowKeepsCancelVisibleWhileCaptureScrolls() {
+        val hostAction = Button(context).apply {
+            text = "Cancel"
+            setOnClickListener { }
+        }
+        install(hostAction = hostAction)
+        val cancel = views().filterIsInstance<Button>().single { it !== hostAction && it.text == hostAction.text }
+        val scroll = views().filterIsInstance<ScrollView>().single()
+        container.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(220, View.MeasureSpec.AT_MOST))
+        container.layout(0, 0, container.measuredWidth, container.measuredHeight)
+        assertTrue(cancel.width > 0)
+        assertTrue(scroll.height > 0)
+        assertTrue(cancel.height >= 48 * context.resources.displayMetrics.density)
+        val bounds = android.graphics.Rect()
+        for (offset in listOf(0, scroll.getChildAt(0).height)) {
+            scroll.scrollTo(0, offset)
+            cancel.getDrawingRect(bounds)
+            container.offsetDescendantRectToMyCoords(cancel, bounds)
+            assertTrue(bounds.top >= 0 && bounds.bottom <= container.height)
+            assertTrue(bounds.left >= 0 && bounds.right <= container.width)
+        }
+    }
+
     @Test fun cancelledKeyInvalidatesCaptureAndModeChangeKeepsErrorVisible() {
         install()
         val key = key("a")

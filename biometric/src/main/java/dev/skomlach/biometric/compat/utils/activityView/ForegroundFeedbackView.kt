@@ -8,6 +8,7 @@ import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
@@ -136,9 +137,14 @@ internal class ForegroundFeedbackView(
             minOf(root.height, visible.bottom - location[1], decorLocation[1] + decor.height - (insets?.bottom ?: 0) - location[1]))
         val owned = session?.dialogView?.takeIf { it.isAttachedToWindow && it.width > 0 && it.height > 0 }
         val bounds = if (owned != null) {
-            val position = IntArray(2)
-            owned.getLocationOnScreen(position)
-            FeedbackBounds(position[0], position[1], position[0] + owned.width, position[1] + owned.height)
+            // Anchor early hints to the resting panel. Layout offsets include scrolling but
+            // exclude the sheet's temporary translation, which does not trigger a new layout.
+            val dialogDecor = owned.rootView
+            val panel = Rect().also(owned::getDrawingRect)
+            if (dialogDecor is ViewGroup) dialogDecor.offsetDescendantRectToMyCoords(owned, panel)
+            val origin = IntArray(2).also(dialogDecor::getLocationOnScreen)
+            panel.offset(origin[0], origin[1])
+            FeedbackBounds(panel.left, panel.top, panel.right, panel.bottom)
         } else geometry.bounds()
         val relative = bounds?.relativeTo(location[0], location[1])
         val margin = dp(16)

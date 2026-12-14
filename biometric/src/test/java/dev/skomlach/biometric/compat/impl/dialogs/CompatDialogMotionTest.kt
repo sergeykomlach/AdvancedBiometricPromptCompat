@@ -1,0 +1,227 @@
+package dev.skomlach.biometric.compat.impl.dialogs
+
+import android.app.Application
+import android.os.Looper
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import dev.skomlach.biometric.compat.BiometricAuthRequest
+import dev.skomlach.biometric.compat.BiometricPromptCompat
+import dev.skomlach.biometric.compat.BiometricType
+import dev.skomlach.biometric.compat.R
+import dev.skomlach.biometric.compat.custom.SoftwarePromptStatus
+import dev.skomlach.biometric.compat.utils.activityView.ForegroundFeedbackSession
+import dev.skomlach.biometric.compat.utils.activityView.ForegroundFeedbackView
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.util.ReflectionHelpers
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@Config(sdk = [29], application = Application::class, manifest = Config.NONE, qualifiers = "w400dp-h900dp")
+class CompatDialogMotionTest {
+    private fun advanceFrames(count: Int) {
+        val main = shadowOf(Looper.getMainLooper())
+        repeat(count) { main.idleFor(16, TimeUnit.MILLISECONDS) }
+    }
+
+    private fun withDialog(
+        inScreen: Boolean = false,
+        configure: BiometricPromptCompatDialog.() -> Unit = {},
+        check: (BiometricPromptCompatDialog) -> Unit
+    ) {
+        val host = Robolectric.buildActivity(CompatFallbackHostActivity::class.java).setup()
+        // Automatic vsync drains the entire transition in a single idle() call.
+        ShadowChoreographer.setPaused(true)
+        try {
+            val dialog = BiometricPromptCompatDialog.getFragment(inScreen).apply(configure)
+            dialog.showNow(host.get().supportFragmentManager, "compat")
+            check(dialog)
+        } finally {
+            ShadowChoreographer.setPaused(false)
+            host.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun centeredPromptSlidesFromTheWindowBottomAndDimsInBothDirections() {
+        withDialog(configure = {
+            // Simulate the centered SystemUI profile without depending on an installed OEM package.
+            bindInitialContent = {
+                val text = NativeTextStyle(null, null, NativeInsets(), NativeInsets(), null, null, null)
+                // A cold cache must not replace the fixture after the enter animation.
+                ReflectionHelpers.setField(this, "requestedStyleKey", null)
+                ReflectionHelpers.setField(this, "nativeStyle", NativeDialogStyle(
+                    "test", 0, 0, Gravity.CENTER, null, text, text, text, text,
+                    null, null, null, 0, 0, true
+                ))
+            }
+        }) { dialog ->
+            val window = requireNotNull(dialog.requireDialog().window)
+            val panel = requireNotNull(dialog.rootView)
+            val viewport = dialog.requireView()
+            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, window.attributes.height)
+            assertEquals(0f, window.attributes.dimAmount, 0f)
+            assertTrue(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+
+            fun assertInMotion() {
+                val dim = window.attributes.dimAmount
+                assertTrue("dim=$dim", dim > 0f && dim < 0.5f)
+                assertTrue(panel.y > panel.top && panel.y < viewport.height)
+                assertEquals(dim / 0.5f, (viewport.height - panel.y) / (viewport.height - panel.top), 0.01f)
+            }
+            advanceFrames(1)
+            assertTrue(viewport.height > 0)
+            assertEquals(viewport.height.toFloat(), panel.y, 0.01f)
+            advanceFrames(4)
+            assertInMotion()
+            advanceFrames(25)
+            assertTrue(viewport.height > panel.height)
+            assertEquals((viewport.height - panel.height) / 2, panel.top)
+            assertEquals(0f, panel.translationY, 0f)
+            assertEquals(0.5f, window.attributes.dimAmount, 0f)
+
+            // The negative button and auth cancellation can both request the same dismissal.
+            dialog.requestDismiss()
+            dialog.requestDismiss()
+            advanceFrames(5)
+            assertInMotion()
+            advanceFrames(25)
+            assertFalse(dialog.isAdded)
+            assertEquals(0f, window.attributes.dimAmount, 0f)
+        }
+    }
+
+    @Test
+    fun panelResizedDuringEntryUsesTheNewHeightInTheSameFrame() {
+        withDialog { dialog ->
+            val viewport = dialog.requireView()
+            val panel = requireNotNull(dialog.rootView)
+            val window = requireNotNull(dialog.requireDialog().window)
+            advanceFrames(3)
+            val previousTop = panel.top
+            panel.setPadding(panel.paddingLeft, panel.paddingTop + 100, panel.paddingRight, panel.paddingBottom)
+            advanceFrames(1)
+            assertEquals(previousTop - 100, panel.top)
+            val progress = window.attributes.dimAmount / 0.5f
+            assertTrue(progress > 0f && progress < 1f)
+            assertEquals(progress, (viewport.height - panel.y) / (viewport.height - panel.top), 0.01f)
+        }
+    }
+
+    @Test
+    fun earlyHintKeepsItsGapAboveThePanelAfterEntryWithoutAnotherStatusUpdate() {
+        withDialog { dialog ->
+            val activity = dialog.requireActivity()
+            val host = activity.findViewById<FrameLayout>(android.R.id.content)
+            val card = requireNotNull(dialog.rootView).findViewById<View>(R.id.dialogLayout)
+            val icons = activity.layoutInflater.inflate(R.layout.biometrics, host, false).apply {
+                visibility = View.VISIBLE
+            }
+            val session = ForegroundFeedbackSession { it() }
+            val feedback = ForegroundFeedbackView(
+                BiometricPromptCompat.Builder(BiometricAuthRequest.default(), activity), host, icons, session
+            )
+            try {
+                advanceFrames(3)
+                assertTrue(requireNotNull(dialog.rootView).translationY > 0f)
+                feedback.start()
+                session.attachDialog(card) {}
+                session.show(BiometricType.BIOMETRIC_FACE, SoftwarePromptStatus("Look at the camera"))
+                val group = icons.parent as View
+                val initialTop = (group.layoutParams as FrameLayout.LayoutParams).topMargin
+                advanceFrames(25)
+                assertTrue(group.isShown)
+                assertEquals(initialTop, group.top)
+                val cardTop = IntArray(2).also(card::getLocationOnScreen)[1]
+                val groupTop = IntArray(2).also(group::getLocationOnScreen)[1]
+                val gap = (12 * activity.resources.displayMetrics.density).toInt()
+                assertEquals(cardTop - gap, groupTop + group.height)
+            } finally {
+                feedback.stop()
+                session.close()
+            }
+        }
+    }
+
+    @Test
+    fun coveredSensorPromptKeepsItsBoundedWindowHiddenWithoutDimming() {
+        withDialog(inScreen = true, configure = { hideWhenWindowUnfocused = true }) { dialog ->
+            val prompt = dialog.requireDialog()
+            val window = requireNotNull(prompt.window)
+            prompt.onWindowFocusChanged(false)
+            advanceFrames(5)
+            assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, window.attributes.height)
+            assertEquals(0f, window.attributes.alpha, 0f)
+            assertEquals(0f, window.attributes.dimAmount, 0f)
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
+                dialog.requireView().importantForAccessibility)
+            dialog.requestDismiss()
+            advanceFrames(2)
+            assertFalse(dialog.isAdded)
+        }
+    }
+
+    @Test
+    fun cancellationDuringEntryReversesFromTheCurrentFrameAndRetiresFallbackSelection() {
+        withDialog(configure = { useSystemFallbackStyle = true }) { dialog ->
+            advanceFrames(5)
+            val window = requireNotNull(dialog.requireDialog().window)
+            val panel = requireNotNull(dialog.rootView)
+            val dim = window.attributes.dimAmount
+            val offset = panel.translationY
+            var selected = false
+            dialog.dismissAfterFallbackSelection { selected = true }
+            assertEquals(offset, panel.translationY, 0.01f)
+            assertEquals(dim, window.attributes.dimAmount, 0.001f)
+            advanceFrames(5)
+            assertTrue(window.attributes.dimAmount < dim)
+            assertTrue(panel.translationY > offset)
+            dialog.requestDismiss()
+            advanceFrames(25)
+            assertFalse(selected)
+            assertFalse(dialog.isAdded)
+        }
+    }
+
+    @Test
+    fun tappingOutsideThePanelStillCancelsExactlyOnce() {
+        var canceled = 0
+        withDialog(configure = { setOnCancelListener { canceled++ } }) { dialog ->
+            advanceFrames(25)
+            val panel = requireNotNull(dialog.rootView)
+            val location = IntArray(2).also(panel::getLocationInWindow)
+            fun tap(y: Float) {
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val event = MotionEvent.obtain(0, 0, action, panel.width / 2f, y, 0)
+                    try { dialog.requireDialog().dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+            }
+            tap(location[1] + panel.height / 2f)
+            assertEquals(0, canceled)
+            assertTrue(location[1] > 0)
+            dialog.requireDialog().setCanceledOnTouchOutside(false)
+            tap(location[1] / 2f)
+            assertEquals(0, canceled)
+            assertTrue(dialog.isActive)
+            dialog.requireDialog().setCanceledOnTouchOutside(true)
+            tap(location[1] / 2f)
+            advanceFrames(25)
+            assertEquals(1, canceled)
+            assertFalse(dialog.isAdded)
+        }
+    }
+}

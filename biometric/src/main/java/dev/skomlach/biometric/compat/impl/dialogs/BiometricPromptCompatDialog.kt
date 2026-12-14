@@ -19,6 +19,7 @@
 
 package dev.skomlach.biometric.compat.impl.dialogs
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.app.UiModeManager
@@ -47,11 +48,10 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
-import android.view.ViewPropertyAnimator
+import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
-import android.view.animation.Animation
 import android.view.animation.AnimationUtils
 import android.widget.Button
 import android.widget.FrameLayout
@@ -62,6 +62,7 @@ import androidx.annotation.LayoutRes
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.app.AppCompatDialog
+import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
 import androidx.core.os.BuildCompat
 import androidx.core.view.OneShotPreDrawListener
@@ -99,7 +100,6 @@ class BiometricPromptCompatDialog : DialogFragment() {
 
         private const val SYSTEM_SHEET_ENTER_MS = 250L
         private const val SYSTEM_SHEET_EXIT_MS = 350L
-        private const val SYSTEM_SHEET_TRANSLATION_DP = 350
 
         fun getFragment(isInscreenLayout: Boolean): BiometricPromptCompatDialog {
             val fragment = BiometricPromptCompatDialog()
@@ -135,9 +135,6 @@ class BiometricPromptCompatDialog : DialogFragment() {
         private set
     var rootView: View? = null
         private set
-    // Keep window motion separate from the alpha used to hide the biometric content.
-    private val motionView: View?
-        get() = (dialog?.window?.peekDecorView() as? ViewGroup)?.getChildAt(0)
     private var focusListener: WindowFocusChangedListener? = null
     private var foregroundVisibility: ForegroundDialogVisibility? = null
     private var contentAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -145,7 +142,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     val isShowing: Boolean
         get() = dialog?.isShowing == true
     internal val isActive: Boolean
-        get() = isShowing && !dismissStarted && !dismissingForStageHandoff
+        get() = isShowing && dismissal == null && !dismissingForStageHandoff
 
     internal var dismissingForStageHandoff = false
         private set
@@ -165,8 +162,11 @@ class BiometricPromptCompatDialog : DialogFragment() {
     private var dismissDialogInterface: DialogInterface.OnDismissListener? = null
     private var cancelDialogInterface: DialogInterface.OnCancelListener? = null
     private var onShowDialogInterface: DialogInterface.OnShowListener? = null
-    private var dismissStarted = false
-    private var systemSheetExit: ViewPropertyAnimator? = null
+    private enum class Dismissal { NORMAL, FALLBACK_SELECTION }
+    private var dismissal: Dismissal? = null
+    private var sheetAnimator: ValueAnimator? = null
+    private var sheetProgress = 0f
+    private var sheetDimAmount = 0f
     private var pendingEnterAnimation: OneShotPreDrawListener? = null
     private var dismissRequested = false
     private var firstDrawView: View? = null
@@ -201,7 +201,8 @@ class BiometricPromptCompatDialog : DialogFragment() {
     }
 
     internal fun requestDismiss() {
-        if (cancelSystemSheetExit()) {
+        // Auth cancellation supersedes a pending selection, but must not cut short a normal exit.
+        if (dismissal == Dismissal.FALLBACK_SELECTION && sheetAnimator != null) {
             dismissWithoutAnimation()
             return
         }
@@ -222,6 +223,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     }
 
     internal fun dismissWithoutAnimation() {
+        cancelSheetAnimation()
         if (!isAdded) {
             dismissRequested = true
         } else if (parentFragmentManager.isStateSaved) {
@@ -234,97 +236,90 @@ class BiometricPromptCompatDialog : DialogFragment() {
     internal fun dismissAfterFallbackSelection(onDismissed: () -> Unit) {
         val closingDialog = dialog ?: return
         if (!isActive || !isAdded) return
-        dismissStarted = true
+        dismissal = Dismissal.FALLBACK_SELECTION
         pendingEnterAnimation?.removeListener()
         pendingEnterAnimation = null
-        val finishSelection = {
+        animateSheet(entering = false) {
             if (isAdded && dialog === closingDialog) {
                 onDismissed()
                 if (isAdded && dialog === closingDialog) dismissWithoutAnimation()
             }
         }
-        if (!animateSystemSheetAway(finishSelection)) finishSelection()
     }
 
-    private fun animateSystemSheetAway(onEnd: () -> Unit): Boolean {
-        if (foregroundVisibility?.visible == false) return false
-        val content = motionView?.takeIf { it.isAttachedToWindow && isShowing } ?: return false
-        val window = dialog?.window ?: return false
-        val dim = window.attributes.dimAmount
-        val animator = content.animate()
+    private fun cancelSheetAnimation() {
+        val animator = sheetAnimator ?: return
+        sheetAnimator = null
         animator.cancel()
-        systemSheetExit = animator
-        animator.alpha(0f)
-            .translationY(content.context.biometricSheetDp(SYSTEM_SHEET_TRANSLATION_DP).toFloat())
-            .setDuration(SYSTEM_SHEET_EXIT_MS)
-            .setInterpolator(AnimationUtils.loadInterpolator(content.context, android.R.interpolator.linear_out_slow_in))
-            .setUpdateListener { animation ->
-                if (foregroundVisibility?.visible != false) {
-                    window.setDimAmount(dim * (1f - animation.animatedFraction))
-                }
-            }
-            .withLayer()
-            .withEndAction {
-                if (systemSheetExit === animator) {
-                    systemSheetExit = null
-                    animator.setUpdateListener(null)
-                    onEnd()
-                }
-            }
-            .start()
-        return true
     }
 
-    private fun cancelSystemSheetExit(): Boolean {
-        val animation = systemSheetExit ?: return false
-        systemSheetExit = null
-        animation.setUpdateListener(null).cancel()
-        return true
+    private fun animateSheet(entering: Boolean, onEnd: () -> Unit) {
+        cancelSheetAnimation()
+        val window = dialog?.window
+        val viewport = view
+        val panel = udfpsScrollView ?: containerView
+        if (window == null || viewport == null || panel == null || !isShowing ||
+            !viewport.isAttachedToWindow || !viewport.isLaidOut) {
+            onEnd()
+            return
+        }
+
+        fun positionPanel() {
+            // The sensor layout already occupies its own bounded window. Other panels can
+            // rest in the center, so include the empty space below them in the travel.
+            val distance = if (panel === viewport) viewport.height else viewport.height - panel.top
+            panel.translationY = distance * (1f - sheetProgress)
+        }
+
+        fun render(progress: Float) {
+            sheetProgress = progress
+            positionPanel()
+            if (useSystemFallbackStyle) viewport.alpha = progress
+            if (foregroundVisibility?.visible != false) window.setDimAmount(sheetDimAmount * progress)
+        }
+
+        val target = if (entering) 1f else 0f
+        if (sheetProgress == target || foregroundVisibility?.visible == false ||
+            (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled())) {
+            render(target)
+            onEnd()
+            return
+        }
+        val animator = ValueAnimator.ofFloat(sheetProgress, target)
+        sheetAnimator = animator
+        animator.duration = if (entering) SYSTEM_SHEET_ENTER_MS else SYSTEM_SHEET_EXIT_MS
+        animator.interpolator = AnimationUtils.loadInterpolator(
+            panel.context, if (entering) android.R.interpolator.linear_out_slow_in
+            else android.R.interpolator.fast_out_linear_in
+        )
+        // Software capture can resize the panel after this frame's animator callback.
+        val onLayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionPanel() }
+        panel.addOnLayoutChangeListener(onLayout)
+        animator.addUpdateListener { render(it.animatedValue as Float) }
+        animator.doOnEnd {
+            panel.removeOnLayoutChangeListener(onLayout)
+            if (sheetAnimator === it) {
+                sheetAnimator = null
+                onEnd()
+            }
+        }
+        animator.start()
     }
 
     private fun dismissWithAnimation(onCancel: (() -> Unit)? = null) {
-        if (!isAdded || dismissStarted) return
+        if (!isAdded || dismissal != null) return
         // Cancellation can synchronously request dismissal again through the auth callback.
-        dismissStarted = true
+        dismissal = Dismissal.NORMAL
         pendingEnterAnimation?.removeListener()
         pendingEnterAnimation = null
         try {
             onCancel?.invoke()
         } finally {
-            animateDismiss()
-        }
-    }
-
-    private fun animateDismiss() {
-        if (isAdded) {
             val closingDialog = dialog
-            val closeAction = {
+            if (isAdded) animateSheet(entering = false) {
                 if (isAdded && dialog === closingDialog) {
                     dismissAllowingStateLoss()
                 }
-            }
-            if (useSystemFallbackStyle && animateSystemSheetAway(closeAction)) return
-            val animationView = motionView
-            if (foregroundVisibility?.visible != false &&
-                animationView != null && ViewCompat.isAttachedToWindow(animationView) && isShowing
-            ) {
-                animationView.startAnimation(
-                    AnimationUtils.loadAnimation(
-                        animationView.context, R.anim.move_out
-                    ).apply {
-                        setAnimationListener(object : Animation.AnimationListener {
-                            override fun onAnimationEnd(animation: Animation?) {
-                                closeAction.invoke()
-                            }
-
-                            override fun onAnimationRepeat(animation: Animation?) {}
-
-                            override fun onAnimationStart(animation: Animation?) {}
-                        })
-                    }
-                )
-            } else {
-                closeAction.invoke()
             }
         }
     }
@@ -480,10 +475,35 @@ class BiometricPromptCompatDialog : DialogFragment() {
         }
         rootView?.setOnClickListener(null)
 
-        if (!isInScreenLayout) return containerView
-        return UdfpsScrollView(inflater.context).apply {
-            addView(containerView, FrameLayout.LayoutParams(-1, -2))
-            udfpsScrollView = this
+        if (isInScreenLayout) {
+            return UdfpsScrollView(inflater.context).apply {
+                addView(containerView, FrameLayout.LayoutParams(-1, -2))
+                udfpsScrollView = this
+            }
+        }
+        // A floating WRAP_CONTENT window clips a centered panel at its resting bottom edge.
+        return object : FrameLayout(inflater.context) {
+            private val slop = ViewConfiguration.get(context).scaledWindowTouchSlop
+
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                val panel = getChildAt(0)
+                if (!isCancelable || event.y in (panel.y - slop)..(panel.y + panel.height + slop)) {
+                    return super.onTouchEvent(event)
+                }
+                // Let the platform apply the dialog's outside-touch policy and gesture timing.
+                if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_UP) {
+                    val outside = MotionEvent.obtain(event)
+                    try {
+                        outside.setLocation(event.x, -slop - 1f)
+                        dialog?.onTouchEvent(outside)
+                    } finally {
+                        outside.recycle()
+                    }
+                }
+                return true
+            }
+        }.apply {
+            addView(containerView, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         }
     }
 
@@ -497,8 +517,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     override fun onDestroyView() {
         foregroundVisibility?.onWindowFocusChanged(false)
         foregroundVisibility = null
-        cancelSystemSheetExit()
-        if (useSystemFallbackStyle) motionView?.animate()?.cancel()
+        cancelSheetAnimation()
         onViewDestroyed?.invoke()
         unregisterWallpaperReceiver()
         pendingEnterAnimation?.removeListener()
@@ -508,7 +527,6 @@ class BiometricPromptCompatDialog : DialogFragment() {
             ?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(hostLayoutListener)
         hostLayoutObserver = null
         hostLayoutView = null
-        containerView?.clearAnimation()
         negativeButton?.setOnClickListener(null)
         title = null
         subtitle = null
@@ -530,7 +548,8 @@ class BiometricPromptCompatDialog : DialogFragment() {
     }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        dismissStarted = false
+        dismissal = null
+        sheetProgress = 0f
         return object : AppCompatDialog(ContextThemeWrapper(requireContext(), theme), theme) {
             override fun onWindowFocusChanged(hasFocus: Boolean) {
                 super.onWindowFocusChanged(hasFocus)
@@ -570,20 +589,25 @@ class BiometricPromptCompatDialog : DialogFragment() {
             this.setCanceledOnTouchOutside(true)
             this.setOnShowListener(onShowDialogInterface)
             ScreenProtection.applyProtectionInWindow(window)
-            if (hideWhenWindowUnfocused) window?.let(::configureForegroundVisibility)
+            window?.let {
+                // Own both effects from the first frame, without a second theme transition.
+                it.setWindowAnimations(0)
+                sheetDimAmount = it.attributes.dimAmount
+                it.setDimAmount(0f)
+                if (hideWhenWindowUnfocused) configureForegroundVisibility(it)
+            }
         }
     }
 
     private fun configureForegroundVisibility(window: Window) {
         val decor = window.decorView
         val originalAlpha = window.attributes.alpha
-        val originalDim = window.attributes.dimAmount
         fun render(visible: Boolean) {
             window.attributes = window.attributes.apply {
                 alpha = if (visible) originalAlpha else 0f
-                dimAmount = if (visible) originalDim else 0f
+                dimAmount = if (visible) sheetDimAmount * sheetProgress else 0f
             }
-            containerView?.importantForAccessibility =
+            view?.importantForAccessibility =
                 if (visible) contentAccessibility else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         foregroundVisibility = ForegroundDialogVisibility(
@@ -644,40 +668,13 @@ class BiometricPromptCompatDialog : DialogFragment() {
         pendingEnterAnimation = view.doOnPreDraw {
             pendingEnterAnimation = null
             if (!isActive || this.view !== view) return@doOnPreDraw
-            val finishEnter = {
+            animateSheet(entering = true) {
                 if (isActive && this.view === view) {
                     enterAnimationFinished = true
                     logDialogTiming("enter_animation_end")
                     view.post { if (this.view === view) applyPendingNativeStyle() }
                 }
             }
-            val animationView = motionView ?: run {
-                finishEnter()
-                return@doOnPreDraw
-            }
-            if (useSystemFallbackStyle) {
-                animationView.translationY = animationView.context.biometricSheetDp(SYSTEM_SHEET_TRANSLATION_DP).toFloat()
-                animationView.alpha = 0f
-                animationView.animate().alpha(1f).translationY(0f)
-                    .setDuration(SYSTEM_SHEET_ENTER_MS)
-                    .setInterpolator(AnimationUtils.loadInterpolator(animationView.context, android.R.interpolator.linear_out_slow_in))
-                    .withLayer()
-                    .withEndAction(finishEnter)
-                    .start()
-                return@doOnPreDraw
-            }
-            animationView.startAnimation(
-                AnimationUtils.loadAnimation(animationView.context, R.anim.move_in).apply {
-                    setAnimationListener(object : Animation.AnimationListener {
-                        override fun onAnimationEnd(animation: Animation?) {
-                            finishEnter()
-                        }
-
-                        override fun onAnimationRepeat(animation: Animation?) {}
-                        override fun onAnimationStart(animation: Animation?) {}
-                    })
-                }
-            )
         }
     }
 
@@ -759,6 +756,10 @@ class BiometricPromptCompatDialog : DialogFragment() {
         requestedStyleKey = null
         nativeStyleSession?.apply(null, isInScreenLayout)
         nativeStyle = null
+        // Match the legacy capture card on layouts where only the title would set its width.
+        rootView?.findViewById<View>(R.id.dialogLayout)?.let { card ->
+            card.minimumWidth = maxOf(card.minimumWidth, card.context.biometricSheetDp(390))
+        }
         applySystemFallbackStyle()
         updateDialogWindowSize()
     }
@@ -857,11 +858,20 @@ class BiometricPromptCompatDialog : DialogFragment() {
         }
         val x = placement?.xOffset ?: 0
         val y = placement?.yOffset ?: 0
+        val height = if (isInScreenLayout) WindowManager.LayoutParams.WRAP_CONTENT else {
+            val panel = containerView
+            val params = panel?.layoutParams as? FrameLayout.LayoutParams
+            if (params != null && params.gravity != gravity) {
+                params.gravity = gravity
+                panel.layoutParams = params
+            }
+            WindowManager.LayoutParams.MATCH_PARENT
+        }
         val attributes = window.attributes
-        if (attributes.width == width && attributes.height == WindowManager.LayoutParams.WRAP_CONTENT &&
+        if (attributes.width == width && attributes.height == height &&
             attributes.gravity == gravity && attributes.x == x && attributes.y == y) return
         attributes.width = width
-        attributes.height = WindowManager.LayoutParams.WRAP_CONTENT
+        attributes.height = height
         attributes.gravity = gravity
         attributes.x = x
         attributes.y = y

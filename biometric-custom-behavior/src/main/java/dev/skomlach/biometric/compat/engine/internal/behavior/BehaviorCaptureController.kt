@@ -336,17 +336,6 @@ internal class BehaviorCaptureController(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
-            if (hostAction != null) {
-                // Use the host's existing cancel/fallback route without submitting capture evidence.
-                addView(Button(context).apply {
-                    text = hostAction.text
-                    minHeight = (48 * density).toInt()
-                    setOnClickListener {
-                        if (!disposed && isShown && hostAction.isEnabled) hostAction.performClick()
-                    }
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT))
-            }
             if (builder.getBehaviorTypingView() == null) {
                 (phraseInput.parent as? ViewGroup)?.removeView(phraseInput)
                 addView(phraseInput, LinearLayout.LayoutParams(
@@ -397,6 +386,17 @@ internal class BehaviorCaptureController(
                     isFillViewport = true
                     addView(panel)
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                // Keep cancel/fallback reachable even when the capture fields need scrolling.
+                if (hostAction != null) {
+                    addView(Button(context).apply {
+                        text = hostAction.text
+                        minHeight = (48 * density).toInt()
+                        setOnClickListener {
+                            if (!disposed && isShown && hostAction.isEnabled) hostAction.performClick()
+                        }
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT))
+                }
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     addView(Button(context).apply {
