@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat.engine.internal.voice
 
 import android.os.Bundle
 import dev.skomlach.biometric.compat.AuthenticationResult
+import dev.skomlach.biometric.compat.custom.MicrophoneVoicePromptFactory
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptDelegate
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptHost
 import dev.skomlach.biometric.compat.custom.SoftwarePromptStatus
@@ -25,6 +26,12 @@ internal class VoicePromptDelegate(
 
             override fun onReady(extras: Bundle) {
                 host.callbacks.onReady(extras)
+            }
+
+            override fun onMicrophoneReady(extras: Bundle) {
+                val callbacks = host.callbacks
+                if (callbacks is MicrophoneVoicePromptFactory.Callbacks) callbacks.onMicrophoneReady(extras)
+                else callbacks.onReady(extras)
             }
 
             override fun onError(result: AuthenticationResult) {

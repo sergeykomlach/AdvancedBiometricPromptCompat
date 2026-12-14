@@ -32,6 +32,21 @@ class BiometricTrustPolicyTest {
     private val controlled = SoftwareBiometricSecurityProfile(face, SoftwareBiometricAssuranceLevel.PASSIVE_MATCH,
         true, false, false, 30_000L)
 
+    @Test fun everyNamedFactorHasAnAutoRouteWithAnAvailableProvider() {
+        val default = BiometricTrustPolicy()
+        val hardware = setOf(face, BiometricType.BIOMETRIC_FINGERPRINT, BiometricType.BIOMETRIC_IRIS)
+        val software = setOf(BiometricType.BIOMETRIC_VOICE, BiometricType.BIOMETRIC_PALMPRINT,
+            BiometricType.BIOMETRIC_HEARTRATE, behavior)
+        assertEquals(BiometricType.entries.toSet(), hardware + software + BiometricType.BIOMETRIC_ANY)
+        for (type in hardware + software) {
+            val request = BiometricAuthRequest.default().withType(type)
+            assertTrue(type.name, isAuthRequestRouteSupported(request, hasSystemHardware = false,
+                hasLegacyHardware = type in hardware, hasFallbackModule = type in software,
+                preferSystemFace = false, highPriorityFallback = false))
+            if (type in hardware) assertTrue(type.name, default.permitsAuthentication(type, true, null, false))
+        }
+    }
+
     @Test fun defaultRejectsCompatibilitySoftwareButAdmitsControlledCapture() {
         val policy = BiometricTrustPolicy()
         assertFalse(policy.permitsAuthentication(face, false, SoftwareBiometricSecurityProfile.passiveCompatibility(face), false))

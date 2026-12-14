@@ -26,6 +26,7 @@ internal class VoiceAutoCaptureSession(
     interface Callback {
         fun onHelp(message: CharSequence) = Unit
         fun onReady(extras: Bundle)
+        fun onMicrophoneReady(extras: Bundle) = onReady(extras)
         fun onError(result: AuthenticationResult)
         fun isPromptActive(): Boolean
         fun onStateChanged(state: VoicePromptState) = Unit
@@ -126,10 +127,13 @@ internal class VoiceAutoCaptureSession(
             suspiciousCaptureAttempts = 0,
             lastProgressAtMs = nowMs
         )
+        // Status callbacks can synchronously dispose the prompt and clear its samples.
         if (outcome.hadSpeechActivity) {
             emitState(VoicePromptState.SpeechDetected)
+            if (terminal || !callback.isPromptActive()) return
         }
         emitState(VoicePromptState.ProcessingCapture)
+        if (terminal || !callback.isPromptActive()) return
         capturedSamples += outcome.sample.copyOf()
         if (capturedSamples.size < requiredSamples()) {
             emitState(nextInstructionState(retryReason = null))
@@ -143,7 +147,9 @@ internal class VoiceAutoCaptureSession(
             pcmSamples = capturedSamples
         )
         emitState(VoicePromptState.Matching)
-        callback.onReady(preparedExtras ?: Bundle())
+        val samples = preparedExtras ?: return
+        if (!callback.isPromptActive()) return
+        if (enroll) callback.onReady(samples) else callback.onMicrophoneReady(samples)
     }
 
     private fun handleRejected(

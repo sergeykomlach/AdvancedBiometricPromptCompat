@@ -20,9 +20,11 @@
 package dev.skomlach.biometric.compat.custom
 
 import android.content.Context
+import android.os.Bundle
 import androidx.annotation.RestrictTo
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
+import dev.skomlach.biometric.compat.BiometricTrustLevel
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.misc.ExecutorHelper
 import java.util.Collections
@@ -118,15 +120,29 @@ internal class SoftwareBiometricRuntime(
     fun createPrompt(host: SoftwareBiometricPromptHost): SoftwareBiometricPromptDelegate? {
         if (isRetired) return null
         val callbacks = host.callbacks
-        val guarded = object : SoftwareBiometricPromptHost.Callbacks {
+        val recording = if (!host.enroll && promptFactory is MicrophoneVoicePromptFactory &&
+            host.builder.getBiometricTrustPolicy().minimumTrust == BiometricTrustLevel.TRUSTED_CAPTURE &&
+            host.builder.canCaptureVoiceFromMicrophone()
+        ) MicrophoneRecording(this) else null
+        val guarded = object : MicrophoneVoicePromptFactory.Callbacks {
             override fun onHelp(message: CharSequence) {
                 if (!isRetired) callbacks.onHelp(message)
             }
             override fun onStatus(status: SoftwarePromptStatus) {
                 if (!isRetired) callbacks.onStatus(status)
             }
-            override fun onReady(extras: android.os.Bundle?) {
-                if (!isRetired) callbacks.onReady(extras)
+            override fun onReady(extras: Bundle?) {
+                if (isRetired) return
+                callbacks.onReady(if (extras?.containsKey(MicrophoneRecording.KEY) == true) {
+                    Bundle(extras).apply { remove(MicrophoneRecording.KEY) }
+                } else extras)
+            }
+            override fun onMicrophoneReady(extras: Bundle) {
+                if (!isPromptActive()) return
+                if (recording == null) return onReady(extras)
+                val prepared = recording.prepare(extras)
+                if (prepared != null) callbacks.onReady(prepared)
+                else onFailure(AuthenticationResult(manager.biometricType, reason = AuthenticationFailureReason.INSUFFICIENT_TRUST))
             }
             override fun onFailure(result: AuthenticationResult) {
                 if (!isRetired) callbacks.onFailure(result)
@@ -134,10 +150,10 @@ internal class SoftwareBiometricRuntime(
             override fun isPromptActive(): Boolean = !isRetired && callbacks.isPromptActive()
         }
         val boundCallbacks = if (callbacks is SoftwareBiometricFragmentHost) {
-            object : SoftwareBiometricPromptHost.Callbacks by guarded, SoftwareBiometricFragmentHost by callbacks {}
+            object : MicrophoneVoicePromptFactory.Callbacks by guarded, SoftwareBiometricFragmentHost by callbacks {}
         } else guarded
         val delegate = promptFactory?.create(host.copy(callbacks = boundCallbacks), manager) ?: return null
-        return RuntimePrompt(delegate, host).also {
+        return RuntimePrompt(delegate, host, recording).also {
             prompts.add(it)
             if (isRetired) ExecutorHelper.post(it::retire)
         }
@@ -156,19 +172,24 @@ internal class SoftwareBiometricRuntime(
 
     private inner class RuntimePrompt(
         private val delegate: SoftwareBiometricPromptDelegate,
-        private val host: SoftwareBiometricPromptHost
+        private val host: SoftwareBiometricPromptHost,
+        private val recording: MicrophoneRecording?
     ) : SoftwareBiometricPromptDelegate {
         private var disposed = false
 
         override fun shouldInstall() = !isRetired && !disposed && delegate.shouldInstall()
         override fun install() { if (!isRetired && !disposed) delegate.install() }
         override fun start() { if (!isRetired && !disposed) delegate.start() }
-        override fun cancel() { if (!disposed) delegate.cancel() }
+        override fun cancel() {
+            recording?.close()
+            if (!disposed) delegate.cancel()
+        }
         override fun isReadyToStartAuth() = !isRetired && !disposed && delegate.isReadyToStartAuth()
 
         override fun dispose() {
             if (disposed) return
             disposed = true
+            recording?.close()
             prompts.remove(this)
             delegate.dispose()
         }

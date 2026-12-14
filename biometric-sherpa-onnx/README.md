@@ -34,6 +34,10 @@ and matching flow. It does not depend on or instantiate `biometric-custom-voice`
 The only external biometric runtime used by this module is sherpa-onnx's typed
 `SpeakerEmbeddingExtractor` API.
 
+An interactive voice request with microphone permission and no supplied audio uses the default
+trust policy. Caller-supplied PCM for authentication requires explicit compatibility mode.
+See [voice capture](../docs/security/biometric-trust-policy.md#voice-capture) for the limits of passive matching.
+
 `vendor-sdk/` is Git-ignored. The wrapper compiles against sherpa-onnx's public typed API using a
 `compileOnly` dependency and has no tracked sherpa binary or model. The sample app adds the local
 AAR to its Debug and Sherpa-only configurations; release and published AARs do not bundle it. If a consumer

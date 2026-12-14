@@ -91,6 +91,7 @@ import dev.skomlach.biometric.compat.utils.activityView.ForegroundFeedbackSessio
 import dev.skomlach.biometric.compat.custom.BiometricFeedbackOptions
 import dev.skomlach.biometric.compat.custom.VoicePcmInput
 import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
+import dev.skomlach.biometric.compat.custom.captureTrust
 import dev.skomlach.biometric.compat.utils.activityView.IconStateHelper
 import dev.skomlach.biometric.compat.utils.appstate.AppBackgroundDetector
 import dev.skomlach.biometric.compat.utils.hardware.PlatformFaceSupport
@@ -3077,15 +3078,25 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
         fun getBiometricTrustPolicy(): BiometricTrustPolicy = activeTrustPolicy ?: configuredTrustPolicy
 
+        internal fun canCaptureVoiceFromMicrophone(): Boolean =
+            !isSilentAuthEnabled() && !VoicePcmInput.hasInput(extras)
+
+        private fun SoftwareBiometricModule.routeTrust() = runtime?.captureTrust(
+            microphone = manager?.biometricType == BiometricType.BIOMETRIC_VOICE && canCaptureVoiceFromMicrophone()
+        )
+
+        private fun permitsAuthentication(route: SelectedBiometricRoute): Boolean = runCatching {
+            val capture = (route.module as? SoftwareBiometricModule)?.routeTrust()
+            getBiometricTrustPolicy().permitsSelectedAuthenticationRoute(
+                biometricAuthRequest, route, capture?.profile, capture?.trusted == true
+            )
+        }.getOrDefault(false)
+
         internal fun getEligibleAuthenticationTypes(): Set<BiometricType> {
             val types = getEffectiveAvailableTypes().filterTo(LinkedHashSet()) { type ->
                 if (type == BiometricType.BIOMETRIC_ANY && isSilentAuthEnabled()) return@filterTo false
                 val route = selectedRoute(type) ?: return@filterTo false
-                val manager = (route.module as? SoftwareBiometricModule)?.manager
-                runCatching {
-                    getBiometricTrustPolicy().permitsSelectedAuthenticationRoute(biometricAuthRequest, route,
-                        manager?.securityProfile, manager?.trustedCaptureForAuthentication == true)
-                }.getOrDefault(false)
+                permitsAuthentication(route)
             }
             return preferExternalFingerprintForAnyAuthentication(
                 types, biometricAuthRequest.confirmation, authenticationStageTypes, ::selectedRoute
@@ -3266,10 +3277,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 if (type == BiometricType.BIOMETRIC_ANY) continue
                 for (module in LegacyBiometric.getAvailableBiometricModules(type, biometricAuthRequest.provider)) {
                     val software = module as? SoftwareBiometricModule ?: continue
-                    val manager = software.manager
                     val allowed = runCatching {
-                        manager != null && policy.permitsExecution(type, false,
-                            manager.securityProfile, manager.trustedCaptureForAuthentication,
+                        val capture = software.routeTrust()
+                        capture != null && policy.permitsExecution(type, false,
+                            capture.profile, capture.trusted,
                             supplemental = type == BiometricType.BIOMETRIC_BEHAVIOR)
                     }.getOrDefault(false)
                     if (!allowed) excluded.add(module.tag())
@@ -3629,10 +3640,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 it !in nativeTypes && it !in disabledBiometricTypes && (stageTypes == null || it in stageTypes)
             }.mapNotNull { type ->
                 val route = readSelectedRoute(type, excluded)
-                val manager = (route?.module as? SoftwareBiometricModule)?.manager
                 if (route?.provider == BiometricProviderType.SOFTWARE &&
-                    (type == BiometricType.BIOMETRIC_BEHAVIOR || getBiometricTrustPolicy().permitsAuthentication(
-                        type, false, manager?.securityProfile, manager?.trustedCaptureForAuthentication == true))
+                    (type == BiometricType.BIOMETRIC_BEHAVIOR || permitsAuthentication(route))
                 ) type to route else null
             }.toMap()
         }

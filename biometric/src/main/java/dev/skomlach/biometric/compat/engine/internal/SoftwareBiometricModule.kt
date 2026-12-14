@@ -28,6 +28,8 @@ import dev.skomlach.biometric.compat.BundleBuilder
 import dev.skomlach.biometric.compat.AuthenticationTrustContext
 import dev.skomlach.biometric.compat.softwareBiometricHardwareBackedCryptoUnsupportedDescription
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
+import dev.skomlach.biometric.compat.custom.MicrophoneRecording
+import dev.skomlach.biometric.compat.custom.captureTrust
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollment
 import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentCommits
 import dev.skomlach.biometric.compat.custom.requireReadable
@@ -377,8 +379,10 @@ class SoftwareBiometricModule internal constructor(
         manager?.let {
             try {
                 val request = input?.let(::Bundle)
+                val recording = MicrophoneRecording.consume(runtime, request)
+                val capture = checkNotNull(runtime).captureTrust(microphone = recording != null)
                 if (!AuthenticationTrustContext.hasConsistentOperation(request, requestTrustContext) ||
-                    !AuthenticationTrustContext.permits(requestTrustContext, it.securityProfile, it.trustedCaptureForAuthentication)) {
+                    !AuthenticationTrustContext.permits(requestTrustContext, capture.profile, capture.trusted)) {
                     if (!sessionGuard.tryTerminate(sessionToken, SoftwareBiometricTerminalState.FAILED)) return
                     timeoutHandler.removeCallbacks(sessionTimeout)
                     try {
@@ -402,11 +406,11 @@ class SoftwareBiometricModule internal constructor(
                         null
                 }
                 val securityDecision = SoftwareBiometricSecurityPolicy.evaluate(
-                    profile = it.securityProfile,
+                    profile = capture.profile,
                     requestedType = biometricMethod.biometricType,
                     cryptoObject = crypto,
-                    trustedCapture = it.trustedCaptureForAuthentication,
-                    compatibilityCapture = it.securityProfile.assurance ==
+                    trustedCapture = capture.trusted,
+                    compatibilityCapture = capture.profile.assurance ==
                         SoftwareBiometricAssuranceLevel.LEGACY_COMPATIBILITY
                 )
                 if (securityDecision != SoftwareBiometricSecurityDecision.ALLOW ||
@@ -452,6 +456,7 @@ class SoftwareBiometricModule internal constructor(
                         listener,
                         sessionToken,
                         input,
+                        recording = recording,
                         onEnrollmentSucceeded = { enrollmentId?.let { scope?.confirm(it) } }
                     )
 
@@ -515,6 +520,7 @@ class SoftwareBiometricModule internal constructor(
         private val listener: AuthenticationListener?,
         private val sessionToken: SoftwareBiometricSessionToken,
         private val input: Bundle?,
+        private val recording: MicrophoneRecording? = null,
         private val sessionTimeout: Runnable = timeoutRunnable,
         private val onEnrollmentSucceeded: () -> Unit = {}
     ) : SoftwareBiometricSessionCallback(
@@ -603,7 +609,8 @@ class SoftwareBiometricModule internal constructor(
                     return
                 }
             }
-            val canRetry = allowsSoftwareRetry(biometricMethod.biometricType, code)
+            // A second attempt needs a fresh microphone recording.
+            val canRetry = recording == null && allowsSoftwareRetry(biometricMethod.biometricType, code)
             if (canRetry && restartPredicate?.invoke(failureReason) == true) {
                 if (failureReason != AuthenticationFailureReason.TIMEOUT) {
                     listener?.onFailure(tag(), failureReason, errString)
@@ -656,10 +663,10 @@ class SoftwareBiometricModule internal constructor(
             if (!callbackGate.canDispatch()) return
             d("$name.onAuthenticationSucceeded: $result; Crypto=${result?.cryptoObject}")
             try {
-                val actual = this@SoftwareBiometricModule.manager
                 val permitted = runCatching {
-                    actual != null && AuthenticationTrustContext.permits(trustContextSnapshot,
-                        actual.securityProfile, actual.trustedCaptureForAuthentication)
+                    if (recording != null && !recording.isCurrent(runtime)) return@runCatching false
+                    val capture = checkNotNull(runtime).captureTrust(microphone = recording != null)
+                    AuthenticationTrustContext.permits(trustContextSnapshot, capture.profile, capture.trusted)
                 }.getOrDefault(false)
                 if (!permitted) {
                     finishFailure(AuthenticationFailureReason.INSUFFICIENT_TRUST,

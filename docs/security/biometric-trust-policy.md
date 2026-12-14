@@ -16,6 +16,19 @@ The default minimum is `TRUSTED_CAPTURE`, and `allowBehaviorOnlySuccess` is fals
 
 These are library capability requirements, not Android biometric certification classes, measured FAR/PAD values or a ranking by enum ordinal. `SYSTEM_BIOMETRIC` does not by itself mean Class 3. Cryptographic binding remains controlled by the existing cryptography-purpose/CryptoObject contract; a software match cannot substitute for required hardware-bound crypto.
 
+## Voice capture
+
+For an enrolled voice, use `BiometricAuthRequest.default().withType(BiometricType.BIOMETRIC_VOICE)`
+with microphone permission and the normal interactive prompt. VoiceAuth and Sherpa ONNX can
+authorize this request at the default floor. The selected prompt hands its fresh recording to
+the matching provider once. Canceling the prompt or replacing the provider invalidates the recording.
+
+The matcher remains `PASSIVE_MATCH`. Capture by the prompt establishes the source of the PCM.
+It provides no speaker liveness guarantee, hardware key binding or `SYSTEM_BIOMETRIC` assurance.
+Silent requests cannot use this microphone route. Caller-supplied PCM for authentication requires
+an explicit `BiometricTrustPolicy(BiometricTrustLevel.COMPATIBILITY)`. Precomputed embeddings
+are rejected even at that level.
+
 ## Behavior is supplemental by default
 
 The current behavior provider accepts compatibility input and cannot meet the default authentication floor. It may still collect an advisory signal. Neither its match nor mismatch/timeout/unavailability authorizes or vetoes the primary operation.

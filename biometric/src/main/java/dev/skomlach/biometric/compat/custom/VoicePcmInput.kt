@@ -6,9 +6,9 @@ import androidx.annotation.RestrictTo
 /** Shared request contract for the builder and both voice providers. Stored legacy data has its own decoder. */
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 object VoicePcmInput {
-    private const val RATE = "voice.sample_rate"
+    internal const val RATE = "voice.sample_rate"
     private const val COUNT = "voice.sample_count"
-    private const val PCM = "voice.pcm_float"
+    internal const val PCM = "voice.pcm_float"
     private const val EMBEDDING = "voice.embedding"
     private const val MAX_COUNT = 5
 

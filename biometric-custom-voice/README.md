@@ -5,13 +5,13 @@ Software voice biometric provider for `BIOMETRIC_VOICE`, included in the standar
 The module follows the same `SoftwareBiometricProvider` contract as the TF face,
 ZK fingerprint, and behavior providers. Its `VoicePromptFactory` supplies built-in microphone
 capture through the normal prompt lifecycle, bound to the selected `VoiceBiometricManager`.
-Capture requires granted microphone permission. Callers can also supply
-recorded PCM audio or a precomputed embedding through the typed builder helpers below.
+Capture requires granted microphone permission. An interactive request without supplied audio
+uses the microphone and can authenticate at the default trust level. Caller-supplied PCM for
+authentication requires an explicit [compatibility policy](../docs/security/biometric-trust-policy.md#voice-capture).
 The provider handles quality checks, enrollment, scoring, lockout, hints, and errors through
 a small Kotlin engine boundary:
 
-- `VoiceSample` accepts either caller-provided PCM float audio or a precomputed
-  speaker embedding through the request `Bundle`.
+- `VoiceSample` reads bounded PCM float audio. Precomputed embeddings are rejected.
 - `CepstralVoiceEngine` is the default dependency-free PCM backend. It extracts
   MFCC-style cepstral features, applies per-utterance normalization, filters
   near-silent frames, and returns both frame-level features and a normalized
@@ -43,7 +43,6 @@ Supported extras:
 - `voice.pcm_float`: mono PCM samples normalized to `[-1.0, 1.0]`.
 - `voice.sample_count`: optional number of enrollment PCM samples in the bundle.
   Batch samples are read from `voice.pcm_float.0`, `voice.pcm_float.1`, and so on.
-- `voice.embedding`: optional precomputed speaker embedding.
 - `voice.phrase`: optional phrase label. When absent, authentication is treated
   as text-independent and is suitable for multilingual speaker-embedding
   backends. When present, phrase mismatch is treated as a different template
@@ -55,7 +54,6 @@ instead of writing these keys manually:
 - `setVoicePcmSample(sampleRateHz, pcmFloat)` for one recorded utterance.
 - `setVoicePcmSamples(sampleRateHz, pcmSamples)` or the vararg overload for
   enrollment batches. Up to five non-empty samples are included in one request.
-- `setVoiceEmbedding(embedding)` for an external speaker-recognition backend.
 - `setVoicePhrase(phrase)` when the request should be phrase-bound.
 - `clearVoiceSample()` when reusing a builder and removing caller-provided voice
   input.

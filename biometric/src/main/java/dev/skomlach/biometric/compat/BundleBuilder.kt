@@ -20,6 +20,7 @@
 package dev.skomlach.biometric.compat
 
 import android.os.Bundle
+import dev.skomlach.biometric.compat.custom.MicrophoneRecording
 
 object BundleBuilder {
     const val ENROLL = "isEnroll"
@@ -39,6 +40,7 @@ object BundleBuilder {
         val description = biometricBuilderCompat.getDescription()?.toString()
         return Bundle().apply {
             biometricBuilderCompat.getExtras()?.let { putAll(it) }
+            remove(MicrophoneRecording.KEY)
             preparedExtras?.let { putAll(it) }
             putBoolean(ENROLL, biometricBuilderCompat.enroll)
             title?.let { this.putString(TITLE, it) }

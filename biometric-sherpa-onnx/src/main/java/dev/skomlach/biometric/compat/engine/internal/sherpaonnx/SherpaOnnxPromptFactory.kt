@@ -3,10 +3,10 @@ package dev.skomlach.biometric.compat.engine.internal.sherpaonnx
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptDelegate
-import dev.skomlach.biometric.compat.custom.BackgroundSoftwareBiometricEnrollmentPromptFactory
+import dev.skomlach.biometric.compat.custom.MicrophoneVoicePromptFactory
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptHost
 
-class SherpaOnnxPromptFactory : BackgroundSoftwareBiometricEnrollmentPromptFactory {
+class SherpaOnnxPromptFactory : MicrophoneVoicePromptFactory {
     override val biometricType: BiometricType = BiometricType.BIOMETRIC_VOICE
     override val requiresReadyExtrasBeforeAuthentication: Boolean = true
 

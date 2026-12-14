@@ -64,6 +64,7 @@ class VoiceAutoCaptureSessionTest {
 
         assertTrue(session.isReadyToStartAuth())
         assertEquals(3, session.collectedSampleCount())
+        assertEquals(0, callback.microphoneProbes)
         assertTrue(hasVoiceInput(session.preparedExtras()))
         assertEquals("open sesame", session.preparedExtras()?.getString(VOICE_EXTRA_PHRASE))
         assertEquals(
@@ -105,11 +106,40 @@ class VoiceAutoCaptureSessionTest {
 
         assertTrue(session.isReadyToStartAuth())
         assertEquals(1, session.collectedSampleCount())
+        assertEquals(1, callback.microphoneProbes)
         assertTrue(hasVoiceInput(session.preparedExtras()))
         assertEquals(
             listOf("AUTH", "SPEECH_DETECTED", "PROCESSING", "MATCHING"),
             callback.messages
         )
+    }
+
+    @Test
+    fun disposingDuringCaptureFeedbackStopsDeliveryAndClearsTheRecording() {
+        val states = listOf(VoicePromptState.Matching, VoicePromptState.ProcessingCapture, VoicePromptState.SpeechDetected)
+        for (closeAt in states) {
+            val events = RecordingCallback()
+            lateinit var session: VoiceAutoCaptureSession
+            val callback = object : VoiceAutoCaptureSession.Callback by events {
+                override fun onPromptUpdated(state: VoicePromptState, render: VoicePromptRender) {
+                    events.onPromptUpdated(state, render)
+                    if (state == closeAt) session.dispose()
+                }
+            }
+            session = VoiceAutoCaptureSession(
+                enroll = false, existingExtras = null, phrase = null, callback = callback,
+                promptMessageResolver = ::renderPrompt
+            )
+            session.start(nowMs = 1000L)
+            session.onCaptureOutcome(VoiceCaptureOutcome.Accepted(validSample(7), true), nowMs = 1100L)
+
+            assertEquals(closeAt, events.lastState)
+            assertEquals(0, events.readyCount)
+            assertEquals(0, events.microphoneProbes)
+            assertEquals(0, session.collectedSampleCount())
+            assertFalse(session.isReadyToStartAuth())
+            assertFalse(session.shouldContinueCapture())
+        }
     }
 
     @Test
@@ -281,6 +311,7 @@ class VoiceAutoCaptureSessionTest {
         session.start(1010L)
         assertTrue(session.isReadyToStartAuth())
         assertEquals(1, callback.readyCount)
+        assertEquals(0, callback.microphoneProbes)
         assertFalse(session.shouldContinueCapture())
         session.dispose()
         assertFalse(session.isReadyToStartAuth())
@@ -369,10 +400,16 @@ class VoiceAutoCaptureSessionTest {
         }
 
         var readyCount = 0
+        var microphoneProbes = 0
         val errors = mutableListOf<AuthenticationFailureReason?>()
 
         override fun onReady(extras: Bundle) {
             readyCount++
+        }
+
+        override fun onMicrophoneReady(extras: Bundle) {
+            microphoneProbes++
+            onReady(extras)
         }
 
         override fun onError(result: AuthenticationResult) {
