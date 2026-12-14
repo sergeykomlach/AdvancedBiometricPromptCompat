@@ -17,32 +17,37 @@ internal class FaceTfAutoSession(snapshot: LongArray?, private val gpuReady: Boo
     private var previous: TfBackend? = null
     private var firstCpuAfterGpu = 0L
     private var firstGpuAfterCpu = 0L
-    private var trial = 0
+    private val trial = ArrayDeque<Long>()
+    private var trialBackend: TfBackend? = null
     private var firstPair = 0L
     private var observed = 0
     private val canLearn = snapshot != null
-    private var probing = false
     val backend: TfBackend
 
     init {
         if (snapshot != null && snapshot.size >= HEADER) {
-            val count = snapshot[0]
-            if (count in 0L..CAPACITY.toLong() &&
-                snapshot.size - HEADER - count in 0L..CAPACITY.toLong() &&
+            val cpuCount = snapshot[0]
+            val trialCount = kotlin.math.abs(snapshot[5])
+            val gpuCount = snapshot.size - HEADER - cpuCount - trialCount
+            if (cpuCount in 0L..CAPACITY.toLong() && gpuCount in 0L..CAPACITY.toLong() &&
                 snapshot[1] in 1L..SLOW_REFRESH.toLong() &&
                 snapshot[2] in 0L..1L &&
                 snapshot[3] in 0L..MAX_NS && snapshot[4] in 0L..MAX_NS &&
-                snapshot[5] in -(MIN_PAIRS - 1L) until MIN_PAIRS.toLong() &&
-                (snapshot[5] == 0L || (count >= MIN_PAIRS && snapshot.size - HEADER - count >= MIN_PAIRS)) &&
+                (trialCount == 0L || (trialCount in MIN_PROBE_PAIRS.toLong() until MIN_PAIRS.toLong() &&
+                    cpuCount >= MIN_PAIRS && gpuCount >= MIN_PAIRS)) &&
                 (HEADER until snapshot.size).all { snapshot[it] in 1..MAX_NS }
             ) {
                 consecutive = snapshot[1].toInt()
                 previous = if (snapshot[2] == 0L) TfBackend.CPU else TfBackend.GPU
                 firstCpuAfterGpu = snapshot[3]
                 firstGpuAfterCpu = snapshot[4]
-                trial = snapshot[5].toInt()
+                if (trialCount > 0) trialBackend = if (snapshot[5] < 0) TfBackend.CPU else TfBackend.GPU
                 for (i in HEADER until snapshot.size) {
-                    if (i - HEADER < count) cpu.addLast(snapshot[i]) else gpu.addLast(snapshot[i])
+                    when {
+                        i - HEADER < cpuCount -> cpu.addLast(snapshot[i])
+                        i < snapshot.size - trialCount -> gpu.addLast(snapshot[i])
+                        else -> trial.addLast(snapshot[i])
+                    }
                 }
             }
         }
@@ -50,8 +55,7 @@ internal class FaceTfAutoSession(snapshot: LongArray?, private val gpuReady: Boo
         backend = when {
             !gpuReady || cpu.size < MIN_PAIRS -> TfBackend.CPU
             gpu.size < MIN_PAIRS -> TfBackend.GPU
-            trial != 0 -> if (trial < 0) TfBackend.CPU else TfBackend.GPU
-            else -> choose(Stats(cpu), Stats(gpu))
+            else -> trialBackend ?: choose(Stats(cpu), Stats(gpu))
         }
     }
 
@@ -66,8 +70,9 @@ internal class FaceTfAutoSession(snapshot: LongArray?, private val gpuReady: Boo
             else -> REFRESH
         }
         if (previous != preferred || consecutive < interval) return preferred
-        probing = true
-        return if (preferred == TfBackend.CPU) TfBackend.GPU else TfBackend.CPU
+        val alternative = if (preferred == TfBackend.CPU) TfBackend.GPU else TfBackend.CPU
+        trialBackend = alternative
+        return alternative
     }
 
     private class Stats(values: Collection<Long>) {
@@ -96,42 +101,45 @@ internal class FaceTfAutoSession(snapshot: LongArray?, private val gpuReady: Boo
             firstPair = duration
             return
         }
-        val samples = if (backend == TfBackend.CPU) cpu else gpu
+        // Never let an unconfirmed probe evict a sample from the incumbent history.
+        val samples = when {
+            backend == trialBackend -> trial
+            backend == TfBackend.CPU -> cpu
+            else -> gpu
+        }
         if (samples.size == CAPACITY) samples.removeFirst()
         samples.addLast(duration)
         observed++
     }
 
-    /** Header: CPU count, run length, last mode, two switch latencies, trial pairs (CPU negative). */
+    /** Header: CPU count, run length, last mode, two switch latencies, signed trial count (CPU negative).
+     * The payload contains the two committed histories followed by the pending trial.
+     */
     fun snapshot(): LongArray? {
         if (observed == 0) return null
         val onCpu = backend == TfBackend.CPU
         val switched = previous != null && backend != previous
         val run = if (switched) 1 else (consecutive + 1).coerceAtMost(SLOW_REFRESH)
-        var nextTrial = trial
-        if ((probing && observed >= MIN_PROBE_PAIRS) || trial < 0 || (trial > 0 && gpuReady)) {
-            val samples = if (onCpu) cpu else gpu
-            // Retain the old baseline until a full replacement is available. Abort a
-            // deteriorating trial early instead of forcing more slow captures.
-            val recent = kotlin.math.abs(trial) + observed
-            val fresh = Stats(samples.takeLast(recent))
-            val promising = if (onCpu) !Stats(gpu).beats(fresh) else fresh.beats(Stats(cpu))
-            nextTrial = when {
-                recent >= MIN_PAIRS -> {
-                    while (samples.size > recent) samples.removeFirst()
-                    0
-                }
-                !promising -> 0
-                onCpu -> -recent
-                else -> recent
+        // A CPU capture while the GPU is unavailable leaves a pending GPU trial intact.
+        if (trialBackend == backend) {
+            val promising = trial.size >= MIN_PROBE_PAIRS &&
+                (if (onCpu) !Stats(gpu).beats(Stats(trial)) else Stats(trial).beats(Stats(cpu)))
+            if (!promising) {
+                trial.clear()
+            } else if (trial.size >= MIN_PAIRS) {
+                val samples = if (onCpu) cpu else gpu
+                samples.clear()
+                samples.addAll(trial)
+                trial.clear()
             }
         }
+        val nextTrial = if (trialBackend == TfBackend.CPU) -trial.size else trial.size
         return longArrayOf(
             cpu.size.toLong(), run.toLong(), if (onCpu) 0L else 1L,
             if (switched && onCpu && gpuReady) firstPair else firstCpuAfterGpu,
             if (switched && !onCpu) firstPair else firstGpuAfterCpu,
             nextTrial.toLong()
-        ) + cpu + gpu
+        ) + cpu + gpu + trial
     }
 
     private companion object {

@@ -26,7 +26,7 @@ internal class FaceTfAutoStore(
             @Suppress("DEPRECATION")
             val update = app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
             val key = listOf(
-                "v2", Build.FINGERPRINT, update,
+                "v3", Build.FINGERPRINT, update,
                 config.recognitionCpuThreads, config.antiSpoofingCpuThreads,
                 config.antiSpoofingEnabled, config.antiSpoofingOnAuthentication,
                 config.antiSpoofingMode, config.antiSpoofingFrameStride, config.antiSpoofingWarmupMatches

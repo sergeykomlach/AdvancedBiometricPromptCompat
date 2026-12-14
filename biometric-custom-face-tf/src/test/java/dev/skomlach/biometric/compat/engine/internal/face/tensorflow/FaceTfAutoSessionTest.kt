@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -152,6 +153,54 @@ class FaceTfAutoSessionTest {
         assertEquals(TfBackend.CPU, FaceTfAutoSession(brief, true).backend)
     }
 
+    private fun fullHistoryDueForGpuProbe() = longArrayOf(36, 16, 0, 0, 0, 0) +
+        LongArray(36) { 62_000_000L } + 120_000_000L + LongArray(35) { 50_000_000L }
+
+    @Test fun rejectedOrShortGpuProbeCannotEvictTheOldestDeadlineMissFromAFullBuffer() {
+        val due = fullHistoryDueForGpuProbe()
+        // Evicting the only missed GPU deadline would let the faster GPU win prematurely.
+        for (frames in listOf(longArrayOf(55, 50, 50, 80), longArrayOf(55, 50))) {
+            val probe = FaceTfAutoSession(due, true)
+            assertEquals(TfBackend.GPU, probe.backend)
+            val saved = probe.capture(*frames)
+            assertEquals(TfBackend.CPU, FaceTfAutoSession(saved, true).backend)
+            assertArrayEquals(longArrayOf(36, 1, 1, 0, 55_000_000, 0) + due.drop(6), saved)
+        }
+    }
+
+    @Test fun abandonedGpuTrialRestoresBothFullBuffersEvenOnTheTwentiethPair() {
+        val due = fullHistoryDueForGpuProbe()
+        val first = FaceTfAutoSession(due, true).capture(55, 50, 50, 50)
+        val aborted = FaceTfAutoSession(first, true).capture(55, 80, 80, 80)
+        assertEquals(TfBackend.CPU, FaceTfAutoSession(aborted, true).backend)
+        assertArrayEquals(due.drop(6).toLongArray(), aborted.drop(6).toLongArray())
+
+        var saved = first
+        repeat(4) { saved = FaceTfAutoSession(saved, true).capture(55, 50, 50, 50, 50) }
+        assertEquals(19L, saved[5])
+        assertEquals(6 + 36 + 36 + 19, saved.size)
+        val last = FaceTfAutoSession(saved, true)
+        assertEquals(TfBackend.GPU, last.backend)
+        val rejected = last.capture(55, 125)
+        assertEquals(TfBackend.CPU, FaceTfAutoSession(rejected, true).backend)
+        assertArrayEquals(due.drop(6).toLongArray(), rejected.drop(6).toLongArray())
+
+        val accepted = FaceTfAutoSession(saved, true).capture(55, 50)
+        assertEquals(TfBackend.GPU, FaceTfAutoSession(accepted, true).backend)
+        assertEquals(0L, accepted[5])
+        assertArrayEquals(LongArray(20) { 50_000_000L }, accepted.drop(6 + 36).toLongArray())
+    }
+
+    @Test fun rejectedCpuProbeCannotDisplaceReliableGpuWithFullBuffers() {
+        val due = longArrayOf(36, 16, 1, 0, 0, 0) + LongArray(18) { 64_000_000L } +
+            LongArray(18) { 50_000_000L } + LongArray(36) { 50_000_000L }
+        val probe = FaceTfAutoSession(due, true)
+        assertEquals(TfBackend.CPU, probe.backend)
+        val saved = probe.capture(55, 50, 55, 55)
+        assertEquals(TfBackend.GPU, FaceTfAutoSession(saved, true).backend)
+        assertArrayEquals(longArrayOf(36, 1, 0, 55_000_000, 0, 0) + due.drop(6), saved)
+    }
+
     @Test fun recoveredCpuGetsFreshTrialEvenWhenItOnlyReachesParity() {
         var saved = history(100, 60).apply {
             this[1] = 16
@@ -193,6 +242,10 @@ class FaceTfAutoSessionTest {
         for (bad in listOf(null, longArrayOf(4), longArrayOf(100, 0), longArrayOf(Long.MIN_VALUE, 1),
             history(70, 55).apply { this[1] = -1 }, history(70, 55).apply { this[2] = 2 },
             history(70, 55).apply { this[3] = Long.MAX_VALUE }, history(70, 55).apply { this[4] = -1 },
+            history(70, 55).apply { this[5] = Long.MIN_VALUE },
+            history(70, 55).apply { this[5] = 3 },
+            fullHistoryDueForGpuProbe().apply { this[5] = 2 },
+            fullHistoryDueForGpuProbe().apply { this[5] = 20 } + LongArray(20) { 1L },
             history(70, 55).apply { this[5] = Long.MAX_VALUE }, history(70, 55).apply { this[6] = 0 })) {
             assertEquals(TfBackend.CPU, FaceTfAutoSession(bad, true).backend)
         }
