@@ -5,7 +5,6 @@ import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
@@ -253,15 +252,8 @@ class VoiceBiometricManager(
             }
         }
 
-        if (!hasRecordAudioPermission()) {
-            finishWithError(
-                callback,
-                CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS,
-                localized(R.string.biometriccompat_voice_help_permission_required)
-            )
-            return
-        }
-
+        // Both prompt recordings and supplied PCM are processed from memory here.
+        // Only the recorder needs RECORD_AUDIO.
         if (samples.isEmpty()) {
             e("VoiceBiometricManager.authenticate sample=missing_or_incomplete")
             finishWithError(
@@ -431,18 +423,6 @@ class VoiceBiometricManager(
                     localized(R.string.biometriccompat_voice_help_not_matched)
                 )
             }
-        }
-    }
-
-    private fun hasRecordAudioPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-        } else {
-            context.packageManager.checkPermission(
-                Manifest.permission.RECORD_AUDIO,
-                context.packageName
-            ) == PackageManager.PERMISSION_GRANTED
         }
     }
 

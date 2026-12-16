@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">使用螢幕鎖定功能前，請先在設定中關閉不受信任的無障礙服務。</string>
+    <string name="biometriccompat_open_accessibility_settings">無障礙設定</string>
     <string name="biometriccompat_use_devicecredentials">生物辨識感測器目前無法使用。\n請使用您的 PIN 碼、圖案或裝置密碼來確認您的身分。</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\n警告：%2$s 無法驗證其中一項無障礙服務的安全性。它可能會記錄您的 PIN 碼、圖案或裝置密碼。\n只有在您完全確定自己的操作是安全的情況下才繼續。</string>
     <string name="biometriccompat_widegamut_error">目前的螢幕設定會影響光學感測器正常運作</string>
@@ -38,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">此生物辨識方式無法完成這項安全操作</string>
     <string name="biometriccompat_activity_destroyed_error">由於目前畫面已被銷毀，生物辨識驗證已中斷</string>
     <string name="biometriccompat_internal_error">發生內部生物辨識錯誤</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">解除裝置麥克風限制</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">解除裝置相機的封鎖</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">麥克風存取權已遭封鎖</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">相機存取權已遭封鎖</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">解除限制</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">若要使用 Face Unlock，請在 設定 &gt; 隱私權 中開啟<b>相機存取權</b></string>
     <string name="biometriccompat_face_error_canceled">臉部操作已取消。</string>
@@ -114,7 +116,12 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">偵測到面部遮擋物。您的臉部必須完全可見。</string>
     <string name="biometriccompat_use_screen_lock_label">使用螢幕鎖</string>
+    <string name="biometriccompat_verify_another_way">改用其他方式驗證</string>
+    <string name="biometriccompat_verify_another_way_title">改用其他方式驗證</string>
+    <string name="biometriccompat_fallback_back">返回</string>
     <string name="biometriccompat_screen_lock_prompt_message">輸入螢幕鎖以繼續</string>
+    <string name="biometriccompat_reenrollment_credentials_title">確認螢幕鎖定方式</string>
+    <string name="biometriccompat_reenrollment_credentials_message">重新註冊生物辨識資料前，請先使用裝置的 PIN 碼、圖案或密碼進行驗證。</string>
     <string name="biometriccompat_fingerprint_error_lockout">嘗試次數過多。請稍後再試。</string>
     <string name="biometriccompat_fingerprint_not_recognized">無法辨識</string>
     <string name="biometriccompat_modality_unverifiable">此系統 API 無法驗證所要求的生物辨識感應器。請選擇任意生物辨識方式或支援的感應器專用 API。</string>

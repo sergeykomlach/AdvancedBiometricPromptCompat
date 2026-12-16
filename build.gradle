@@ -131,6 +131,16 @@ subprojects { project ->
     }
     project.pluginManager.withPlugin('com.android.application') { configureCompileSdk() }
     project.pluginManager.withPlugin('com.android.library') { configureCompileSdk() }
+
+    // Only the in-tree capture providers need Kotlin access to biometric's internal sensor checks.
+    // Reuse the matching variant on the compile classpath. Consumers receive no friend paths.
+    if (project.name in [libArtifactId_biometric_custom_face_tf, libArtifactId_biometric_custom_voice,
+                         libArtifactId_biometric_sherpa_onnx]) {
+        def biometricBuild = rootProject.project(":${libArtifactId_biometric}").layout.buildDirectory
+        project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach { task ->
+            task.friendPaths.from(task.libraries.filter { it.toPath().startsWith(biometricBuild.get().asFile.toPath()) })
+        }
+    }
 }
 
 tasks.register('clean', Delete) {

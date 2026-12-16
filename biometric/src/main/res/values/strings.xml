@@ -41,8 +41,8 @@
     <string name="biometriccompat_activity_destroyed_error">Biometric authentication was interrupted because the activity was destroyed</string>
     <string name="biometriccompat_internal_error">An internal biometric error occurred</string>
 
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Unblock device microphone</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Unblock device camera</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Microphone access is blocked</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Camera access is blocked</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">Unblock</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">To use Face Unlock, turn on <b>Camera access</b> in Settings > Privacy</string>
     <string name="biometriccompat_face_error_canceled">Face operation canceled.</string>

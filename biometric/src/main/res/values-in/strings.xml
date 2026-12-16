@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">Nonaktifkan layanan aksesibilitas yang tidak tepercaya di Setelan sebelum menggunakan kunci layar.</string>
+    <string name="biometriccompat_open_accessibility_settings">Setelan aksesibilitas</string>
     <string name="biometriccompat_use_devicecredentials">Sensor biometrik saat ini tidak tersedia.\nGunakan PIN, pola, atau kata sandi perangkat Anda untuk mengonfirmasi identitas Anda.</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\nPeringatan: %2$s tidak dapat memverifikasi keamanan salah satu layanan aksesibilitas. Layanan tersebut mungkin merekam PIN, pola, atau kata sandi perangkat Anda.\nLanjutkan hanya jika Anda benar-benar yakin bahwa tindakan Anda aman.</string>
     <string name="biometriccompat_widegamut_error">Pengaturan layar saat ini menghambat kerja sensor optik dengan benar</string>
@@ -38,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">Metode biometrik ini tidak dapat menyelesaikan tindakan aman ini</string>
     <string name="biometriccompat_activity_destroyed_error">Autentikasi biometrik terhenti karena aktivitas dihancurkan</string>
     <string name="biometriccompat_internal_error">Terjadi kesalahan biometrik internal</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Buka blokir mikrofon perangkat</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Buka blokir kamera perangkat</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Akses mikrofon diblokir</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Akses kamera diblokir</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">Buka blokir</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">Untuk menggunakan Face Unlock, aktifkan <b>Akses kamera</b> di Setelan &gt; Privasi</string>
     <string name="biometriccompat_face_error_canceled">Operasi wajah dibatalkan.</string>
@@ -114,7 +116,12 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">Penutup wajah terdeteksi. Wajah Anda harus terlihat sepenuhnya.</string>
     <string name="biometriccompat_use_screen_lock_label">Gunakan kunci layar</string>
+    <string name="biometriccompat_verify_another_way">Verifikasi dengan cara lain</string>
+    <string name="biometriccompat_verify_another_way_title">Verifikasi dengan cara lain</string>
+    <string name="biometriccompat_fallback_back">Kembali</string>
     <string name="biometriccompat_screen_lock_prompt_message">Masukkan kunci layar Anda untuk melanjutkan</string>
+    <string name="biometriccompat_reenrollment_credentials_title">Konfirmasi kunci layar Anda</string>
+    <string name="biometriccompat_reenrollment_credentials_message">Gunakan PIN, pola, atau sandi perangkat sebelum mendaftarkan ulang data biometrik.</string>
     <string name="biometriccompat_fingerprint_error_lockout">Terlalu banyak percobaan. Silakan coba lagi nanti.</string>
     <string name="biometriccompat_fingerprint_not_recognized">Tidak dikenali</string>
     <string name="biometriccompat_modality_unverifiable">API sistem ini tidak dapat memverifikasi sensor biometrik yang diminta. Pilih metode biometrik apa pun atau API khusus sensor yang didukung.</string>

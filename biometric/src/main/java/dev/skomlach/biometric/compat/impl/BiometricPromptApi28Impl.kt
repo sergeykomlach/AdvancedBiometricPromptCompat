@@ -44,6 +44,8 @@ import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.BiometricCryptographyPurpose
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.BiometricProviderType
+import dev.skomlach.biometric.compat.BiometricSensorAccess
+import dev.skomlach.biometric.compat.SensorCheckStage
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.BundleBuilder
@@ -82,7 +84,6 @@ import dev.skomlach.biometric.compat.utils.BiometricLockoutFix
 import dev.skomlach.biometric.compat.SelectedBiometricRoute
 import dev.skomlach.biometric.compat.prepareAuthenticationCrypto
 import dev.skomlach.biometric.compat.readOwnedAuthStatusWithDeadline
-import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.compat.utils.Vibro
 import dev.skomlach.biometric.compat.utils.activityView.IconStateHelper
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
@@ -91,7 +92,6 @@ import dev.skomlach.biometric.compat.utils.notification.BiometricNotificationMan
 import dev.skomlach.biometric.compat.utils.themes.DarkLightThemes
 import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.misc.Utils
-import dev.skomlach.common.permissions.PermissionUtils
 import dev.skomlach.common.misc.Utils.isAtLeastR
 import dev.skomlach.common.themes.monet.SystemColorScheme
 import dev.skomlach.common.themes.monet.toArgb
@@ -612,11 +612,14 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     }
 
     private fun prepareDeferredSoftware(gate: DeferredSoftwarePreparation, ready: () -> Unit) {
+        val input = builder.extras
+        val timeout = preparationTimeout ?: return
         ExecutorHelper.startOnBackground {
             if (!gate.canContinue) return@startOnBackground
             try {
                 SoftwareBiometricPromptRegistry.prepareInitial(
-                    builder.getBiometricAuthRequest().type, builder.getContext(), { gate.canContinue }
+                    builder.getBiometricAuthRequest().type, builder.getContext(), { gate.canContinue },
+                    enroll = false, input = input, timeout = timeout
                 ) {
                     ExecutorHelper.post {
                         if (!gate.canContinue) return@post
@@ -749,15 +752,16 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     private fun eligibleDeferredSoftwareRoutes(
         nativeTypes: Set<BiometricType>,
         skipped: Set<Int>
-    ): Map<BiometricType, SelectedBiometricRoute> =
-        builder.readDeferredSoftwareRoutes(nativeTypes, skipped.toSet()).filterValues { route ->
-            val permissions = route.permissions
-            PermissionUtils.INSTANCE.hasSelfPermissions(permissions) &&
-                !(android.Manifest.permission.CAMERA in permissions && SensorPrivacyCheck.isCameraBlocked()) &&
+    ): Map<BiometricType, SelectedBiometricRoute> {
+        val sensors = BiometricSensorAccess(SensorCheckStage.CAPTURE)
+        val input = builder.extras
+        return builder.readDeferredSoftwareRoutes(nativeTypes, skipped.toSet()).filterValues { route ->
+            sensors.canPrepareDeferred(route, input) &&
                 route.module?.getModuleState()?.let {
                     it.managerAccessible && it.hardwarePresent && it.enrolled && !it.lockedOut && !it.permanentlyLocked
                 } == true
         }
+    }
 
     private fun startPreparedSoftware() {
         val types = unclaimedLegacyTypes(remainingSecondaryTypes()).filter { it in admittedSoftwareRoutes }

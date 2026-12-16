@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">Turn off untrusted accessibility services in Settings before using your screen lock.</string>
+    <string name="biometriccompat_open_accessibility_settings">Accessibility settings</string>
     <string name="biometriccompat_use_devicecredentials">Biometric sensors are not available right now.\nPlease, use your PIN, graphic key, or device password to confirm your identity.</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\nWarning: %2$s could not verify the security of one of the accessibility services - it may record your PIN, graphic key, or device password.\nContinue only if you are completely sure that your actions are safe.</string>
     <string name="biometriccompat_widegamut_error">Current screen settings prevent the optical sensor from working properly</string>
@@ -38,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">This biometric method cannot complete this secure action</string>
     <string name="biometriccompat_activity_destroyed_error">Biometric authentication was interrupted because the activity was destroyed</string>
     <string name="biometriccompat_internal_error">An internal biometric error occurred</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Unblock device microphone</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Unblock device camera</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Microphone access is blocked</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Camera access is blocked</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">Unblock</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">To use Face Unlock, turn on <b>Camera access</b> in Settings &gt; Privacy</string>
     <string name="biometriccompat_face_error_canceled">Face operation canceled.</string>
@@ -114,7 +116,12 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">Face covering detected. Your face must be fully visible.</string>
     <string name="biometriccompat_use_screen_lock_label">Use screen lock</string>
+    <string name="biometriccompat_verify_another_way">Verify another way</string>
+    <string name="biometriccompat_verify_another_way_title">Verify another way</string>
+    <string name="biometriccompat_fallback_back">Back</string>
     <string name="biometriccompat_screen_lock_prompt_message">Enter your screen lock to continue</string>
+    <string name="biometriccompat_reenrollment_credentials_title">Confirm your screen lock</string>
+    <string name="biometriccompat_reenrollment_credentials_message">Use your device PIN, pattern, or password before registering biometrics again.</string>
     <string name="biometriccompat_fingerprint_error_lockout">Too many attempts. Please try again later.</string>
     <string name="biometriccompat_fingerprint_not_recognized">Not recognized</string>
     <string name="biometriccompat_modality_unverifiable">This system API cannot verify the requested biometric sensor. Choose Any biometric or a supported sensor-specific API.</string>

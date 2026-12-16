@@ -40,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">Цей біометричний метод не може виконати цю захищену дію</string>
     <string name="biometriccompat_activity_destroyed_error">Біометричну автентифікацію перервано, оскільки активність було знищено</string>
     <string name="biometriccompat_internal_error">Сталася внутрішня біометрична помилка</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Розблокувати мікрофон пристрою</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Розблокуйте камеру пристрою</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Доступ до мікрофона заблоковано</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Доступ до камери заблоковано</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">Розблокувати</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">Щоб використовувати Face Unlock, увімкніть <b>Доступ до камери</b> у розділі Налаштування &gt; Конфіденційність</string>
     <string name="biometriccompat_face_error_canceled">Операцію з обличчям скасовано.</string>

@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Модели распознавания лица недоступны</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Тег регистрации не указан</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Биометрия не зарегистрирована</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Чтобы продолжить, зарегистрируйте лицо ещё раз.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Лицо размыто. Повернитесь к свету и держите телефон неподвижно.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Обнаружено поддельное лицо</string>
     <string name="biometriccompat_tf_face_help_model_retry">Лицо не распознано. Попробуйте снова</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Слишком много лиц. Должно быть только одно лицо</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Смотрите прямо перед собой</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">Слишком темно</string>
+    <string name="biometriccompat_tf_face_help_move_closer">Приблизьтесь к камере</string>
+    <string name="biometriccompat_tf_face_help_center_face">Расположите лицо по центру кадра, чтобы оно было видно целиком</string>
+    <string name="biometriccompat_tf_face_help_show_face">Лицо должно быть видно целиком</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">Для использования этой функции требуется разрешение на камеру.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">Нет фронтальной камеры</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">Низкое разрешение камеры</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock заблокирован. Попробуйте позже</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock заблокирован навсегда</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">Это лицо уже зарегистрировано</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">Удалите одно из сохранённых лиц перед регистрацией нового</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">Не видно ваше лицо. Держите телефон на уровне глаз</string>
     <string name="biometriccompat_tf_face_help_camera_error">Ошибка камеры (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">Камера для распознавания лица недоступна</string>

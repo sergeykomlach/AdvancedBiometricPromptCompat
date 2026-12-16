@@ -30,7 +30,7 @@ import dev.skomlach.biometric.compat.engine.LegacyBiometricInitListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
-import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
+import dev.skomlach.biometric.compat.engine.internal.SoterManagers
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.misc.ExecutorHelper
@@ -62,7 +62,7 @@ class SoterFingerprintUnlockModule @SuppressLint("WrongConstant") constructor(pr
 
     init {
         manager = try {
-            BiometricManagerCompat.from(context, ConstantsSoter.FINGERPRINT_AUTH)
+            SoterManagers.create(context, ConstantsSoter.FINGERPRINT_AUTH)
         } catch (e: Throwable) {
             if (DEBUG_MANAGERS)
                 e(e, name)
@@ -126,11 +126,7 @@ class SoterFingerprintUnlockModule @SuppressLint("WrongConstant") constructor(pr
                 e(e, "$name: authenticate failed unexpectedly")
             }
         }
-        requestListener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        finishManagerRequest(requestListener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
         return
     }
 
@@ -141,14 +137,16 @@ class SoterFingerprintUnlockModule @SuppressLint("WrongConstant") constructor(pr
         restartPredicate: RestartPredicate?
     ) {
         if (!isAuthenticationActive(listener)) return
-        d("$name.authenticate - $biometricMethod; Crypto=$biometricCryptoObject")
+        // The SDK's legacy fingerprint implementation returns without a callback on unsupported devices.
+        val available = isHardwarePresent
+        if (!isAuthenticationActive(listener)) return
+        if (!available) {
+            finishManagerRequest(listener, AuthenticationFailureReason.HARDWARE_UNAVAILABLE)
+            return
+        }
         manager?.let {
             try {
                 val cancellationSignal = CancellationSignal()
-                originalCancellationSignal?.setOnCancelListener {
-                    if (!cancellationSignal.isCanceled)
-                        cancellationSignal.cancel()
-                }
                 // Why getCancellationSignalObject returns an Object is unexplained
                 val signalObject =
                     (cancellationSignal.cancellationSignalObject as android.os.CancellationSignal?)
@@ -173,7 +171,7 @@ class SoterFingerprintUnlockModule @SuppressLint("WrongConstant") constructor(pr
                         null
                 }
 
-                d("$name.authenticate:  Crypto=$crypto")
+                if (signalObject.isCanceled || !isAuthenticationActive(listener)) return
                 it.authenticate(
                     crypto,
                     0,
@@ -188,11 +186,7 @@ class SoterFingerprintUnlockModule @SuppressLint("WrongConstant") constructor(pr
                 e(e, "$name: authenticate failed unexpectedly")
             }
         }
-        listener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        finishManagerRequest(listener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
         return
     }
 
@@ -202,125 +196,30 @@ class SoterFingerprintUnlockModule @SuppressLint("WrongConstant") constructor(pr
         private val cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
     ) : BiometricManagerCompat.AuthenticationCallback() {
-        private val attempt = NativeAttempt(listener, cancellationSignal)
-        private val skipTimeout =
-            context.resources.getInteger(android.R.integer.config_shortAnimTime)
-        private var selfCanceled = false
+        private val attempt = managerAttempt(listener, cancellationSignal)
+
+        override fun onAuthenticationCancelled() = onAuthenticationError(FINGERPRINT_ERROR_CANCELED, null)
+
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
-            if (!isAuthenticationCurrent(listener)) return
-            d("$name.onAuthenticationError: $errMsgId-$errString")
-            if (!attempt.claimError()) return
-            var failureReason = AuthenticationFailureReason.UNKNOWN
-            when (if (errMsgId < 1000) errMsgId else errMsgId % 1000) {
-                FINGERPRINT_ERROR_NO_FINGERPRINTS -> failureReason =
-                    AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED
-
-                FINGERPRINT_ERROR_HW_NOT_PRESENT -> failureReason =
-                    AuthenticationFailureReason.NO_HARDWARE
-
-                FINGERPRINT_ERROR_HW_UNAVAILABLE -> failureReason =
-                    AuthenticationFailureReason.HARDWARE_UNAVAILABLE
-
-                FINGERPRINT_ERROR_LOCKOUT_PERMANENT -> {
-                    BiometricErrorLockoutPermanentFix.setBiometricSensorPermanentlyLocked(
-                        biometricMethod.biometricType
-                    )
-                    failureReason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE
-                }
-
-                FINGERPRINT_ERROR_UNABLE_TO_PROCESS -> failureReason =
-                    AuthenticationFailureReason.AUTHENTICATION_FAILED
-
-                FINGERPRINT_ERROR_NO_SPACE -> failureReason =
-                    AuthenticationFailureReason.SENSOR_FAILED
-
-                FINGERPRINT_ERROR_TIMEOUT -> failureReason =
-                    AuthenticationFailureReason.TIMEOUT
-
-                FINGERPRINT_ERROR_LOCKOUT -> {
-                    if (!isAuthenticationCurrent(listener)) return
-                    lockout()
-                    failureReason = AuthenticationFailureReason.LOCKED_OUT
-                }
-
-                FINGERPRINT_ERROR_USER_CANCELED -> {
-                    if (!selfCanceled) {
-                        listener?.onCanceled(
-                            tag(),
-                            AuthenticationFailureReason.CANCELED_BY_USER,
-                            errString
-                        )
-                        cancelAuthentication(listener)
-                    }
-                    return
-                }
-
-                FINGERPRINT_ERROR_CANCELED -> {
-                    if (!selfCanceled) {
-                        listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, errString)
-                        cancelAuthentication(listener)
-                    }
-                    return
-                }
-
-                else -> {
-                    if (!selfCanceled) {
-                        listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                        if (!isAuthenticationCurrent(listener)) return
-                        postCancelTask(listener) {
-
-                            if (cancellationSignal?.isCanceled == false) {
-                                selfCanceled = true
-                                listener?.onCanceled(
-                                    tag(),
-                                    AuthenticationFailureReason.CANCELED,
-                                    null
-                                )
-                                cancelAuthentication(listener)
-                            }
-                        }
-                    }
-                    return
-                }
+            val code = when (errMsgId) {
+                ConstantsSoter.ERR_BIOMETRIC_FAIL_MAX -> FINGERPRINT_ERROR_LOCKOUT
+                ConstantsSoter.ERR_BIOMETRIC_FAIL_MAX_PERMANENT -> FINGERPRINT_ERROR_LOCKOUT_PERMANENT
+                ConstantsSoter.ERR_NEGATIVE_BUTTON -> FINGERPRINT_ERROR_USER_CANCELED
+                else -> errMsgId
             }
-            if (attempt.handleRetry(
-                    failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId),
-                    restartPredicate, skipTimeout.toLong(),
-                    stop = {
-                        selfCanceled = true
-                        cancellationSignal?.cancel()
-                    },
-                    restart = { authenticateInternal(biometricCryptoObject, listener, restartPredicate) }
-                )) return
-
-            if (failureReason == AuthenticationFailureReason.SENSOR_FAILED ||
-                failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED
-            ) {
-                if (!isAuthenticationCurrent(listener)) return
-                lockout()
-                failureReason = AuthenticationFailureReason.LOCKED_OUT
-            }
-            listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-            if (!isAuthenticationCurrent(listener)) return
-            postCancelTask(listener) {
-
-                if (cancellationSignal?.isCanceled == false) {
-                    selfCanceled = true
-                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                    cancelAuthentication(listener)
-                }
+            attempt.handleManagerError(errMsgId, errString, restartPredicate, code) {
+                authenticateInternal(biometricCryptoObject, listener, restartPredicate)
             }
         }
 
         override fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?) {
             if (!attempt.acceptsFeedback()) return
             if (helpString.isNullOrBlank()) return
-            d("$name.onAuthenticationHelp: $helpMsgId-$helpString")
+            d("$name.onAuthenticationHelp: $helpMsgId")
             listener?.onHelp(helpString)
         }
 
         override fun onAuthenticationSucceeded(result: BiometricManagerCompat.AuthenticationResult?) {
-            d("$name.onAuthenticationSucceeded: $result; Crypto=${result?.cryptoObject}")
             if (!attempt.claimSuccess()) return
             listener?.onSuccess(
                 tag(),
@@ -334,7 +233,6 @@ class SoterFingerprintUnlockModule @SuppressLint("WrongConstant") constructor(pr
 
         override fun onAuthenticationFailed() {
             if (!attempt.acceptsFeedback()) return
-            d("$name.onAuthenticationFailed: ")
             listener?.onFailure(tag(), AuthenticationFailureReason.AUTHENTICATION_FAILED, null)
         }
     }

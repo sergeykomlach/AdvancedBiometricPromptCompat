@@ -208,7 +208,16 @@ class HihonorFaceUnlockModule(listener: LegacyBiometricInitListener?) :
             d("$name.onAuthenticationError: $errMsgId")
             if (!attempt.claimError()) return
             var failureReason = AuthenticationFailureReason.UNKNOWN
-            when (if (errMsgId < 1000) errMsgId else errMsgId % 1000) {
+            when (errMsgId) {
+                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_CANCEL -> {
+                    try {
+                        listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
+                    } finally {
+                        cancelAuthentication(listener)
+                    }
+                    return
+                }
+
                 HihonorFaceRecognizeManager.HIHONOR_FACE_AUTHENTICATOR_FAIL -> failureReason =
                     AuthenticationFailureReason.AUTHENTICATION_FAILED
 

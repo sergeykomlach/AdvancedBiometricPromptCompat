@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">نماذج اكتشاف الوجه غير متاحة</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">لم يتم توفير وسم التسجيل</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">القياسات الحيوية غير مسجلة</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">سجّل وجهك من جديد للمتابعة.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">الوجه غير واضح. اتجه نحو الضوء وثبّت الهاتف.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">تم اكتشاف وجه مزيف</string>
     <string name="biometriccompat_tf_face_help_model_retry">لم يتم التعرف على الوجه. حاول مرة أخرى</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">هناك وجوه كثيرة جدًا. يجب أن يكون هناك وجه واحد فقط</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">انظر مباشرة إلى الأمام</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">مظلم جدًا</string>
+    <string name="biometriccompat_tf_face_help_move_closer">اقترب من الكاميرا</string>
+    <string name="biometriccompat_tf_face_help_center_face">ضع وجهك في وسط الإطار بحيث يظهر بالكامل</string>
+    <string name="biometriccompat_tf_face_help_show_face">أبقِ وجهك بالكامل ظاهرًا</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">يلزم إذن الكاميرا لاستخدام هذه الميزة.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">لا توجد كاميرا أمامية</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">دقة الكاميرا منخفضة</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock مقفل. حاول مرة أخرى لاحقًا</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock مقفل بشكل دائم</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">هذا الوجه مسجل بالفعل</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">أزِل وجهًا محفوظًا قبل تسجيل وجه آخر</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">لا يمكن رؤية وجهك. أمسك الهاتف على مستوى العين</string>
     <string name="biometriccompat_tf_face_help_camera_error">خطأ في الكاميرا (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">كاميرا الوجه غير متاحة</string>

@@ -11,8 +11,13 @@ their existing capability checks.
 
 Follow Huawei's [integration instructions](https://developer.huawei.com/consumer/en/doc/Security-Guides/androidstudio-process-0000001051659724/)
 and [permission requirements](https://developer.huawei.com/consumer/en/doc/Security-Guides/add-permissions-0000001129797541/). For the
-SDK-backed route on EMUI 10.0, the consuming app must obtain the Android camera runtime permission
-before starting authentication. Huawei requires the framework face recognition permission in
+SDK-backed route on EMUI 10.0, the library includes the Android camera runtime permission in the
+selected module's permission list and checks access before each SDK attempt. The check uses
+`ro.build.version.emui` on Huawei Android 10 devices and falls back to the Huawei 10.0 firmware
+build number if that property is unavailable. When neither signal identifies EMUI 10.0, the library
+does not request camera access speculatively. Hosts that know their firmware requires it should
+obtain the permission before starting this route. The system BiometricPrompt, legacy Huawei and
+Honor routes do not inherit the SDK requirement. Huawei requires the framework face recognition permission in
 the merged manifest and may require additional app setup on supported firmware. Include Huawei's
 [SDK disclosure](https://developer.huawei.com/consumer/en/doc/Security-Guides/sdk-data-security-0000001130052095/)
 in the app's privacy information where applicable.

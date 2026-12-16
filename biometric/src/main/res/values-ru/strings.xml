@@ -40,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">Этот биометрический метод не может выполнить это защищённое действие</string>
     <string name="biometriccompat_activity_destroyed_error">Биометрическая аутентификация была прервана, поскольку активность была уничтожена</string>
     <string name="biometriccompat_internal_error">Произошла внутренняя биометрическая ошибка</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Разблокировать микрофон устройства</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Разблокируйте камеру устройства</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Доступ к микрофону заблокирован</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Доступ к камере заблокирован</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">Разблокировать</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">Чтобы использовать Face Unlock, включите <b>Доступ к камере</b> в разделе Настройки &gt; Конфиденциальность</string>
     <string name="biometriccompat_face_error_canceled">Операция с лицом отменена.</string>
@@ -120,6 +120,8 @@
     <string name="biometriccompat_verify_another_way_title">Подтверждение другим способом</string>
     <string name="biometriccompat_fallback_back">Назад</string>
     <string name="biometriccompat_screen_lock_prompt_message">Введите блокировку экрана, чтобы продолжить</string>
+    <string name="biometriccompat_reenrollment_credentials_title">Подтвердите блокировку экрана</string>
+    <string name="biometriccompat_reenrollment_credentials_message">Перед повторной регистрацией биометрических данных введите PIN-код, графический ключ или пароль устройства.</string>
     <string name="biometriccompat_fingerprint_error_lockout">Слишком много попыток. Повторите позже.</string>
     <string name="biometriccompat_fingerprint_not_recognized">Не распознано</string>
     <string name="biometriccompat_modality_unverifiable">Этот системный API не может подтвердить использование запрошенного биометрического датчика. Выберите любой способ биометрии или поддерживаемый API для конкретного датчика.</string>

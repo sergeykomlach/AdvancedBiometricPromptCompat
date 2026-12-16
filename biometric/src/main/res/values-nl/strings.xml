@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">Schakel niet-vertrouwde toegankelijkheidsservices uit in de instellingen voordat je de schermvergrendeling gebruikt.</string>
+    <string name="biometriccompat_open_accessibility_settings">Toegankelijkheidsinstellingen</string>
     <string name="biometriccompat_use_devicecredentials">Biometrische sensoren zijn momenteel niet beschikbaar.\nGebruik je pincode, patroon of apparaatwachtwoord om je identiteit te bevestigen.</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\nWaarschuwing: %2$s kon de beveiliging van een van de toegankelijkheidsservices niet verifiëren. Deze service kan je pincode, patroon of apparaatwachtwoord registreren.\nGa alleen verder als je er volledig zeker van bent dat je acties veilig zijn.</string>
     <string name="biometriccompat_widegamut_error">De huidige scherminstellingen verhinderen dat de optische sensor correct werkt</string>
@@ -38,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">Deze biometrische methode kan deze beveiligde actie niet voltooien</string>
     <string name="biometriccompat_activity_destroyed_error">Biometrische verificatie is onderbroken omdat de activiteit is vernietigd</string>
     <string name="biometriccompat_internal_error">Er is een interne biometrische fout opgetreden</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Microfoon van apparaat deblokkeren</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Apparaatcamera deblokkeren</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Toegang tot de microfoon is geblokkeerd</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Toegang tot de camera is geblokkeerd</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">Deblokkeren</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">Schakel <b>Cameratoegang</b> in via Instellingen &gt; Privacy om Face Unlock te gebruiken</string>
     <string name="biometriccompat_face_error_canceled">Gezichtsbewerking geannuleerd.</string>
@@ -114,7 +116,12 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">Gezichtsbedekking gedetecteerd. Je gezicht moet volledig zichtbaar zijn.</string>
     <string name="biometriccompat_use_screen_lock_label">Schermvergrendeling gebruiken</string>
+    <string name="biometriccompat_verify_another_way">Op een andere manier verifiëren</string>
+    <string name="biometriccompat_verify_another_way_title">Op een andere manier verifiëren</string>
+    <string name="biometriccompat_fallback_back">Terug</string>
     <string name="biometriccompat_screen_lock_prompt_message">Voer je schermvergrendeling in om door te gaan</string>
+    <string name="biometriccompat_reenrollment_credentials_title">Bevestig je schermvergrendeling</string>
+    <string name="biometriccompat_reenrollment_credentials_message">Gebruik de pincode, het patroon of het wachtwoord van je apparaat voordat je je biometrische gegevens opnieuw registreert.</string>
     <string name="biometriccompat_fingerprint_error_lockout">Te veel pogingen. Probeer het later opnieuw.</string>
     <string name="biometriccompat_fingerprint_not_recognized">Niet herkend</string>
     <string name="biometriccompat_modality_unverifiable">Deze systeem-API kan de gevraagde biometrische sensor niet verifiëren. Kies een willekeurige biometrische methode of een ondersteunde sensorspecifieke API.</string>

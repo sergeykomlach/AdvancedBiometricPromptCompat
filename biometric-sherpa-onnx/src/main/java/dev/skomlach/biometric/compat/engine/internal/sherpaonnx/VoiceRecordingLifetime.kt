@@ -1,49 +1,18 @@
 package dev.skomlach.biometric.compat.engine.internal.sherpaonnx
 
-/** Stop may unblock a read, but only the recording worker may release its recorder. */
+import dev.skomlach.biometric.compat.custom.VoiceRecordingLifetime as RecordingLifetime
+
+// Keep the existing JVM class and signatures for clients of the provider AAR.
 internal class VoiceRecordingLifetime(
-    private val startRecording: () -> Unit,
-    private val stopRecording: () -> Unit,
-    private val releaseRecorder: () -> Unit
+    startRecording: () -> Unit,
+    stopRecording: () -> Unit,
+    releaseRecorder: () -> Unit
 ) {
-    @Volatile
-    private var cancelled = false
-    @Volatile
-    private var finished = false
-    private var started = false
+    private val lifetime = RecordingLifetime(startRecording, stopRecording, releaseRecorder)
 
-    val isActive: Boolean get() = !cancelled && !finished
-
-    @Synchronized
-    fun start(): Boolean {
-        if (!isActive) return false
-        started = true
-        startRecording()
-        return true
-    }
-
-    @Synchronized
-    fun cancel() {
-        cancelled = true
-        stopIfStarted()
-    }
-
-    /** Called in the worker's finally block, after its last read has returned. */
-    @Synchronized
-    fun finish() {
-        if (finished) return
-        finished = true
-        try {
-            stopIfStarted()
-        } finally {
-            releaseRecorder()
-        }
-    }
-
-    private fun stopIfStarted() {
-        if (!started) return
-        started = false
-        stopRecording()
-    }
+    val isActive: Boolean get() = lifetime.isActive
+    fun start(): Boolean = lifetime.start()
+    fun cancel() = lifetime.cancel()
+    fun finish() = lifetime.finish()
 }
 

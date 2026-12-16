@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">Ekran kilidini kullanmadan önce Ayarlar’dan güvenilmeyen erişilebilirlik hizmetlerini kapatın.</string>
+    <string name="biometriccompat_open_accessibility_settings">Erişilebilirlik ayarları</string>
     <string name="biometriccompat_use_devicecredentials">Biyometrik sensörler şu anda kullanılamıyor.\nKimliğinizi doğrulamak için lütfen PIN’inizi, deseninizi veya cihaz parolanızı kullanın.</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\nUyarı: %2$s, erişilebilirlik hizmetlerinden birinin güvenliğini doğrulayamadı. PIN’inizi, deseninizi veya cihaz parolanızı kaydedebilir.\nYalnızca yaptıklarınızın güvenli olduğundan tamamen eminseniz devam edin.</string>
     <string name="biometriccompat_widegamut_error">Geçerli ekran ayarları optik sensörün düzgün çalışmasını engelliyor</string>
@@ -38,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">Bu biyometrik yöntem bu güvenli işlemi tamamlayamaz</string>
     <string name="biometriccompat_activity_destroyed_error">Etkinlik yok edildiği için biyometrik doğrulama kesildi</string>
     <string name="biometriccompat_internal_error">Dahili bir biyometrik hata oluştu</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Cihaz mikrofonunun engelini kaldır</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Cihaz kamerasının engelini kaldır</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Mikrofon erişimi engellendi</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Kamera erişimi engellendi</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">Engeli kaldır</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">Face Unlock’u kullanmak için Ayarlar &gt; Gizlilik bölümünde <b>Kamera erişimi</b>ni açın</string>
     <string name="biometriccompat_face_error_canceled">Yüz işlemi iptal edildi.</string>
@@ -114,7 +116,12 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">Yüz örtüsü algılandı. Yüzünüz tamamen görünür olmalıdır.</string>
     <string name="biometriccompat_use_screen_lock_label">Ekran kilidini kullan</string>
+    <string name="biometriccompat_verify_another_way">Başka bir yöntemle doğrula</string>
+    <string name="biometriccompat_verify_another_way_title">Başka bir yöntemle doğrula</string>
+    <string name="biometriccompat_fallback_back">Geri</string>
     <string name="biometriccompat_screen_lock_prompt_message">Devam etmek için ekran kilidinizi girin</string>
+    <string name="biometriccompat_reenrollment_credentials_title">Ekran kilidinizi doğrulayın</string>
+    <string name="biometriccompat_reenrollment_credentials_message">Biyometrik verilerinizi yeniden kaydetmeden önce cihazınızın PIN kodunu, desenini veya şifresini kullanın.</string>
     <string name="biometriccompat_fingerprint_error_lockout">Çok fazla deneme. Lütfen daha sonra tekrar deneyin.</string>
     <string name="biometriccompat_fingerprint_not_recognized">Tanınmadı</string>
     <string name="biometriccompat_modality_unverifiable">Bu sistem API’si istenen biyometrik sensörü doğrulayamıyor. Herhangi bir biyometrik yöntem veya desteklenen sensöre özel bir API seçin.</string>

@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">顔検出モデルを利用できません</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">登録タグが指定されていません</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">生体情報が登録されていません</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">続行するには顔を再登録してください。</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">顔がぼやけています。光の方を向き、スマートフォンを動かさないでください。</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">偽の顔が検出されました</string>
     <string name="biometriccompat_tf_face_help_model_retry">顔を認識できませんでした。もう一度お試しください</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">顔が多すぎます。顔は1つだけにしてください</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">正面を向いてください</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">暗すぎます</string>
+    <string name="biometriccompat_tf_face_help_move_closer">カメラに近づいてください</string>
+    <string name="biometriccompat_tf_face_help_center_face">顔全体が映るように、顔を画面の中央に合わせてください</string>
+    <string name="biometriccompat_tf_face_help_show_face">顔全体が映るようにしてください</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">この機能を使うにはカメラ権限が必要です。</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">前面カメラがありません</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">カメラ解像度が低すぎます</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock はロックされています。後でもう一度お試しください</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock は永久にロックされています</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">この顔はすでに登録されています</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">別の顔を登録するには、登録済みの顔を削除してください</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">顔が見えません。スマートフォンを目の高さに保ってください</string>
     <string name="biometriccompat_tf_face_help_camera_error">カメラエラー (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">顔用カメラを利用できません</string>

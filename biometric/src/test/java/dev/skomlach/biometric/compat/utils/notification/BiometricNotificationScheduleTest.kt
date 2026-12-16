@@ -1,11 +1,33 @@
 package dev.skomlach.biometric.compat.utils.notification
 
+import android.app.Notification
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.BiometricType.BIOMETRIC_FACE
 import dev.skomlach.biometric.compat.BiometricType.BIOMETRIC_FINGERPRINT
+import dev.skomlach.biometric.compat.R
+import dev.skomlach.common.contextprovider.AndroidContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [24, 30, 31, 35])
+class BiometricNotificationContentTest {
+    @Test
+    fun notificationKeepsLocalGuidanceWithoutDelegatingAnyAction() {
+        val notification = BiometricNotificationManager.createNotification(BIOMETRIC_FINGERPRINT)
+        assertNull(notification.deleteIntent)
+        assertNull(notification.contentIntent)
+        assertTrue(notification.flags and Notification.FLAG_LOCAL_ONLY != 0)
+        assertEquals(AndroidContext.appContext.getString(R.string.biometriccompat_biometric_dialog_default_title),
+            notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertTrue(!notification.extras.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank())
+    }
+}
 
 class BiometricNotificationScheduleTest {
     private val queue = mutableListOf<Pair<Runnable, Long>>()

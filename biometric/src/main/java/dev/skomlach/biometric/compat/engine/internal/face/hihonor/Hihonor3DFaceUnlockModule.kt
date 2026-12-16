@@ -29,7 +29,6 @@ import dev.skomlach.biometric.compat.engine.LegacyBiometricInitListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
-import dev.skomlach.biometric.compat.engine.internal.face.hihonor.impl.HihonorFaceRecognizeManager
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.misc.ExecutorHelper
@@ -112,11 +111,7 @@ class Hihonor3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                 e(e, "$name: authenticate failed unexpectedly")
             }
         }
-        requestListener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        finishManagerRequest(requestListener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
         return
     }
 
@@ -127,14 +122,9 @@ class Hihonor3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
         restartPredicate: RestartPredicate?
     ) {
         if (!isAuthenticationActive(listener)) return
-        d("$name.authenticate - $biometricMethod; Crypto=$biometricCryptoObject")
         hihonor3DFaceManager?.let {
             try {
                 val cancellationSignal = CancellationSignal()
-                originalCancellationSignal?.setOnCancelListener {
-                    if (!cancellationSignal.isCanceled)
-                        cancellationSignal.cancel()
-                }
                 // Why getCancellationSignalObject returns an Object is unexplained
                 val signalObject =
                     (cancellationSignal.cancellationSignalObject as android.os.CancellationSignal?)
@@ -157,8 +147,7 @@ class Hihonor3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                     listener
                 )
 
-                // Occasionally, an NPE will bubble up out of FingerprintManager.authenticate
-                d("$name.authenticate:  Crypto=$crypto")
+                if (signalObject.isCanceled || !isAuthenticationActive(listener)) return
                 it.authenticate(
                     crypto,
                     signalObject,
@@ -172,11 +161,7 @@ class Hihonor3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                 e(e, "$name: authenticate failed unexpectedly")
             }
         }
-        listener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        finishManagerRequest(listener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
     }
 
     private inner class AuthCallback3DFace(
@@ -185,87 +170,21 @@ class Hihonor3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
         private val cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
     ) : FaceManager.AuthenticationCallback() {
-        private val attempt = NativeAttempt(listener, cancellationSignal)
-        private val skipTimeout =
-            context.resources.getInteger(android.R.integer.config_shortAnimTime)
-        private var selfCanceled = false
+        private val attempt = managerAttempt(listener, cancellationSignal)
+
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
-            if (!isAuthenticationCurrent(listener)) return
-            d("$name.onAuthenticationError: $errMsgId-$errString")
-            if (!attempt.claimError()) return
-            var failureReason = AuthenticationFailureReason.UNKNOWN
-            when (if (errMsgId < 1000) errMsgId else errMsgId % 1000) {
-                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTHENTICATOR_FAIL -> failureReason =
-                    AuthenticationFailureReason.AUTHENTICATION_FAILED
-
-                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_HW_UNAVAILABLE -> failureReason =
-                    AuthenticationFailureReason.HARDWARE_UNAVAILABLE
-
-                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_TIMEOUT -> failureReason =
-                    AuthenticationFailureReason.TIMEOUT
-
-                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_LOCKED -> {
-                    if (!isAuthenticationCurrent(listener)) return
-                    lockout()
-                    failureReason = AuthenticationFailureReason.LOCKED_OUT
-                }
-
-                else -> {
-                    if (!selfCanceled) {
-                        listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                        if (!isAuthenticationCurrent(listener)) return
-                        postCancelTask(listener) {
-                            if (cancellationSignal?.isCanceled == false) {
-                                selfCanceled = true
-                                listener?.onCanceled(
-                                    tag(),
-                                    AuthenticationFailureReason.CANCELED,
-                                    null
-                                )
-                                cancelAuthentication(listener)
-                            }
-                        }
-                    }
-                    return
-                }
-            }
-            if (attempt.handleRetry(
-                    failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId),
-                    restartPredicate, skipTimeout.toLong(),
-                    stop = {
-                        selfCanceled = true
-                        cancellationSignal?.cancel()
-                    },
-                    restart = { authenticateInternal(biometricCryptoObject, listener, restartPredicate) }
-                )) return
-
-            if (failureReason == AuthenticationFailureReason.SENSOR_FAILED ||
-                failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED
-            ) {
-                if (!isAuthenticationCurrent(listener)) return
-                lockout()
-                failureReason = AuthenticationFailureReason.LOCKED_OUT
-            }
-            listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-            if (!isAuthenticationCurrent(listener)) return
-            postCancelTask(listener) {
-                if (cancellationSignal?.isCanceled == false) {
-                    selfCanceled = true
-                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                    cancelAuthentication(listener)
-                }
+            attempt.handleManagerError(errMsgId, errString, restartPredicate) {
+                authenticateInternal(biometricCryptoObject, listener, restartPredicate)
             }
         }
 
         override fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?) {
             if (!attempt.acceptsFeedback()) return
             if (helpString.isNullOrBlank()) return
-            d("$name.onAuthenticationHelp: $helpMsgId-$helpString")
             listener?.onHelp(helpString)
         }
 
         override fun onAuthenticationSucceeded(result: FaceManager.AuthenticationResult?) {
-            d("$name.onAuthenticationSucceeded: $result; Crypto=${result?.cryptoObject}")
             if (!attempt.claimSuccess()) return
             listener?.onSuccess(
                 tag(),

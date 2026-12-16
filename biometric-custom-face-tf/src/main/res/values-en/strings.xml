@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Face detection models not available</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Enrollment tag not provided</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometric not registered</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Register your face again to continue.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Blurry face. Turn toward the light and hold the phone still.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Fake face detected</string>
     <string name="biometriccompat_tf_face_help_model_retry">Face not recognized. Try again</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Too many faces. There should only be one face</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Look straight ahead</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">Too dark</string>
+    <string name="biometriccompat_tf_face_help_move_closer">Move closer to the camera</string>
+    <string name="biometriccompat_tf_face_help_center_face">Center your face so it fits fully in the frame</string>
+    <string name="biometriccompat_tf_face_help_show_face">Keep your whole face visible</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">Camera permission is required to use this feature.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">No front camera</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">Camera resolution low</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock is locked out. Try again later</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock is locked out permanently</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">This face is already registered</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">Remove a saved face before enrolling another one</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">Can\u2019t see your face. Hold your phone at eye level</string>
     <string name="biometriccompat_tf_face_help_camera_error">Camera error (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">Face camera is unavailable</string>

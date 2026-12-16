@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Rect
+import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -29,6 +30,7 @@ import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.FaceFrame
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.ImageUtils
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.measureFaceDetail
+import dev.skomlach.biometric.compat.utils.SensorCaptureCheck
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.custom.face.tf.BuildConfig
 import dev.skomlach.biometric.custom.face.tf.R
@@ -70,6 +72,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
     private var cameraDevice: CameraDevice? = null
     private var imageReader: ImageReader? = null
     private var imageLifetime: FrameResourceLifetime? = null
+    private var privacy = SensorCaptureCheck(SensorPrivacyCheck::isCameraCaptureBlocked)
     @Volatile private var warmup: FaceCameraWarmup? = null
     private var captureSession: CameraCaptureSession? = null
     private var sensorOrientation: Int = 0
@@ -101,6 +104,7 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         if (owner != null && !owner.isActive) return
         if (backgroundThread != null) stop()
         captureOwner = owner
+        privacy = SensorCaptureCheck(SensorPrivacyCheck::isCameraCaptureBlocked)
         stabilizeStartup = stabilize
         if (backgroundThread == null) {
             backgroundThread = HandlerThread("TensorFlowFaceCameraProvider").apply {
@@ -202,8 +206,12 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                 )
                 return
             }
+            if (SensorPrivacyCheck.isCameraCaptureBlocked()) {
+                failCapture(message = R.string.biometriccompat_tf_face_help_model_camera_disabled)
+                return
+            }
             val selected = source ?: selectCaptureCamera() ?: run {
-                failCapture(message = R.string.biometriccompat_tf_face_help_model_no_front_camera)
+                failCapture()
                 return
             }
 
@@ -284,6 +292,10 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                 override fun onError(camera: CameraDevice, error: Int) {
                     synchronized(this@RealCameraProvider) {
                         if (!isCurrentFailedDevice(camera, sessionReader)) return
+                        if (error == CameraDevice.StateCallback.ERROR_CAMERA_DISABLED) {
+                            failCapture(message = R.string.biometriccompat_tf_face_help_model_camera_disabled)
+                            return
+                        }
                         failCapture(
                             AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
                             R.string.biometriccompat_tf_face_help_camera_error,
@@ -292,6 +304,10 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                     }
                 }
             }, cameraStateHandler)
+        } catch (error: CameraAccessException) {
+            if (error.reason == CameraAccessException.CAMERA_DISABLED) {
+                failCapture(message = R.string.biometriccompat_tf_face_help_model_camera_disabled)
+            } else failCapture()
         } catch (error: Exception) {
             LogCat.logException(error)
             failCapture()
@@ -419,8 +435,23 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         notify?.invoke(code, LocalizationHelper.getLocalizedString(context, message, *formatArgs))
     }
 
-    @Synchronized
     override fun onImageAvailable(reader: ImageReader?) {
+        // Each reader has a serial callback stream. Never query Android policy under the camera lock.
+        val check = synchronized(this) {
+            if (reader == null || reader !== imageReader) return
+            privacy
+        }
+        if (check.blocksFrame()) {
+            synchronized(this) {
+                if (reader === imageReader) failCapture(message = R.string.biometriccompat_tf_face_help_model_camera_disabled)
+            }
+            return
+        }
+        processImage(reader)
+    }
+
+    @Synchronized
+    private fun processImage(reader: ImageReader?) {
         if (reader == null || reader !== imageReader) return
         val lifetime = imageLifetime ?: return
         val detector = mlKitDetector ?: return

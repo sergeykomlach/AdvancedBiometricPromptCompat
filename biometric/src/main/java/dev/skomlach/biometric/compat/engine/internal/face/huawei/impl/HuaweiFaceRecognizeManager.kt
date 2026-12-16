@@ -238,6 +238,9 @@ class HuaweiFaceRecognizeManager {
                         requests.dispatch(reqId, terminal = false) { it.onAuthenticationStatus(result) }
                     }
                 }
+                CODE_CALLBACK_CANCEL -> requests.dispatch(reqId, terminal = true) {
+                    it.onAuthenticationError(HUAWEI_FACE_AUTH_ERROR_CANCEL)
+                }
                 CODE_CALLBACK_RESULT -> {
                     val result = converHwErrorCodeToHuawei(errorCode)
                     when (result) {

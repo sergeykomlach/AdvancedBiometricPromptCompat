@@ -23,6 +23,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
 import android.os.UserHandle
+import androidx.biometric.BiometricPrompt
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.biometricErrorWithCodeDescription
@@ -35,6 +36,9 @@ import dev.skomlach.biometric.compat.engine.core.interfaces.onTerminalFailure
 import dev.skomlach.biometric.compat.engine.core.ModuleFeedbackListener
 import dev.skomlach.biometric.compat.engine.core.Core
 import dev.skomlach.biometric.compat.engine.core.ModuleAuthenticationRequests
+import dev.skomlach.biometric.compat.impl.awaitNativePromptLockout
+import dev.skomlach.biometric.compat.impl.nativePromptFailureReason
+import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
 import dev.skomlach.biometric.compat.utils.BiometricLockoutFix
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -42,7 +46,7 @@ import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.storage.SharedPreferenceProvider.getPreferences
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicLong
 
 abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : BiometricModule {
@@ -73,20 +77,118 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
     internal fun isAuthenticationCurrent(listener: AuthenticationListener?): Boolean =
         (listener as? ModuleFeedbackListener)?.isCurrentRequest() != false
 
+    private enum class AttemptState { ACTIVE, RESOLVING_ERROR, FINISHED }
+
+    // A manager error may need asynchronous lockout storage or a delayed retry. During that
+    // interval no more SDK feedback is valid, but caller cancellation must still be delivered.
+    @JvmSynthetic
+    internal fun managerAttempt(listener: AuthenticationListener?, signal: CancellationSignal?): NativeAttempt {
+        val attempt = NativeAttempt(listener, signal)
+        originalCancellationSignal?.setOnCancelListener {
+            try {
+                signal?.cancel()
+            } finally {
+                // Do not notify a reentrant caller on the signal's cancellation stack.
+                ExecutorHelper.post { attempt.onCallerCanceled() }
+            }
+        }
+        return attempt
+    }
+
+    @JvmSynthetic
+    internal fun finishManagerRequest(
+        listener: AuthenticationListener?,
+        reason: AuthenticationFailureReason,
+        message: CharSequence? = null
+    ) {
+        if (!isAuthenticationCurrent(listener)) return
+        try {
+            if (reason == AuthenticationFailureReason.CANCELED || reason == AuthenticationFailureReason.CANCELED_BY_USER) {
+                listener?.onCanceled(tag(), reason, message)
+            } else {
+                listener?.onTerminalFailure(tag(), reason, message)
+            }
+        } finally {
+            // Only this request has ended. A callback may already have started its replacement.
+            (listener as? ModuleFeedbackListener)?.supersede()
+            cancelAuthentication(listener)
+        }
+    }
+
     /** A new callback owns each SDK invocation, including retries of the same Core request. */
     internal inner class NativeAttempt(
         private val listener: AuthenticationListener?,
         private val signal: CancellationSignal?
     ) {
-        private val finished = AtomicBoolean()
+        private val state = AtomicReference(AttemptState.ACTIVE)
 
-        fun acceptsFeedback(): Boolean = !finished.get() && isActive()
+        fun acceptsFeedback(): Boolean = state.get() == AttemptState.ACTIVE && isActive()
         private fun isActive() = signal?.isCanceled != true && isAuthenticationActive(listener)
 
-        fun claimSuccess(): Boolean = isActive() && finished.compareAndSet(false, true)
+        fun claimSuccess(): Boolean = isActive() && state.compareAndSet(AttemptState.ACTIVE, AttemptState.FINISHED)
 
         // The SDK can acknowledge cancellation after its signal was canceled.
-        fun claimError(): Boolean = isAuthenticationCurrent(listener) && finished.compareAndSet(false, true)
+        fun claimError(): Boolean = isAuthenticationCurrent(listener) &&
+            state.compareAndSet(AttemptState.ACTIVE, AttemptState.FINISHED)
+
+        fun onCallerCanceled() {
+            if (state.getAndSet(AttemptState.FINISHED) != AttemptState.FINISHED) {
+                finishManagerRequest(listener, AuthenticationFailureReason.CANCELED)
+            }
+        }
+
+        /** FaceManager and FingerprintManager share codes 1..12. Translate SDK extensions at the adapter. */
+        fun handleManagerError(
+            code: Int,
+            message: CharSequence?,
+            predicate: RestartPredicate?,
+            frameworkCode: Int = code,
+            restart: () -> Unit
+        ) {
+            if (!isAuthenticationCurrent(listener) ||
+                !state.compareAndSet(AttemptState.ACTIVE, AttemptState.RESOLVING_ERROR)
+            ) return
+            // Never truncate a vendor error into a lockout, cancellation or retry.
+            val reason = if (frameworkCode in BiometricPrompt.ERROR_HW_UNAVAILABLE..BiometricPrompt.ERROR_HW_NOT_PRESENT)
+                nativePromptFailureReason(frameworkCode) else AuthenticationFailureReason.UNKNOWN
+            val canceled = reason == AuthenticationFailureReason.CANCELED ||
+                reason == AuthenticationFailureReason.CANCELED_BY_USER
+            val description = message ?: if (canceled) null else authenticationErrorWithCodeDescription(code)
+            fun finish() {
+                if (!state.compareAndSet(AttemptState.RESOLVING_ERROR, AttemptState.FINISHED)) return
+                if (isActive()) finishManagerRequest(listener, reason, description)
+                else finishManagerRequest(listener, AuthenticationFailureReason.CANCELED)
+            }
+            if (!isActive()) {
+                ExecutorHelper.post { finish() }
+                return
+            }
+            val permanent = frameworkCode == BiometricPrompt.ERROR_LOCKOUT_PERMANENT
+            if (permanent || reason == AuthenticationFailureReason.LOCKED_OUT) {
+                awaitNativePromptLockout(
+                    keepHandoffOpen = {},
+                    // A canceled current request still owns its final callback, never a lockout write.
+                    ownsAttempt = { state.get() == AttemptState.RESOLVING_ERROR && isAuthenticationCurrent(listener) },
+                    record = { pending ->
+                        val canRecord = { pending() && isActive() }
+                        val type = biometricMethod.biometricType
+                        if (permanent) BiometricErrorLockoutPermanentFix.setBiometricSensorPermanentlyLocked(type, canRecord)
+                        else if (canRecord() && !isLockOut) BiometricLockoutFix.lockout(type, canRecord)
+                    }
+                ) { result ->
+                    result.onFailure { e(it) }
+                    finish()
+                }
+                return
+            }
+            val retryable = reason == AuthenticationFailureReason.TIMEOUT ||
+                reason == AuthenticationFailureReason.SENSOR_FAILED ||
+                reason == AuthenticationFailureReason.AUTHENTICATION_FAILED
+            if (retryable && predicate?.invoke(reason) == true) {
+                val delay = context.resources.getInteger(android.R.integer.config_shortAnimTime).toLong()
+                scheduleRetry(reason, description, delay, { signal?.cancel() }, restart)
+            } else finish()
+        }
 
         /** A final timeout ends only this provider, without generating an extra cancellation. */
         fun handleRetry(
@@ -107,13 +209,24 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
                 }
                 return true
             }
+            scheduleRetry(reason, message, delayMs, stop, restart)
+            return true
+        }
+
+        private fun scheduleRetry(
+            reason: AuthenticationFailureReason,
+            message: CharSequence?,
+            delayMs: Long,
+            stop: () -> Unit,
+            restart: () -> Unit
+        ) {
+            if (!isActive()) return
             if (reason != AuthenticationFailureReason.TIMEOUT) listener?.onFailure(tag(), reason, message)
-            if (!isActive()) return true
+            if (!isActive()) return
             stop()
             ExecutorHelper.postDelayed({
                 if (isAuthenticationActive(listener)) restart()
             }, delayMs)
-            return true
         }
     }
 

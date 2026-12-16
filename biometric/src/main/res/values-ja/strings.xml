@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">画面ロックを使用する前に、設定で信頼できないユーザー補助サービスをオフにしてください。</string>
+    <string name="biometriccompat_open_accessibility_settings">ユーザー補助の設定</string>
     <string name="biometriccompat_use_devicecredentials">生体認証センサーは現在利用できません。\n本人確認のため、PIN、パターン、または端末のパスワードを使用してください。</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\n警告: %2$s はアクセシビリティ サービスの 1 つの安全性を確認できませんでした。PIN、パターン、または端末のパスワードを記録する可能性があります。\n操作が安全であると完全に確信できる場合にのみ続行してください。</string>
     <string name="biometriccompat_widegamut_error">現在の画面設定では光学センサーが正常に動作しません</string>
@@ -38,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">この生体認証方法ではこの安全な操作を完了できません</string>
     <string name="biometriccompat_activity_destroyed_error">アクティビティが破棄されたため、生体認証が中断されました</string>
     <string name="biometriccompat_internal_error">内部生体認証エラーが発生しました</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">デバイスのマイクのブロックを解除</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">端末のカメラのブロックを解除</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">マイクへのアクセスがブロックされています</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">カメラへのアクセスがブロックされています</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">解除</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">Face Unlock を使用するには、設定 &gt; プライバシー で<b>カメラへのアクセス</b>を有効にしてください</string>
     <string name="biometriccompat_face_error_canceled">顔の操作がキャンセルされました。</string>
@@ -114,7 +116,12 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">顔を覆うものが検出されました。顔全体が見えている必要があります。</string>
     <string name="biometriccompat_use_screen_lock_label">画面ロックを使用</string>
+    <string name="biometriccompat_verify_another_way">別の方法で本人確認する</string>
+    <string name="biometriccompat_verify_another_way_title">別の方法で本人確認する</string>
+    <string name="biometriccompat_fallback_back">戻る</string>
     <string name="biometriccompat_screen_lock_prompt_message">続行するには画面ロックを入力してください</string>
+    <string name="biometriccompat_reenrollment_credentials_title">画面ロックを確認</string>
+    <string name="biometriccompat_reenrollment_credentials_message">生体情報を再登録する前に、デバイスの PIN、パターン、パスワードのいずれかで本人確認を行ってください。</string>
     <string name="biometriccompat_fingerprint_error_lockout">試行回数が多すぎます。後でもう一度お試しください。</string>
     <string name="biometriccompat_fingerprint_not_recognized">認識されませんでした</string>
     <string name="biometriccompat_modality_unverifiable">このシステム API では、要求された生体認証センサーを検証できません。任意の生体認証方式、または対応するセンサー専用 API を選択してください。</string>

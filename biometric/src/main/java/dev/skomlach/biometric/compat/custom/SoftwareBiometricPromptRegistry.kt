@@ -1,7 +1,10 @@
 package dev.skomlach.biometric.compat.custom
 
 import android.content.Context
+import android.os.Bundle
+import dev.skomlach.biometric.compat.BiometricSensorAccess
 import dev.skomlach.biometric.compat.BiometricType
+import dev.skomlach.biometric.compat.SensorCheckStage
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.misc.ExecutorHelper
@@ -19,6 +22,7 @@ private val SOFTWARE_RUNTIME_ORDER = compareByDescending<SoftwareBiometricRuntim
  * different implementation, or create two SDK sessions with different lifecycle owners.
  */
 internal object SoftwareBiometricPromptRegistry {
+    private const val COLD_VOICE_PREPARATION_TIMEOUT_MS = 15_000L
     private val lock = Any()
     private var enabled = true
     private var discoveryFailures = emptyList<Throwable>()
@@ -99,13 +103,26 @@ internal object SoftwareBiometricPromptRegistry {
         type: BiometricType,
         context: Context,
         isActive: () -> Boolean,
-        enroll: Boolean = false,
+        enroll: Boolean,
+        input: Bundle?,
+        timeout: Runnable,
         onComplete: () -> Unit
     ) {
         val selection = selection(context)
         if (selection != null) {
+            // A deferred provider can outlive the prompt. Its callbacks do not need to retain PCM.
+            val hasVoiceInput = VoicePcmInput.hasInput(input)
             selection.prepareInitial(
                 type, isActive, enroll,
+                canUseInput = { runtime ->
+                    !BiometricSensorAccess(SensorCheckStage.PREPARATION).blocksInitialPreparation(runtime, hasVoiceInput)
+                },
+                onColdVoice = {
+                    // Hashing and loading a speaker model can exceed the ordinary five-second budget.
+                    // Reschedule the same owned task so completion and cancellation still disarm it.
+                    ExecutorHelper.removeCallbacks(timeout)
+                    ExecutorHelper.postDelayed(timeout, COLD_VOICE_PREPARATION_TIMEOUT_MS)
+                },
                 dispatchSelection = ExecutorHelper::startOnBackground,
                 dispatchPreparation = ExecutorHelper::post,
                 onComplete = onComplete
@@ -192,17 +209,21 @@ internal class SoftwareBiometricRuntimeSelection(candidates: Iterable<SoftwareBi
         type: BiometricType,
         isActive: () -> Boolean,
         enroll: Boolean = false,
+        canUseInput: (SoftwareBiometricRuntime) -> Boolean = { true },
+        onColdVoice: () -> Unit = {},
         dispatchSelection: (Runnable) -> Unit = Runnable::run,
         dispatchPreparation: (Runnable) -> Unit = Runnable::run,
         onComplete: () -> Unit
     ) {
         val choices = byType.filterKeys { type == BiometricType.BIOMETRIC_ANY || it == type }.values.toList()
+        var voiceBudgetUsed = false
         fun prepareNext(index: Int) {
             if (!isActive()) return
             if (index == choices.size) { onComplete(); return }
             val choice = choices[index]
             val runtime = choice.current()
-            if (runtime.isRetired || !runtime.needsInitialPreparation() || !canPrepareInitial(runtime)) {
+            // A blocked sensor must not start a cold model or authorize a fallback to another store.
+            if (runtime.isRetired || !runtime.needsInitialPreparation() || !canPrepareInitial(runtime, canUseInput)) {
                 prepareNext(index + 1)
                 return
             }
@@ -228,6 +249,10 @@ internal class SoftwareBiometricRuntimeSelection(candidates: Iterable<SoftwareBi
                     finish()
                     return@Runnable
                 }
+                if (!voiceBudgetUsed && runtime.manager.biometricType == BiometricType.BIOMETRIC_VOICE) {
+                    voiceBudgetUsed = true
+                    onColdVoice()
+                }
                 try {
                     runtime.manager.prepareForAuthentication(object : AbstractSoftwareBiometricManager.PreparationCallback() {
                         // Initial readiness is probed before a user-action stage exists.
@@ -248,8 +273,12 @@ private fun SoftwareBiometricRuntime.needsInitialPreparation(): Boolean =
     initialState() == SoftwareBiometricInitializationState.NEW ||
         initialState() == SoftwareBiometricInitializationState.PREPARING
 
-private fun canPrepareInitial(runtime: SoftwareBiometricRuntime): Boolean =
-    try {
+private fun canPrepareInitial(
+    runtime: SoftwareBiometricRuntime,
+    canUseInput: (SoftwareBiometricRuntime) -> Boolean = { true }
+): Boolean {
+    return try {
+        if (!canUseInput(runtime)) return false
         // Enrollment and lockout can live in different protected stores. An unreadable
         // enrollment must not authorize preparation followed by a namespace downgrade.
         runtime.manager.getEnrollmentSnapshot().requireReadable()
@@ -257,6 +286,7 @@ private fun canPrepareInitial(runtime: SoftwareBiometricRuntime): Boolean =
     }
     catch (_: Exception) { false }
     catch (_: LinkageError) { false }
+}
 
 private class InitialRuntimeChoice(
     candidates: List<SoftwareBiometricRuntime>

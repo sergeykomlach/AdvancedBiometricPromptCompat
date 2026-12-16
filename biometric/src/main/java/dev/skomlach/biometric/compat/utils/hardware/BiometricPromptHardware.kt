@@ -1034,18 +1034,30 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             )
         }
 
+        // A camera's face detection and names such as "interface" say nothing about authentication.
+        private val cameraFeature = Regex("""(?:^|[._-])camera\d*(?:[._-]|$)""")
+        private val faceFeature = Regex(
+            """(?:^|\.)(?:(?:hardware|biometrics?|bio)\.face(?:[._-]?[23]d)?(?:\.support)?$|""" +
+                """face[._-]?(?:unlock|auth(?:entication)?|recognition|id)(?:[._-]|$)|""" +
+                """(?:unlock|auth(?:entication)?)\.face$)"""
+        )
+
         private fun findRelatedSystemFeatures(
             pm: PackageManager,
             alias: String,
             systemFeatures: List<String>
         ): List<String> {
-            val ignoredFeatures = systemFeatures.map { it.lowercase() }
+            val ignoredFeatures = systemFeatures.map { it.lowercase(Locale.ROOT) }
+            val a = alias.lowercase(Locale.ROOT)
             return pm.systemAvailableFeatures
                 ?.mapNotNull(FeatureInfo::name)
                 ?.filter { name ->
                     val s = name.lowercase(Locale.ROOT)
-                    val a = alias.lowercase(Locale.ROOT)
-                    !ignoredFeatures.contains(s) && a in s && (
+                    if (s in ignoredFeatures) return@filter false
+                    if (a == "face") {
+                        return@filter faceFeature.containsMatchIn(s) && !cameraFeature.containsMatchIn(s)
+                    }
+                    a in s && (
                             ".hardware." in s ||
                                     ".biometric" in s ||
                                     "unlock" in s ||

@@ -1,6 +1,12 @@
 package dev.skomlach.biometric.compat.engine.internal
 
+import android.Manifest
+import android.app.AppOpsManager
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.hardware.camera2.CameraManager
 import android.hardware.fingerprint.FingerprintManager
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -8,7 +14,9 @@ import androidx.core.os.CancellationSignal
 import androidx.fragment.app.FragmentActivity
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
+import dev.skomlach.biometric.compat.BiometricApi
 import dev.skomlach.biometric.compat.BiometricAuthRequest
+import dev.skomlach.biometric.compat.BiometricSensorAccess
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.BiometricProviderType
@@ -16,6 +24,7 @@ import dev.skomlach.biometric.compat.BiometricTrustLevel
 import dev.skomlach.biometric.compat.BiometricTrustPolicy
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.BundleBuilder
+import dev.skomlach.biometric.compat.R
 import dev.skomlach.biometric.compat.SelectedBiometricRoute
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.MicrophoneRecording
@@ -28,10 +37,16 @@ import dev.skomlach.biometric.compat.custom.SoftwareBiometricRuntime
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricSecurityProfile
 import dev.skomlach.biometric.compat.custom.VoicePcmInput
 import dev.skomlach.biometric.compat.engine.BiometricMethod
+import dev.skomlach.biometric.compat.engine.BiometricModuleKey
+import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.biometric.compat.engine.core.RestartPredicatesImpl
+import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.TerminalAuthenticationListener
 import dev.skomlach.biometric.compat.engine.internal.fingerprint.API23FingerprintModule
+import dev.skomlach.biometric.compat.utils.RecordingOps
+import dev.skomlach.common.contextprovider.AndroidContext
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +54,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowCameraCharacteristics
+import org.robolectric.util.ReflectionHelpers
 
 @Suppress("DEPRECATION")
 @RunWith(RobolectricTestRunner::class)
@@ -61,6 +78,32 @@ class ProviderAttemptTest {
         }
     }
 
+    @Test fun fingerprintCancellationSettlesOnceWithoutAFrameworkAcknowledgment() {
+        val module = API23FingerprintModule(null)
+        val parent = CancellationSignal()
+        val request = module.ownAuthenticationRequest(listener, parent)
+        module.authenticate(null, parent, request, null)
+        parent.cancel()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertEquals(listOf("cancel"), events)
+        assertFalse(module.isAuthenticationCurrent(request))
+    }
+
+    @Test fun pendingFingerprintCancellationCannotSettleAReplacementRequest() {
+        val module = API23FingerprintModule(null)
+        val first = CancellationSignal()
+        module.authenticate(null, first, listener, null)
+        first.cancel()
+        val second = CancellationSignal()
+        module.authenticate(null, second, listener, null)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(events.isEmpty())
+        assertFalse(second.isCanceled)
+        second.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("cancel"), events)
+    }
+
     @Test fun fingerprintAcceptsImmediateResultOnlyOnceAndDropsLateFeedback() {
         val module = API23FingerprintModule(null)
         val child = CancellationSignal()
@@ -70,6 +113,23 @@ class ProviderAttemptTest {
         callback.onAuthenticationFailed()
         callback.onAuthenticationError(FingerprintManager.FINGERPRINT_ERROR_TIMEOUT, "late")
         assertEquals(listOf("success"), events)
+    }
+
+    @Test fun fingerprintProcessingAndStorageErrorsAreTerminalWithoutLockingTheSensor() {
+        val module = API23FingerprintModule(null)
+        assertFalse(module.isLockOut)
+        for (code in listOf(FingerprintManager.FINGERPRINT_ERROR_UNABLE_TO_PROCESS,
+            FingerprintManager.FINGERPRINT_ERROR_NO_SPACE, 1007)) {
+            val parent = CancellationSignal()
+            val callback = module.AuthCallback(null, RestartPredicatesImpl.neverRestart(),
+                CancellationSignal(), module.ownAuthenticationRequest(listener, parent))
+            callback.onAuthenticationError(code, null)
+            callback.onAuthenticationError(FingerprintManager.FINGERPRINT_ERROR_LOCKOUT, "late")
+            callback.onAuthenticationSucceeded(null)
+            assertTrue(parent.isCanceled)
+        }
+        assertEquals(listOf("terminal:AUTHENTICATION_FAILED", "terminal:SENSOR_FAILED", "terminal:UNKNOWN"), events)
+        assertFalse(module.isLockOut)
     }
 
     @Test fun timeoutCannotRestartWhenDisabledOrCompleteAgain() {
@@ -102,6 +162,8 @@ class ProviderAttemptTest {
         type: BiometricType,
         profile: SoftwareBiometricSecurityProfile = SoftwareBiometricSecurityProfile.passiveCompatibility(type),
         finish: (() -> Unit) -> Unit = { it() },
+        permissions: List<String> = emptyList(),
+        detected: () -> Boolean = { true },
         checkInput: (Bundle?) -> Unit = {}
     ) =
         object : AbstractSoftwareBiometricManager() {
@@ -111,8 +173,8 @@ class ProviderAttemptTest {
             override fun getTimeoutMessage(): CharSequence? = null
             override fun resetLockOut() = Unit
             override fun resetPermanentLockOut() = Unit
-            override fun getPermissions() = emptyList<String>()
-            override fun isHardwareDetected() = true
+            override fun getPermissions() = permissions
+            override fun isHardwareDetected() = detected()
             override fun hasEnrolledBiometric() = true
             override fun getManagers() = emptySet<Any>()
             override fun getEnrollmentSnapshot() = SoftwareBiometricEnrollment.Available(listOf("profile"))
@@ -126,6 +188,261 @@ class ProviderAttemptTest {
                 finish { callback!!.onAuthenticationSucceeded(AuthenticationResult(null)) }
             }
         }
+
+    @Test fun initialPreparationHonorsMuteExceptForPcmAwareVoiceInput() {
+        val sdk = manager(BiometricType.BIOMETRIC_VOICE, permissions = listOf(Manifest.permission.RECORD_AUDIO))
+        val sensors = BiometricSensorAccess(readMicrophone = {
+            dev.skomlach.biometric.compat.utils.SensorAccess.MUTED
+        })
+        val runtime = SoftwareBiometricRuntime(555, sdk, VoiceFactory(), 0)
+        assertTrue(sensors.blocksInitialPreparation(runtime, hasVoiceInput = false))
+        assertFalse(sensors.blocksInitialPreparation(runtime, hasVoiceInput = true))
+        val other = SoftwareBiometricRuntime(556, sdk, null, 0)
+        assertTrue(sensors.blocksInitialPreparation(other, hasVoiceInput = true))
+    }
+
+    @Test fun cachedRequestsFollowSensorPolicyAndKeepIndependentFingerprint() {
+        val context = AndroidContext.appContext
+        val policy = requireNotNull(context.getSystemService(DevicePolicyManager::class.java))
+        val audio = requireNotNull(context.getSystemService(AudioManager::class.java))
+        val admin = ComponentName(context.packageName, "Admin")
+        shadowOf(policy).setActiveAdmin(admin)
+        val face = BiometricType.BIOMETRIC_FACE
+        val voice = BiometricType.BIOMETRIC_VOICE
+        val finger = BiometricType.BIOMETRIC_FINGERPRINT
+        val any = BiometricAuthRequest.default()
+        fun requests(type: BiometricType) = setOf(any.withType(type), any.withType(type).withApi(BiometricApi.LEGACY_API))
+        val candidates = setOf(any) + requests(face) + requests(voice) + requests(finger)
+        val cache = BiometricPromptCompat::class.java.getDeclaredField("availableAuthRequests").apply { isAccessible = true }
+        val originalRequests = cache.get(null)
+        val initialized = BiometricPromptCompat::class.java.getDeclaredField("isBiometricInit")
+            .apply { isAccessible = true }.get(null) as AtomicBoolean
+        val wasInitialized = initialized.get()
+        @Suppress("UNCHECKED_CAST")
+        val modules = LegacyBiometric::class.java.getDeclaredField("moduleHashMap").apply { isAccessible = true }
+            .get(LegacyBiometric) as MutableMap<BiometricModuleKey, BiometricModule>
+        val originalModules = modules.toMap()
+        var readerAvailable = true
+        fun install(type: BiometricType, vararg permissions: String) {
+            val key = BiometricModuleKey.software(555 + type.ordinal, type)
+            val provider = manager(type, permissions = permissions.toList(), detected = { type != finger || readerAvailable })
+            val runtime = SoftwareBiometricRuntime(key.id, provider, null, 0)
+            modules[key] = SoftwareBiometricModule(key.method, runtime, null, Runnable::run, Runnable::run)
+        }
+        fun visible() = BiometricPromptCompat.getAvailableAuthRequests().toSet()
+        try {
+            modules.clear()
+            install(face, Manifest.permission.CAMERA)
+            install(voice, Manifest.permission.RECORD_AUDIO)
+            install(finger)
+            cache.set(null, candidates.toList())
+            assertEquals(candidates, visible())
+            policy.setCameraDisabled(admin, true)
+            assertEquals(candidates - requests(face), visible())
+            audio.isMicrophoneMute = true
+            assertEquals(setOf(any) + requests(finger), visible())
+            readerAvailable = false
+            assertTrue(visible().isEmpty())
+            policy.setCameraDisabled(admin, false)
+            assertEquals(setOf(any) + requests(face), visible())
+            audio.isMicrophoneMute = false
+            assertEquals(candidates - requests(finger), visible())
+            // Start with a cache populated while USB data was disabled.
+            initialized.set(true)
+            cache.set(null, (candidates - requests(finger)).toList())
+            assertEquals(candidates - requests(finger), visible())
+            readerAvailable = true
+            assertEquals(candidates, visible())
+            // An unplugged USB scanner alone must not leave an empty ANY prompt.
+            modules.clear()
+            cache.set(null, (setOf(any) + requests(finger)).toList())
+            install(finger)
+            assertEquals(setOf(any) + requests(finger), visible())
+            readerAvailable = false
+            assertTrue(visible().isEmpty())
+            assertTrue(events.isEmpty())
+        } finally {
+            policy.setCameraDisabled(admin, false)
+            audio.isMicrophoneMute = false
+            initialized.set(wasInitialized)
+            cache.set(null, originalRequests)
+            modules.clear()
+            modules.putAll(originalModules)
+        }
+    }
+
+    @Test
+    @Config(shadows = [RecordingOps::class])
+    fun explicitVoiceRechecksBeforeCaptureAndRecovers() =
+        checkSensorSelection(BiometricType.BIOMETRIC_VOICE, Manifest.permission.RECORD_AUDIO, AppOpsManager.OPSTR_RECORD_AUDIO)
+
+    @Test
+    @Config(shadows = [RecordingOps::class])
+    fun explicitFaceRechecksBeforeCaptureAndRecovers() =
+        checkSensorSelection(BiometricType.BIOMETRIC_FACE, Manifest.permission.CAMERA, AppOpsManager.OPSTR_CAMERA)
+
+    @Test
+    @Config(shadows = [RecordingOps::class])
+    fun explicitFaceAuthenticationUsesOnlyPassiveChecks() =
+        checkSensorSelection(BiometricType.BIOMETRIC_FACE, Manifest.permission.CAMERA, AppOpsManager.OPSTR_CAMERA) {
+            prompt, callback -> prompt.authenticate(callback)
+        }
+
+    @Test
+    @Config(shadows = [RecordingOps::class])
+    fun explicitVoiceSetupUsesOnlyPassiveChecks() =
+        checkSensorSelection(BiometricType.BIOMETRIC_VOICE, Manifest.permission.RECORD_AUDIO, AppOpsManager.OPSTR_RECORD_AUDIO) {
+            prompt, callback -> prompt.setupBiometric(callback, false)
+        }
+
+    @Test
+    @Config(shadows = [RecordingOps::class])
+    fun anyAuthenticationDoesNotNoteTheOnlyAvailableFaceRoute() =
+        checkSensorSelection(BiometricType.BIOMETRIC_FACE, Manifest.permission.CAMERA, AppOpsManager.OPSTR_CAMERA,
+            requestType = BiometricType.BIOMETRIC_ANY) { prompt, callback -> prompt.authenticate(callback) }
+
+    @Test
+    @Config(shadows = [RecordingOps::class])
+    fun anySetupDoesNotNoteTheOnlyAvailableVoiceRoute() =
+        checkSensorSelection(BiometricType.BIOMETRIC_VOICE, Manifest.permission.RECORD_AUDIO, AppOpsManager.OPSTR_RECORD_AUDIO,
+            requestType = BiometricType.BIOMETRIC_ANY) { prompt, callback -> prompt.setupBiometric(callback, false) }
+
+    @Test
+    @Config(shadows = [RecordingOps::class])
+    fun suppliedPcmDoesNotRequireMicrophonePermission() =
+        checkSensorSelection(BiometricType.BIOMETRIC_VOICE, Manifest.permission.RECORD_AUDIO, AppOpsManager.OPSTR_RECORD_AUDIO,
+            suppliedPcm = true) { prompt, callback -> prompt.authenticate(callback) }
+
+    @Test
+    @Config(shadows = [RecordingOps::class])
+    fun suppliedPcmInAnySetupIgnoresBlockedMicrophone() =
+        checkSensorSelection(BiometricType.BIOMETRIC_VOICE, Manifest.permission.RECORD_AUDIO, AppOpsManager.OPSTR_RECORD_AUDIO,
+            requestType = BiometricType.BIOMETRIC_ANY, suppliedPcm = true) { prompt, callback -> prompt.setupBiometric(callback, false) }
+
+    @Test
+    @Config(shadows = [RecordingOps::class])
+    fun anyVoiceRechecksBeforeCaptureAndRecovers() =
+        checkSensorSelection(BiometricType.BIOMETRIC_VOICE, Manifest.permission.RECORD_AUDIO, AppOpsManager.OPSTR_RECORD_AUDIO,
+            requestType = BiometricType.BIOMETRIC_ANY)
+
+    @Test
+    @Config(shadows = [RecordingOps::class])
+    fun anyFaceRechecksBeforeCaptureAndRecovers() =
+        checkSensorSelection(BiometricType.BIOMETRIC_FACE, Manifest.permission.CAMERA, AppOpsManager.OPSTR_CAMERA,
+            requestType = BiometricType.BIOMETRIC_ANY)
+
+    private fun checkSensorSelection(
+        type: BiometricType,
+        permission: String,
+        op: String,
+        requestType: BiometricType = type,
+        suppliedPcm: Boolean = false,
+        allowedStart: ((BiometricPromptCompat, BiometricPromptCompat.AuthenticationCallback) -> Unit)? = null
+    ) {
+        val context = AndroidContext.appContext
+        val ops = RecordingOps.current()
+        val camera = shadowOf(context.getSystemService(CameraManager::class.java))
+        val face = type == BiometricType.BIOMETRIC_FACE
+        val initialized = ReflectionHelpers.getStaticField<AtomicBoolean>(BiometricPromptCompat::class.java, "isBiometricInit")
+        val wasInitialized = initialized.getAndSet(true)
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java)
+        activity.get().setTheme(androidx.appcompat.R.style.Theme_AppCompat)
+        activity.setup()
+        val request = BiometricAuthRequest.default().withType(requestType).withApi(BiometricApi.LEGACY_API)
+            .withProvider(BiometricProviderType.SOFTWARE)
+        val builder = BiometricPromptCompat.Builder(request, activity.get())
+        if (suppliedPcm) {
+            builder.setVoicePcmSample(16_000, floatArrayOf(0.25f))
+            builder.setBiometricTrustPolicy(BiometricTrustPolicy(BiometricTrustLevel.COMPATIBILITY))
+        }
+        val prompt = builder.build()
+        val modules = ReflectionHelpers.getStaticField<MutableMap<BiometricModuleKey, BiometricModule>>(
+            LegacyBiometric::class.java, "moduleHashMap")
+        val previous = modules.toMap()
+        val key = BiometricModuleKey.software(555, type)
+        val profile = SoftwareBiometricSecurityProfile.passiveCompatibility(type).copy(
+            requiresTrustedCapture = face, allowsCompatibilityCapture = !face)
+        val sdk = manager(type, profile, permissions = listOf(permission))
+        val runtime = SoftwareBiometricRuntime(key.id, sdk, if (face) null else VoiceFactory(), 0)
+        val results = mutableListOf<AuthenticationResult>()
+        var opened = false
+        val callback = object : BiometricPromptCompat.AuthenticationCallback() {
+            override fun onUIOpened() { opened = true }
+            override fun onCanceled(canceled: Set<AuthenticationResult>) { results.addAll(canceled) }
+            override fun onFailed(canceled: Set<AuthenticationResult>) { results.addAll(canceled) }
+            override fun onSucceeded(confirmed: Set<AuthenticationResult>) { results.addAll(confirmed) }
+        }
+        val main = shadowOf(Looper.getMainLooper())
+        fun awaitOutcome() {
+            val deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos()
+            while (!opened && results.isEmpty() && System.nanoTime() < deadline) {
+                main.idleFor(Duration.ofMillis(10))
+                Thread.sleep(5)
+            }
+        }
+        try {
+            if (face) camera.addCamera("front", ShadowCameraCharacteristics.newCameraCharacteristics())
+            modules.clear()
+            modules[key] = SoftwareBiometricModule(key.method, runtime, null, Runnable::run, Runnable::run)
+            ReflectionHelpers.setField(builder, "isTruncateChecked", true)
+            val app = shadowOf(requireNotNull(AndroidContext.appInstance))
+            if (suppliedPcm && requestType == type) app.denyPermissions(permission) else app.grantPermissions(permission)
+            if (allowedStart != null) {
+                if (suppliedPcm) ops.passiveResult = AppOpsManager.MODE_IGNORED
+                allowedStart(prompt, callback)
+                awaitOutcome()
+                assertTrue("Unexpected AppOps notes: ${ops.notes}", ops.notes.isEmpty())
+                assertTrue("Expected selected launch, got $results", opened || events.contains("started"))
+                if (suppliedPcm) {
+                    assertTrue(ops.checks.none { it.op == op })
+                    assertFalse(permission in builder.getSelectedTypePermissions(type))
+                    builder.clearVoiceSample()
+                    assertTrue(permission in builder.getSelectedTypePermissions(type))
+                } else assertTrue(ops.checks.count { it.op == op } >= 2)
+                return
+            }
+            // Access changes after the first successful read, in the same request.
+            ops.onRead = { if (ops.checks.last().op == op) ops.passiveResult = AppOpsManager.MODE_IGNORED }
+            val blockedMessage = if (face) {
+                R.string.biometriccompat_sensor_privacy_start_use_camera_notification_content_title
+            } else {
+                R.string.biometriccompat_sensor_privacy_start_use_mic_notification_content_title
+            }
+            for (setup in listOf(false, true)) {
+                results.clear()
+                ops.checks.clear()
+                ops.passiveResult = AppOpsManager.MODE_ALLOWED
+                if (setup) prompt.setupBiometric(callback, false)
+                else prompt.authenticate(callback)
+                awaitOutcome()
+                assertTrue("setup=$setup, checks=${ops.checks}", ops.checks.count { it.op == op } >= 2)
+                assertTrue(ops.notes.isEmpty())
+                assertEquals(type, results.single().type)
+                assertEquals(AuthenticationFailureReason.HARDWARE_UNAVAILABLE, results.single().reason)
+                assertEquals(context.getString(blockedMessage), results.single().description)
+                assertTrue(events.isEmpty())
+            }
+            // The same prompt can be retried after access is restored.
+            results.clear()
+            ops.checks.clear()
+            ops.onRead = {}
+            ops.passiveResult = AppOpsManager.MODE_ALLOWED
+            prompt.authenticate(callback)
+            awaitOutcome()
+            assertTrue("Expected normal launch, got $results", opened || events.contains("started"))
+            assertTrue(ops.checks.count { it.op == op } >= 2)
+            assertTrue(ops.notes.isEmpty())
+        } finally {
+            prompt.cancelAuthentication()
+            main.idle()
+            if (face) camera.removeCamera("front")
+            modules.clear()
+            modules.putAll(previous)
+            initialized.set(wasInitialized)
+            builder.release()
+            activity.pause().stop().destroy()
+        }
+    }
 
     @Test fun invalidProviderEnrollmentFlagTerminatesBeforeStartAndAllowsImmediateRetry() {
         val face = BiometricType.BIOMETRIC_FACE

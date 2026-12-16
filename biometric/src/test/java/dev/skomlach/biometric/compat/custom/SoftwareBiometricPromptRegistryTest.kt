@@ -147,6 +147,47 @@ class SoftwareBiometricPromptRegistryTest {
         assertEquals(0, fallbackManager.preparationCalls)
     }
 
+    @Test fun coldVoiceOnlyExtendsTheDeadlineOnceEvenIfItsFirstEngineFails() {
+        val voice = BiometricType.BIOMETRIC_VOICE
+        val first = fakeRuntime(FakeFactory(voice), -99, moduleId = 1)
+        val second = fakeRuntime(FakeFactory(voice), -100, moduleId = 2)
+        val preferred = first.manager as FakeManager
+        preferred.initializationState = SoftwareBiometricInitializationState.NEW
+        preferred.prepare = {
+            preferred.initializationState = SoftwareBiometricInitializationState.FAILED
+            it.onPreparationError(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, null)
+        }
+        val fallback = second.manager as FakeManager
+        fallback.initializationState = SoftwareBiometricInitializationState.NEW
+        var extensions = 0
+        val selection = SoftwareBiometricRuntimeSelection(listOf(first, second))
+        selection.prepareInitial(BiometricType.BIOMETRIC_ANY, { true }, enroll = true,
+            onColdVoice = { extensions++ }) {}
+        assertEquals(1, extensions)
+        assertEquals(1, preferred.preparationCalls)
+        assertEquals(1, fallback.preparationCalls)
+    }
+
+    @Test fun blockedVoiceDoesNotStartAColdEngineOrSelectItsFallback() {
+        val voice = BiometricType.BIOMETRIC_VOICE
+        val preferred = fakeRuntime(FakeFactory(voice), -99, moduleId = 1)
+        val other = fakeRuntime(FakeFactory(voice), -100, moduleId = 2)
+        val manager = preferred.manager as FakeManager
+        manager.initializationState = SoftwareBiometricInitializationState.NEW
+        val selection = SoftwareBiometricRuntimeSelection(listOf(preferred, other))
+        var completed = 0
+        for (type in listOf(voice, BiometricType.BIOMETRIC_ANY)) {
+            selection.prepareInitial(type, { true }, enroll = true, canUseInput = { false },
+                onColdVoice = { error("Blocked provider received a cold-start extension") }) { completed++ }
+        }
+        assertEquals(2, completed)
+        assertEquals(0, manager.preparationCalls)
+        assertSame(preferred, selection.resolve(voice))
+        selection.prepareInitial(voice, { true }, enroll = true, canUseInput = { true }) { completed++ }
+        assertEquals(3, completed)
+        assertEquals(1, manager.preparationCalls)
+    }
+
     @Test fun lateInitialPreparationCannotContinueCanceledFlowOrDeliverTwice() {
         val sherpa = fakeRuntime(FakeFactory(BiometricType.BIOMETRIC_VOICE))
         val manager = sherpa.manager as FakeManager

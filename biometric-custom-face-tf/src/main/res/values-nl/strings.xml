@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Modellen voor gezichtsdetectie niet beschikbaar</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Registratietag niet opgegeven</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometrie niet geregistreerd</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Registreer je gezicht opnieuw om door te gaan.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Gezicht onscherp. Draai naar het licht en houd de telefoon stil.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Nepgezicht gedetecteerd</string>
     <string name="biometriccompat_tf_face_help_model_retry">Gezicht niet herkend. Probeer het opnieuw</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Te veel gezichten. Er mag maar één gezicht zijn</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Kijk recht vooruit</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">Te donker</string>
+    <string name="biometriccompat_tf_face_help_move_closer">Kom dichter bij de camera</string>
+    <string name="biometriccompat_tf_face_help_center_face">Plaats je gezicht in het midden zodat het helemaal in beeld is</string>
+    <string name="biometriccompat_tf_face_help_show_face">Houd je hele gezicht in beeld</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">Cameramachtiging is vereist om deze functie te gebruiken.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">Geen camera aan de voorkant</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">Cameraresolutie te laag</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock is vergrendeld. Probeer het later opnieuw</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock is permanent vergrendeld</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">Dit gezicht is al geregistreerd</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">Verwijder een opgeslagen gezicht voordat je een ander gezicht registreert</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">Je gezicht is niet zichtbaar. Houd je telefoon op ooghoogte</string>
     <string name="biometriccompat_tf_face_help_camera_error">Camerafout (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">Gezichtscamera is niet beschikbaar</string>

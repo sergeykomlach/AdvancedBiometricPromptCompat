@@ -32,6 +32,7 @@ import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
 import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
+import dev.skomlach.biometric.compat.engine.internal.face.huawei.impl.HuaweiLocalAuthentication
 import dev.skomlach.biometric.compat.impl.resolveLegacyFingerprintUi
 import dev.skomlach.biometric.compat.impl.silentAuthTypes
 import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
@@ -403,10 +404,11 @@ object BiometricManagerCompat {
         api: BiometricAuthRequest,
         ignoreCameraCheck: Boolean
     ): BiometricAuthState {
+        val checkCamera = !ignoreCameraCheck && requiresAppCamera(api)
         return copy(
             hardwareDetected = hardwareDetected && biometricAppSetting.enabled(AndroidContext.appContext) != false,
-            lockedOut = lockedOut || isCameraInUse(api, ignoreCameraCheck),
-            permanentlyLocked = permanentlyLocked || isCameraNotAvailable(api, ignoreCameraCheck)
+            // A reversible camera restriction must not trigger permanent-lockout recovery.
+            lockedOut = lockedOut || (checkCamera && SensorPrivacyCheck.isCameraUnavailable(includeBusy = true))
         )
     }
 
@@ -450,6 +452,8 @@ object BiometricManagerCompat {
         val permission: MutableSet<String> = java.util.HashSet()
         if (biometricAuthRequest.provider != BiometricProviderType.SOFTWARE) {
             permission.addAll(getHardwarePermissions(types))
+            // The platform prompt never invokes an app-side camera SDK.
+            if (biometricAuthRequest.api == BiometricApi.BIOMETRIC_API) permission.remove(Manifest.permission.CAMERA)
         }
 
         if (biometricAuthRequest.provider != BiometricProviderType.HARDWARE) {
@@ -497,7 +501,7 @@ object BiometricManagerCompat {
             BiometricMethod.FACE_HIHONOR,
             BiometricMethod.FACE_HIHONOR3D -> listOf("com.hihonor.permission.USE_FACERECOGNITION")
             BiometricMethod.FACE_HUAWEI,
-            BiometricMethod.FACE_HUAWEI3D -> listOf("com.huawei.permission.USE_FACERECOGNITION")
+            BiometricMethod.FACE_HUAWEI3D -> huaweiFacePermissions(method)
             BiometricMethod.FACE_SOTERAPI -> listOf("android.permission.USE_FACERECOGNITION")
             BiometricMethod.FACE_ANDROIDAPI -> listOf("android.permission.USE_FACE_AUTHENTICATION")
             BiometricMethod.FACE_SAMSUNG -> listOf("com.samsung.android.bio.face.permission.USE_FACE")
@@ -507,38 +511,26 @@ object BiometricManagerCompat {
         }
     }
 
-    private fun isCameraNotAvailable(
-        biometricAuthRequest: BiometricAuthRequest = BiometricAuthRequest.default(),
-        ignoreCameraCheck: Boolean
-    ): Boolean {
-        if (ignoreCameraCheck)
-            return false
-        if (getUsedPermissions(listOf(biometricAuthRequest.type)).contains(Manifest.permission.CAMERA)) {
-            return SensorPrivacyCheck.isCameraBlocked()
-        } else if (biometricAuthRequest.type == BiometricType.BIOMETRIC_ANY) {
-            val types = availableRouteTypesForCameraCheck(biometricAuthRequest)
-            if (getUsedPermissions(types).contains(Manifest.permission.CAMERA) &&
-                SensorPrivacyCheck.isCameraBlocked()
-            )
-                return true
+    private fun huaweiFacePermissions(method: BiometricMethod): List<String> = buildList {
+        add("com.huawei.permission.USE_FACERECOGNITION")
+        if (method == BiometricMethod.FACE_HUAWEI3D &&
+            HuaweiLocalAuthentication.requiresCamera(AndroidContext.appContext)
+        ) {
+            add(Manifest.permission.CAMERA)
         }
-        return false
     }
 
-    private fun isCameraInUse(
-        biometricAuthRequest: BiometricAuthRequest = BiometricAuthRequest.default(),
-        ignoreCameraCheck: Boolean
-    ): Boolean {
-        if (ignoreCameraCheck)
+    private fun requiresAppCamera(request: BiometricAuthRequest): Boolean {
+        if (request.provider == BiometricProviderType.HARDWARE || request.api == BiometricApi.BIOMETRIC_API) {
             return false
-        if (getUsedPermissions(listOf(biometricAuthRequest.type)).contains(Manifest.permission.CAMERA)) {
-            return SensorPrivacyCheck.isCameraInUse()
-        } else if (biometricAuthRequest.type == BiometricType.BIOMETRIC_ANY) {
-            val types = availableRouteTypesForCameraCheck(biometricAuthRequest)
-            return getUsedPermissions(types).contains(Manifest.permission.CAMERA) &&
-                    SensorPrivacyCheck.isCameraInUse()
         }
-        return false
+        val types = if (request.type == BiometricType.BIOMETRIC_ANY) {
+            availableRouteTypesForCameraCheck(request)
+        } else setOf(request.type)
+        // A software face provider cannot make an independent fingerprint or system route unavailable.
+        return types.isNotEmpty() && types.all { type ->
+            Manifest.permission.CAMERA in getUsedPermissions(listOf(type), request, enroll = true)
+        }
     }
 
     private fun availableRouteTypesForCameraCheck(

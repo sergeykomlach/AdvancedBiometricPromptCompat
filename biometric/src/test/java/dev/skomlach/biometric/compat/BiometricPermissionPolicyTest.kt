@@ -1,6 +1,7 @@
 package dev.skomlach.biometric.compat
 
 import android.Manifest
+import dev.skomlach.biometric.compat.utils.SensorAccess
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -82,62 +83,55 @@ class BiometricPermissionPolicyTest {
         assertFalse(hasPendingLegacyBiometricRoute(emptyList()))
     }
 
-    @Test
-    fun cameraSensorCheckIsSkippedWithoutCameraPermissionRoute() {
-        var sensorChecks = 0
+    private val face = SelectedBiometricRoute(
+        BiometricType.BIOMETRIC_FACE, BiometricProviderType.SOFTWARE, false, listOf(Manifest.permission.CAMERA)
+    )
+    private val voice = SelectedBiometricRoute(
+        BiometricType.BIOMETRIC_VOICE, BiometricProviderType.SOFTWARE, false, listOf(Manifest.permission.RECORD_AUDIO)
+    )
+    private val fingerprint = SelectedBiometricRoute(
+        BiometricType.BIOMETRIC_FINGERPRINT, BiometricProviderType.HARDWARE, true,
+        listOf(Manifest.permission.USE_BIOMETRIC)
+    )
 
-        val blocked = isCameraSensorBlockedForPermissions(
-            permissions = listOf(Manifest.permission.USE_BIOMETRIC),
-            isCameraBlocked = {
-                sensorChecks++
-                true
-            }
+    @Test
+    fun checksOnlySensorsUsedBySoftwareRoutes() {
+        val sensors = BiometricSensorAccess(readCamera = { error("camera queried") },
+            readMicrophone = { error("microphone queried") })
+        assertEquals(null, sensors.blockedPermission(fingerprint))
+        assertEquals(null, sensors.blockedPermission(face.copy(provider = BiometricProviderType.HARDWARE)))
+        assertEquals(null, sensors.blockedPermission(voice.copy(permissions = emptyList())))
+    }
+
+    @Test
+    fun blockedSensorsExcludeOnlyDependentSoftwareRoutes() {
+        val routes = listOf(face, voice, fingerprint)
+        fun remaining(camera: Boolean, mic: Boolean): List<SelectedBiometricRoute> {
+            val sensors = BiometricSensorAccess(
+                readCamera = { if (camera) SensorAccess.DISABLED else SensorAccess.NO_BLOCK_REPORTED },
+                readMicrophone = { if (mic) SensorAccess.MUTED else SensorAccess.NO_BLOCK_REPORTED }
+            )
+            return routes.filter { sensors.blockedPermission(it) == null }
+        }
+        assertEquals(listOf(voice, fingerprint), remaining(camera = true, mic = false))
+        assertEquals(listOf(face, fingerprint), remaining(camera = false, mic = true))
+        assertEquals(listOf(fingerprint), remaining(camera = true, mic = true))
+        assertEquals(routes, remaining(camera = false, mic = false))
+    }
+
+    @Test
+    fun eachPassChecksARequiredSensorOnceAndReportsTheMatchingPermission() {
+        var cameraChecks = 0
+        var microphoneChecks = 0
+        val sensors = BiometricSensorAccess(
+            readCamera = { ++cameraChecks; SensorAccess.DISABLED },
+            readMicrophone = { ++microphoneChecks; SensorAccess.MUTED }
         )
-
-        assertFalse(blocked)
-        assertEquals(0, sensorChecks)
-    }
-
-    @Test
-    fun cameraSensorCheckRunsOnceForCameraPermissionRoute() {
-        var sensorChecks = 0
-
-        val blocked = isCameraSensorBlockedForPermissions(
-            permissions = listOf(Manifest.permission.CAMERA),
-            isCameraBlocked = {
-                sensorChecks++
-                true
-            }
-        )
-
-        assertTrue(blocked)
-        assertEquals(1, sensorChecks)
-    }
-
-    @Test
-    fun blockedCameraSensorDisablesCameraRoutesWithoutOpeningFallbackUi() {
-        val decision = resolveCameraSensorBlock(isCameraBlocked = true)
-
-        assertEquals(CameraSensorBlockAction.DISABLE_CAMERA_ROUTES, decision)
-    }
-
-    @Test
-    fun availableCameraSensorContinuesWithoutChangingRoutes() {
-        val decision = resolveCameraSensorBlock(isCameraBlocked = false)
-
-        assertEquals(CameraSensorBlockAction.CONTINUE, decision)
-    }
-
-    @Test
-    fun sensorBlockExcludesEveryBiometricTypeThatUsesTheBlockedPermission() {
-        val blockedTypes = biometricTypesUsingPermission(
-            permissionsByType = listOf(
-                BiometricType.BIOMETRIC_FACE to listOf(Manifest.permission.CAMERA),
-                BiometricType.BIOMETRIC_FINGERPRINT to listOf(Manifest.permission.USE_BIOMETRIC)
-            ),
-            permission = Manifest.permission.CAMERA
-        )
-
-        assertEquals(setOf(BiometricType.BIOMETRIC_FACE), blockedTypes)
+        repeat(2) {
+            assertEquals(Manifest.permission.CAMERA, sensors.blockedPermission(face))
+            assertEquals(Manifest.permission.RECORD_AUDIO, sensors.blockedPermission(voice))
+        }
+        assertEquals(1, cameraChecks)
+        assertEquals(1, microphoneChecks)
     }
 }

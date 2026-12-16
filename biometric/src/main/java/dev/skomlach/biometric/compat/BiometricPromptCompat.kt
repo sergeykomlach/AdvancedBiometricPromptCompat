@@ -81,6 +81,7 @@ import dev.skomlach.biometric.compat.utils.DevicesWithKnownBugs
 import dev.skomlach.biometric.compat.utils.DialogMainColor
 import dev.skomlach.biometric.compat.utils.FingerprintSensorEvidence
 import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
+import dev.skomlach.biometric.compat.utils.SensorAccess
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.compat.utils.SystemBiometricUiStatus
 import dev.skomlach.biometric.compat.utils.TruncatedTextFix
@@ -189,18 +190,34 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             return requests.toList()
         }
 
-        /** Returns supported requests. Pass the returned request, including its provider, to authenticate or enroll. */
+        /**
+         * Returns supported requests, excluding software capture blocked by current sensor policy.
+         * Query again after returning from settings. Pass the returned request, including its provider,
+         * to authenticate or enroll.
+         */
         @JvmStatic
         fun getAvailableAuthRequests(): List<BiometricAuthRequest> {
             if (!API_ENABLED) return emptyList()
-            val candidates = synchronized(availableAuthRequestsLock) {
+            val cached = synchronized(availableAuthRequestsLock) {
                 availableAuthRequests ?: discoverAvailableAuthRequests().also {
                     // An early caller can see cached hardware state before software is registered.
                     // Keep that provisional result out of the process-wide candidate cache.
                     if (isInitialized && it.isNotEmpty()) availableAuthRequests = it
                 }
             }
-            return candidates.filter { request ->
+            // An external reader can first appear after discovery, including when USB data is re-enabled.
+            val any = BiometricAuthRequest.default()
+            val fingerprint = any.withType(BiometricType.BIOMETRIC_FINGERPRINT)
+            val legacyFingerprint = fingerprint.withApi(BiometricApi.LEGACY_API)
+            val candidates = if (legacyFingerprint !in cached &&
+                LegacyBiometric.getAvailableBiometricModules(fingerprint.type, BiometricProviderType.SOFTWARE).isNotEmpty() &&
+                BiometricManagerCompat.isHardwareDetected(legacyFingerprint.withProvider(BiometricProviderType.SOFTWARE))
+            ) {
+                (cached + listOf(any, fingerprint, legacyFingerprint)).distinct()
+            } else cached
+
+            val sensors = BiometricSensorAccess()
+            val available = candidates.filter { request ->
                 if (request.type == BiometricType.BIOMETRIC_ANY) return@filter true
                 val hardware = LegacyBiometric.getSelectedBiometricModule(
                     request.type, BiometricProviderType.HARDWARE, enroll = true
@@ -214,12 +231,16 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 val preferSystemFace = request.type == BiometricType.BIOMETRIC_FACE &&
                     LegacyBiometric.platformFaceSupport() == PlatformFaceSupport.SUPPORTED
                 isAuthRequestRouteSupported(
-                    request, systemHardware, hardware != null, fallback != null,
+                    request, systemHardware, hardware != null && !sensors.blocks(hardware),
+                    fallback != null && !sensors.blocks(fallback),
                     preferSystemFace, (fallback?.priority ?: Int.MIN_VALUE) > BiometricModule.PRIORITY_SYSTEM_HARDWARE
                 )
-            }.sortedBy {
-                it.toString()
             }
+            // A system prompt may be available even when no typed request can be advertised.
+            if (available.singleOrNull() == any &&
+                !BiometricManagerCompat.isHardwareDetected(any.withProvider(BiometricProviderType.HARDWARE))
+            ) return emptyList()
+            return available.sortedBy { it.toString() }
         }
 
         private val automaticSystemEnrollment = ThreadLocal<Boolean>()
@@ -925,6 +946,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         val type = builder.getBiometricAuthRequest().type
         val context = builder.getContext().applicationContext
         val enroll = builder.enroll
+        val input = builder.extras
         val wait = InitialSoftwarePreparationWait(ExecutorHelper::removeCallbacks) { ready ->
             ExecutorHelper.post {
                 if (!isCurrentAuthFlow(authFlowId)) return@post
@@ -940,7 +962,9 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         ExecutorHelper.startOnBackground {
             if (!wait.isActive) return@startOnBackground
             try {
-                SoftwareBiometricPromptRegistry.prepareInitial(type, context, { wait.isActive }, enroll) {
+                SoftwareBiometricPromptRegistry.prepareInitial(
+                    type, context, { wait.isActive }, enroll, input, wait.timeout
+                ) {
                     wait.finish(ready = true)
                 }
             } catch (error: Exception) {
@@ -1672,10 +1696,11 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 authenticateInternal(callback, credentialOnly)
             }
         }
-        if (preflightCompleted) {
-            authTask.invoke()
-        } else {
-            runAuthPreflight(callbackOuter, authFlowId, authTask)
+        when {
+            !preflightCompleted -> runAuthPreflight(callbackOuter, authFlowId, authTask, SensorCheckStage.CAPTURE)
+            credentialOnly || builder.forceDeviceCredential() -> authTask()
+            // Access may have changed while the user confirmed the enrollment credential.
+            else -> prepareSensorRoutes(callbackOuter, authFlowId, SensorCheckStage.CAPTURE, authTask)
         }
     }
 
@@ -1683,6 +1708,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         callback: AuthenticationCallback,
         authFlowId: Long,
         authTask: () -> Unit,
+        finalStage: SensorCheckStage = SensorCheckStage.PREPARATION,
         requestNotificationPermission: Boolean = builder.enroll,
         shouldPrepareModules: () -> Boolean = { true }
     ) {
@@ -1691,25 +1717,11 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 runAuthPreflightStages(
                     shouldPrepareModules = shouldPrepareModules,
                     prepareRoutes = { next ->
-                        readFlowStatus(authFlowId, builder::prepareRoutes) {
-                            if (builder.getBiometricAuthRequest().confirmation == BiometricConfirmation.ALL) {
-                                // Freeze the selected factors before permission and sensor pruning.
-                                builder.freezeAuthenticationRequirements()
-                            }
-                            next()
-                        }
+                        prepareSensorRoutes(callback, authFlowId, SensorCheckStage.DISCOVERY, next)
                     },
                     checkPermissions = { next -> checkPermissions(callback, authFlowId, next) },
                     checkSensor = { next ->
-                        checkSensor(callback, authFlowId) {
-                            readFlowStatus(authFlowId, builder::prepareRoutes) {
-                                if (!failIfNoActiveBiometrics(callback, authFlowId) &&
-                                    !failIfNoEffectiveBiometrics(callback, authFlowId)
-                                ) {
-                                    next()
-                                }
-                            }
-                        }
+                        prepareSensorRoutes(callback, authFlowId, SensorCheckStage.PREPARATION, next)
                     },
                     prepareModulesTask = { next ->
                         checkModulePreparation(callback, authFlowId) {
@@ -1717,15 +1729,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                             next()
                         }
                     },
-                    authenticate = {
-                        readFlowStatus(authFlowId, builder::prepareRoutes) {
-                            if (!failIfNoActiveBiometrics(callback, authFlowId) &&
-                                !failIfNoEffectiveBiometrics(callback, authFlowId)
-                            ) {
-                                authTask()
-                            }
-                        }
-                    }
+                    authenticate = { prepareSensorRoutes(callback, authFlowId, finalStage, authTask) }
                 )
             }
         }
@@ -2030,53 +2034,77 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         return LocalizationHelper.getLocalizedString(builder.getContext(), message)
     }
 
-    private fun checkSensor(
-        callback: AuthenticationCallback,
-        authFlowId: Long,
-        authTask: () -> Unit
-    ) {
-
-        if (!isCurrentAuthFlow(authFlowId)) {
-            return
+    private fun blockedSensorResult(type: BiometricType, denial: SensorDenial): AuthenticationResult {
+        if (denial.access == SensorAccess.PERMISSION_REQUIRED) {
+            return AuthenticationResult(type, reason = AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR,
+                description = getMissingPermissionsDescription(listOf(denial.permission)))
         }
-
-        readFlowStatus(authFlowId, read = {
-            val permissions = getUsedPermissionsForSelectedModules()
-            resolveCameraSensorBlock(isCameraSensorBlockedForPermissions(permissions, SensorPrivacyCheck::isCameraBlocked))
-        }) { decision ->
-            if (decision == CameraSensorBlockAction.DISABLE_CAMERA_ROUTES) {
-                val blockedTypes = disableTypesRequiringPermission(Manifest.permission.CAMERA)
-                BiometricLoggerImpl.e("BiometricPromptCompat.checkSensor camera routes skipped")
-                readFlowStatus(authFlowId, builder::prepareRoutes) { types ->
-                    if (types.isEmpty()) {
-                        val canceledResults = blockedTypes.mapTo(LinkedHashSet()) { type ->
-                            AuthenticationResult(
-                                type,
-                                reason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE,
-                                description = LocalizationHelper.getLocalizedString(
-                                    builder.getContext(), R.string.biometriccompat_camera_blocked
-                                )
-                            )
-                        }
-                        dispatchAfterFlowFinished(
-                            finishFlow = { finishAuthFlow(authFlowId) },
-                            dispatch = { callback.onCanceled(canceledResults) }
-                        )
-                    } else {
-                        authTask()
-                    }
-                }
-            } else {
-                authTask()
-            }
+        val message = when {
+            denial.access == SensorAccess.UNAVAILABLE -> R.string.biometriccompat_face_error_hw_not_available
+            denial.permission == Manifest.permission.CAMERA ->
+                R.string.biometriccompat_sensor_privacy_start_use_camera_notification_content_title
+            else -> R.string.biometriccompat_sensor_privacy_start_use_mic_notification_content_title
         }
+        return AuthenticationResult(type, reason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE,
+            description = biometricText(message))
     }
 
-    private fun disableTypesRequiringPermission(permission: String): Set<BiometricType> {
-        return biometricTypesUsingPermission(
-            getUsedPermissionsMapForSelectedModules(),
-            permission
-        ).onEach(builder::disableBiometricType)
+    private fun prepareSensorRoutes(
+        callback: AuthenticationCallback,
+        authFlowId: Long,
+        stage: SensorCheckStage,
+        authTask: () -> Unit
+    ) {
+        val beforePermissions = stage == SensorCheckStage.DISCOVERY
+        val sensorStage = if (stage == SensorCheckStage.CAPTURE &&
+            (builder.isSilentAuthEnabled() || builder.forceDeviceCredential())
+        ) SensorCheckStage.PREPARATION else stage
+        val host = builder.getActivity()
+        val input = builder.extras
+        readFlowStatus(authFlowId, read = {
+            builder.prepareRoutes()
+            val sensors = BiometricSensorAccess(sensorStage)
+            val types = if (builder.enroll) builder.getAllAvailableTypes() else builder.getAuthenticationExecutionTypes()
+            val blocked = types.mapNotNull { type ->
+                val route = builder.selectedRoute(type) ?: return@mapNotNull null
+                sensors.denial(route, input)?.let { type to it }
+            }
+            blocked to sensors.requiresResumedHost
+        }) { (blocked, requiresHost) ->
+            val requireAll = builder.getBiometricAuthRequest().confirmation == BiometricConfirmation.ALL
+            if (beforePermissions && requireAll) builder.freezeAuthenticationRequirements()
+
+            fun proceed() {
+                if (!beforePermissions && (failIfNoActiveBiometrics(callback, authFlowId) ||
+                        failIfNoEffectiveBiometrics(callback, authFlowId))) return
+                val hostLost = requiresHost && (host == null || builder.getActivity() !== host ||
+                    host.isFinishing || host.isDestroyed || host.lifecycle.currentState != Lifecycle.State.RESUMED)
+                if (hostLost || sensorStage == SensorCheckStage.CAPTURE && builder.extras !== input) {
+                    cancelCurrentFlow()
+                } else authTask()
+            }
+
+            if (blocked.isEmpty()) {
+                proceed()
+                return@readFlowStatus
+            }
+            fun cancelBlocked() {
+                if (blocked.any { (_, denial) -> denial.access == SensorAccess.FOREGROUND_REQUIRED }) {
+                    cancelCurrentFlow()
+                    return
+                }
+                val results = blocked.mapTo(LinkedHashSet()) { (type, denial) -> blockedSensorResult(type, denial) }
+                dispatchAfterFlowFinished({ finishAuthFlow(authFlowId) }, { callback.onCanceled(results) })
+            }
+            if (requireAll) {
+                cancelBlocked()
+            } else {
+                blocked.forEach { (type, _) -> builder.disableBiometricType(type) }
+                readFlowStatus(authFlowId, builder::prepareRoutes) { remaining ->
+                    if (remaining.isEmpty()) cancelBlocked() else proceed()
+                }
+            }
+        }
     }
 
     private fun canStartNativeBeforeSoftwarePreparation(): Boolean =
@@ -2997,7 +3025,16 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             }
 
         private fun getEnrollmentState(type: BiometricType): BiometricAuthState =
-            enrollmentStateCache.getOrPut(type) { selectedTypeSnapshot(type, ignoreCameraCheck = false).state }
+            enrollmentStateCache.getOrPut(type) {
+                // Preflight handles policy blocks before permission prompts, including required factors.
+                // Do not cache a reversible policy change as a permanent lockout.
+                val state = selectedTypeSnapshot(type, ignoreCameraCheck = true).state
+                if (Manifest.permission.CAMERA in getSelectedTypePermissions(type) &&
+                    SensorPrivacyCheck.isCameraInUse() && !SensorPrivacyCheck.isCameraBlocked()
+                ) {
+                    state.copy(lockedOut = true)
+                } else state
+            }
 
         internal fun prepareRoutes(): Set<BiometricType> {
             prepareSystemBiometricUi()
@@ -3259,7 +3296,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
 
         internal fun getSelectedTypePermissions(type: BiometricType): List<String> {
-            return selectedRoute(type)?.permissions ?: emptyList()
+            return selectedRoute(type)?.requiredPermissions(extras).orEmpty()
         }
 
         internal fun isSelectedTypeAvailable(type: BiometricType, ignoreCameraCheck: Boolean): Boolean {
@@ -3443,7 +3480,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             readOwnedAuthStatus(ExecutorHelper::startOnBackground, ExecutorHelper::post,
                 { !settled.get() && isActive() }, {
                     val excluded = getDisabledModuleTags() + moduleTag
-                    val selected = readSelectedRoute(type, excluded)
+                    val sensors = BiometricSensorAccess()
+                    val selected = readSelectedRoute(type, excluded)?.takeIf { sensors.blockedPermission(it, extras) == null }
                     val legacy = readLegacyModuleForRoute(type, selected, excluded)
                     val available = legacy != null || selected?.usesBiometricPromptHardware == true ||
                         hasBiometricPromptHardwareType(type)
@@ -3612,6 +3650,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         ): BiometricModule? =
             if (route?.usesBiometricPromptHardware == true) {
                 LegacyBiometric.getSelectedBiometricModule(type, biometricAuthRequest.provider, enroll, excluded)
+                    ?.takeUnless { BiometricSensorAccess().blocks(it, extras) }
             } else route?.module
 
         private fun admittedDeferredRoute(type: BiometricType): SelectedBiometricRoute? =

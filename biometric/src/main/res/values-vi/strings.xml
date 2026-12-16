@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">Hãy tắt các dịch vụ hỗ trợ tiếp cận không đáng tin cậy trong phần Cài đặt trước khi dùng phương thức khoá màn hình.</string>
+    <string name="biometriccompat_open_accessibility_settings">Cài đặt hỗ trợ tiếp cận</string>
     <string name="biometriccompat_use_devicecredentials">Cảm biến sinh trắc học hiện không khả dụng.\nVui lòng dùng mã PIN, hình mở khóa hoặc mật khẩu thiết bị để xác nhận danh tính của bạn.</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\nCảnh báo: %2$s không thể xác minh mức độ an toàn của một trong các dịch vụ trợ năng. Dịch vụ đó có thể ghi lại mã PIN, hình mở khóa hoặc mật khẩu thiết bị của bạn.\nChỉ tiếp tục nếu bạn hoàn toàn chắc chắn rằng các thao tác của mình là an toàn.</string>
     <string name="biometriccompat_widegamut_error">Cài đặt màn hình hiện tại cản trở cảm biến quang học hoạt động đúng cách</string>
@@ -38,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">Phương thức sinh trắc học này không thể hoàn thành thao tác bảo mật này</string>
     <string name="biometriccompat_activity_destroyed_error">Xác thực sinh trắc học đã bị gián đoạn vì màn hình hiện tại đã bị hủy</string>
     <string name="biometriccompat_internal_error">Đã xảy ra lỗi sinh trắc học nội bộ</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Bỏ chặn micrô của thiết bị</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Bỏ chặn camera của thiết bị</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Quyền truy cập vào micrô đã bị chặn</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Quyền truy cập vào máy ảnh đã bị chặn</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">Bỏ chặn</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">Để dùng Face Unlock, hãy bật <b>Quyền truy cập camera</b> trong Cài đặt &gt; Quyền riêng tư</string>
     <string name="biometriccompat_face_error_canceled">Đã hủy thao tác khuôn mặt.</string>
@@ -114,7 +116,12 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">Phát hiện vật che mặt. Khuôn mặt của bạn phải hiển thị hoàn toàn.</string>
     <string name="biometriccompat_use_screen_lock_label">Dùng khóa màn hình</string>
+    <string name="biometriccompat_verify_another_way">Xác minh bằng cách khác</string>
+    <string name="biometriccompat_verify_another_way_title">Xác minh bằng cách khác</string>
+    <string name="biometriccompat_fallback_back">Quay lại</string>
     <string name="biometriccompat_screen_lock_prompt_message">Nhập khóa màn hình của bạn để tiếp tục</string>
+    <string name="biometriccompat_reenrollment_credentials_title">Xác nhận phương thức khoá màn hình</string>
+    <string name="biometriccompat_reenrollment_credentials_message">Hãy dùng mã PIN, hình mở khoá hoặc mật khẩu của thiết bị trước khi đăng ký lại dữ liệu sinh trắc học.</string>
     <string name="biometriccompat_fingerprint_error_lockout">Quá nhiều lần thử. Vui lòng thử lại sau.</string>
     <string name="biometriccompat_fingerprint_not_recognized">Không nhận ra</string>
     <string name="biometriccompat_modality_unverifiable">API hệ thống này không thể xác minh cảm biến sinh trắc học được yêu cầu. Hãy chọn phương thức sinh trắc học bất kỳ hoặc API dành riêng cho cảm biến được hỗ trợ.</string>

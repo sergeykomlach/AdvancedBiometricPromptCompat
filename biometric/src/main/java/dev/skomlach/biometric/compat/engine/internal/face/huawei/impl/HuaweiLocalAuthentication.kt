@@ -1,11 +1,13 @@
 package dev.skomlach.biometric.compat.engine.internal.face.huawei.impl
 
 import android.content.Context
+import android.os.Build
 import android.os.CancellationSignal
 import android.os.Handler
 import com.huawei.facerecognition.FaceManager
 import com.huawei.facerecognition.HwFaceManagerFactory
 import dev.skomlach.biometric.compat.BiometricCryptoObject
+import dev.skomlach.common.misc.SystemPropertiesProxy
 
 internal interface HuaweiLocalAuthentication {
     val manager: Any
@@ -26,6 +28,23 @@ internal interface HuaweiLocalAuthentication {
     }
 
     companion object {
+        // Huawei LocalAuthentication requires CAMERA on EMUI 10.0. Android 10 alone is ambiguous.
+        private val emuiTen = Regex("""(?:EmotionUI|EMUI)[_ ]10\.0(?:\.\d+)*""", RegexOption.IGNORE_CASE)
+        private val tenFirmware = Regex("""(?:^|\s)10\.0\.\d+\.\d+(?:\(|$)""")
+
+        @JvmSynthetic
+        internal fun requiresCamera(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT != Build.VERSION_CODES.Q ||
+                !Build.MANUFACTURER.equals("HUAWEI", ignoreCase = true)) return false
+            val version = try {
+                SystemPropertiesProxy.get(context, "ro.build.version.emui").trim()
+            } catch (_: IllegalArgumentException) {
+                ""
+            }
+            return if (version.isNotEmpty()) emuiTen.matches(version)
+                else tenFirmware.containsMatchIn(Build.DISPLAY)
+        }
+
         fun load(context: Context): HuaweiLocalAuthentication? =
             loadOptionalHuaweiSdk { HuaweiSdkAdapter.connect(context) }
     }

@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">चेहरा पहचान मॉडल उपलब्ध नहीं हैं</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">नामांकन टैग प्रदान नहीं किया गया</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">बायोमेट्रिक पंजीकृत नहीं है</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">जारी रखने के लिए अपना चेहरा दोबारा रजिस्टर करें।</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">चेहरा धुंधला है। रोशनी की ओर मुँह करें और फ़ोन को स्थिर रखें।</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">नकली चेहरा मिला</string>
     <string name="biometriccompat_tf_face_help_model_retry">चेहरा पहचाना नहीं गया। फिर से कोशिश करें</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">बहुत सारे चेहरे हैं। केवल एक चेहरा होना चाहिए</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">सीधे सामने देखें</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">बहुत अंधेरा है</string>
+    <string name="biometriccompat_tf_face_help_move_closer">कैमरे के पास आएँ</string>
+    <string name="biometriccompat_tf_face_help_center_face">अपना चेहरा फ़्रेम के बीच में रखें ताकि वह पूरा दिखाई दे</string>
+    <string name="biometriccompat_tf_face_help_show_face">अपना पूरा चेहरा दिखाएँ</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">इस सुविधा का उपयोग करने के लिए कैमरा अनुमति आवश्यक है।</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">फ्रंट कैमरा नहीं है</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">कैमरा रिज़ॉल्यूशन कम है</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock लॉक है। बाद में फिर से प्रयास करें</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock स्थायी रूप से लॉक है</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">यह चेहरा पहले से पंजीकृत है</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">दूसरा चेहरा रजिस्टर करने से पहले सेव किया हुआ कोई चेहरा हटाएँ</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">आपका चेहरा दिखाई नहीं दे रहा। फ़ोन को आंखों की ऊँचाई पर रखें</string>
     <string name="biometriccompat_tf_face_help_camera_error">कैमरा त्रुटि (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">फेस कैमरा उपलब्ध नहीं है</string>

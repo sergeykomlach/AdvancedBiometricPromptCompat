@@ -22,13 +22,15 @@ package dev.skomlach.biometric.compat.engine.internal.face.huawei
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricCryptoObject
+import dev.skomlach.biometric.compat.R
 import dev.skomlach.biometric.compat.engine.BiometricMethod
 import dev.skomlach.biometric.compat.engine.LegacyBiometricInitListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.AuthenticationListener
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
-import dev.skomlach.biometric.compat.engine.internal.face.huawei.impl.HuaweiFaceRecognizeManager
 import dev.skomlach.biometric.compat.engine.internal.face.huawei.impl.HuaweiLocalAuthentication
+import dev.skomlach.biometric.compat.utils.SensorAccess
+import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.misc.ExecutorHelper
@@ -46,7 +48,6 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
 
     override fun getManagers(): Set<Any> {
         val managers = HashSet<Any>()
-        //pass only EMUI 10.1.0 manager
         huawei3DFaceManager?.manager?.let {
             managers.add(it)
         }
@@ -100,11 +101,7 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                 e(e, "$name: authenticate failed unexpectedly")
             }
         }
-        requestListener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        finishManagerRequest(requestListener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
         return
     }
 
@@ -115,44 +112,35 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
         restartPredicate: RestartPredicate?
     ) {
         if (!isAuthenticationActive(listener)) return
-        d("$name.authenticate - $biometricMethod; Crypto=$biometricCryptoObject")
-        huawei3DFaceManager?.let {
-            try {
+        // A grant can be revoked or policy can change between OEM retries.
+        val access = if (HuaweiLocalAuthentication.requiresCamera(context)) SensorPrivacyCheck.cameraAccess() else null
+        if (!isAuthenticationActive(listener)) return
+        when {
+            access == SensorAccess.PERMISSION_REQUIRED ->
+                finishManagerRequest(listener, AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR,
+                    context.getString(dev.skomlach.common.R.string.biometriccompat_camera_permission_required))
+            access?.preventsCapture == true ->
+                finishManagerRequest(listener, AuthenticationFailureReason.HARDWARE_UNAVAILABLE,
+                    context.getString(R.string.biometriccompat_sensor_privacy_start_use_camera_notification_content_title))
+            else -> try {
+                val manager = checkNotNull(huawei3DFaceManager)
                 val cancellationSignal = CancellationSignal()
-                originalCancellationSignal?.setOnCancelListener {
-                    if (!cancellationSignal.isCanceled)
-                        cancellationSignal.cancel()
-                }
-                // Why getCancellationSignalObject returns an Object is unexplained
-                val signalObject =
-                    (cancellationSignal.cancellationSignalObject as android.os.CancellationSignal?)
-                        ?: throw IllegalArgumentException("CancellationSignal can't be null")
-
+                val signalObject = cancellationSignal.cancellationSignalObject as android.os.CancellationSignal
                 val callback = AuthCallback3DFace(
-                    biometricCryptoObject,
-                    restartPredicate,
-                    cancellationSignal,
-                    listener
+                    biometricCryptoObject, restartPredicate, cancellationSignal, listener
                 )
-
-                // Occasionally, an NPE will bubble up out of FingerprintManager.authenticate
-                d("$name.authenticate")
-                it.authenticate(
-                    biometricCryptoObject,
-                    signalObject,
-                    callback,
-                    ExecutorHelper.handler
-                )
-                return
+                if (!cancellationSignal.isCanceled && isAuthenticationActive(listener)) {
+                    manager.authenticate(biometricCryptoObject, signalObject, callback, ExecutorHelper.handler)
+                }
+            } catch (_: SecurityException) {
+                finishManagerRequest(listener, AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR,
+                    context.getString(R.string.biometriccompat_permession_error))
             } catch (e: Throwable) {
                 e(e, "$name: authenticate failed unexpectedly")
+                finishManagerRequest(listener, AuthenticationFailureReason.INTERNAL_ERROR,
+                    startAuthenticationFailureDescription())
             }
         }
-        listener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
     }
 
     private inner class AuthCallback3DFace(
@@ -161,85 +149,17 @@ class Huawei3DFaceUnlockModule(listener: LegacyBiometricInitListener?) :
         private val cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
     ) : HuaweiLocalAuthentication.Callback {
-        private val attempt = NativeAttempt(listener, cancellationSignal)
-        private val skipTimeout =
-            context.resources.getInteger(android.R.integer.config_shortAnimTime)
+        private val attempt = managerAttempt(listener, cancellationSignal)
 
-        private var selfCanceled = false
         override fun onAuthenticationError(code: Int, message: CharSequence?) {
-            val errMsgId = code
-            val errString = message
-            if (!isAuthenticationCurrent(listener)) return
-            d("$name.onAuthenticationError: $errMsgId-$errString")
-            if (!attempt.claimError()) return
-            var failureReason = AuthenticationFailureReason.UNKNOWN
-            when (if (errMsgId < 1000) errMsgId else errMsgId % 1000) {
-                HuaweiFaceRecognizeManager.HUAWEI_FACE_AUTHENTICATOR_FAIL -> failureReason =
-                    AuthenticationFailureReason.AUTHENTICATION_FAILED
-
-                HuaweiFaceRecognizeManager.HUAWEI_FACE_AUTH_ERROR_HW_UNAVAILABLE -> failureReason =
-                    AuthenticationFailureReason.HARDWARE_UNAVAILABLE
-
-                HuaweiFaceRecognizeManager.HUAWEI_FACE_AUTH_ERROR_TIMEOUT -> failureReason =
-                    AuthenticationFailureReason.TIMEOUT
-
-                HuaweiFaceRecognizeManager.HUAWEI_FACE_AUTH_ERROR_LOCKED -> {
-                    if (!isAuthenticationCurrent(listener)) return
-                    lockout()
-                    failureReason = AuthenticationFailureReason.LOCKED_OUT
-                }
-
-                else -> {
-                    if (!selfCanceled) {
-                        listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                        if (!isAuthenticationCurrent(listener)) return
-                        postCancelTask(listener) {
-                            if (cancellationSignal?.isCanceled == false) {
-                                selfCanceled = true
-                                listener?.onCanceled(
-                                    tag(),
-                                    AuthenticationFailureReason.CANCELED,
-                                    null
-                                )
-                                cancelAuthentication(listener)
-                            }
-                        }
-                    }
-                    return
-                }
-            }
-            if (attempt.handleRetry(
-                    failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId),
-                    restartPredicate, skipTimeout.toLong(),
-                    stop = {
-                        selfCanceled = true
-                        cancellationSignal?.cancel()
-                    },
-                    restart = { authenticateInternal(biometricCryptoObject, listener, restartPredicate) }
-                )) return
-
-            if (failureReason == AuthenticationFailureReason.SENSOR_FAILED ||
-                failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED
-            ) {
-                if (!isAuthenticationCurrent(listener)) return
-                lockout()
-                failureReason = AuthenticationFailureReason.LOCKED_OUT
-            }
-            listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-            if (!isAuthenticationCurrent(listener)) return
-            postCancelTask(listener) {
-                if (cancellationSignal?.isCanceled == false) {
-                    selfCanceled = true
-                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                    cancelAuthentication(listener)
-                }
+            attempt.handleManagerError(code, message, restartPredicate) {
+                authenticateInternal(biometricCryptoObject, listener, restartPredicate)
             }
         }
 
         override fun onAuthenticationHelp(code: Int, message: CharSequence?) {
             if (!attempt.acceptsFeedback()) return
             if (message.isNullOrBlank()) return
-            d("$name.onAuthenticationHelp: $code-$message")
             listener?.onHelp(message)
         }
 

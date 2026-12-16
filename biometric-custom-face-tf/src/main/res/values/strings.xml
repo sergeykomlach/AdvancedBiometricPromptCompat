@@ -31,7 +31,7 @@
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Look straight ahead</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">Face a light source</string>
     <string name="biometriccompat_tf_face_help_move_closer">Move closer to the camera</string>
-    <string name="biometriccompat_tf_face_help_center_face">Move back and center your face</string>
+    <string name="biometriccompat_tf_face_help_center_face">Center your face so it fits fully in the frame</string>
     <string name="biometriccompat_tf_face_help_show_face">Keep your whole face visible</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">Camera permission is required to use this feature.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">No front camera</string>

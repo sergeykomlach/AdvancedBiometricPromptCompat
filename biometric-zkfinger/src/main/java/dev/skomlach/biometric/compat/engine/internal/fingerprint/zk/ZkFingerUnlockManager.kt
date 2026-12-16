@@ -1,6 +1,7 @@
 package dev.skomlach.biometric.compat.engine.internal.fingerprint.zk
 
 import android.app.PendingIntent
+import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -244,12 +245,7 @@ class ZkFingerUnlockManager(
     override val biometricType: BiometricType = BiometricType.BIOMETRIC_FINGERPRINT
     override val supportsStagedEnrollment: Boolean = true
 
-    override fun isHardwareDetected(): Boolean {
-        return resolveZkHardwareDetected(
-            usbHostAvailable = sdkOrNull() != null && isUsbHostAvailable(),
-            supportedDeviceConnected = findSupportedDevice() != null
-        )
-    }
+    override fun isHardwareDetected(): Boolean = sdkOrNull() != null && findSupportedDevice() != null
 
     override fun hasEnrolledBiometric(): Boolean = getEnrolls().isNotEmpty()
 
@@ -552,7 +548,9 @@ class ZkFingerUnlockManager(
             ContextCompat.registerReceiver(
                 context, receiver, filter, null, nativeHandler, ContextCompat.RECEIVER_NOT_EXPORTED
             )
-            if (preparationCanceled.get()) {
+            // Policy or attachment may have changed while the preparation UI was being admitted.
+            if (completeIfReady(denyIfMissingPermission = false)) return
+            if (preparationCanceled.get() || (preparation == null && !captureSession.isActive)) {
                 clearPendingUsbPermission(notifyCancellation = false)
                 return
             }
@@ -565,13 +563,14 @@ class ZkFingerUnlockManager(
     }
 
     private fun UsbManager.currentAttachment(target: UsbDevice): UsbDevice? =
-        deviceList[target.deviceName]?.takeIf { it.matchesAttachment(target) }
+        availableDevices()[target.deviceName]?.takeIf { it.matchesAttachment(target) }
 
     private fun UsbDevice.matchesAttachment(target: UsbDevice): Boolean =
         deviceName == target.deviceName && vendorId == target.vendorId && productId == target.productId
 
     private fun openDevice(device: UsbDevice) {
-        if (!isSessionActive.get() || !captureSession.isActive) return
+        val session = captureSession
+        if (!isSessionActive.get() || !session.isActive) return
         try {
             val manager = checkNotNull(usbManager()) { "USB service unavailable" }
             val current = checkNotNull(manager.currentAttachment(device)) { "USB attachment unavailable" }
@@ -585,17 +584,38 @@ class ZkFingerUnlockManager(
             }
             val sdk = requireSdk()
             loadedTemplateIds = loadTemplatesIntoEngine(sdk)
+            // The SDK may spend time loading templates or opening the reader. Revalidate
+            // the same attachment before using it and before consuming queued samples.
+            fun stillAccessible(): Boolean {
+                if (!session.isActive || !isSessionActive.get()) return false
+                val accessible = try {
+                    manager.currentAttachment(current)?.let(manager::hasPermission) == true
+                } catch (_: RuntimeException) {
+                    false
+                }
+                if (accessible) return session.isActive
+                onAuthenticationError(
+                    CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+                    localized(R.string.biometriccompat_zkfinger_help_sensor_unavailable)
+                )
+                stopAuthentication()
+                return false
+            }
+            if (!stillAccessible()) return
             val sensor = sdk.createSensor(context, current)
             fingerprintSensor = sensor
             sdk.setCaptureListener(
                 sensor = sensor,
-                onExtracted = captureSession.bindTemplate(::processTemplate),
-                onExtractError = captureSession.bind<Int> { errorCode ->
+                onExtracted = session.bindTemplate { template ->
+                    if (stillAccessible()) processTemplate(template)
+                },
+                onExtractError = session.bind<Int> { errorCode ->
+                    if (!stillAccessible()) return@bind
                     LogCat.logError(TAG, "extractError=$errorCode")
                     onAuthenticationFailed()
                 }
             )
-            sdk.setExceptionListener(sensor, captureSession.bind {
+            sdk.setExceptionListener(sensor, session.bind {
                 onAuthenticationError(
                     CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
                     localized(R.string.biometriccompat_zkfinger_help_sensor_unavailable)
@@ -603,6 +623,7 @@ class ZkFingerUnlockManager(
                 stopAuthentication()
             })
             sdk.open(sensor, current)
+            if (!stillAccessible()) return
             sdk.startCapture(sensor)
             postHelp(initialScanMessage())
         } catch (e: Throwable) {
@@ -832,7 +853,8 @@ class ZkFingerUnlockManager(
     private fun findSupportedDevice(): UsbDevice? {
         val usbManager = usbManager() ?: return null
         val currentConfig = effectiveConfig
-        val supported = usbManager.deviceList.values.asSequence().filter { device ->
+        if (currentConfig.vendorId <= 0 || currentConfig.productIds.isEmpty()) return null
+        val supported = usbManager.availableDevices().values.asSequence().filter { device ->
             device.vendorId == currentConfig.vendorId &&
                     currentConfig.productIds.contains(device.productId)
         }
@@ -848,13 +870,16 @@ class ZkFingerUnlockManager(
         return context.getSystemService(Context.USB_SERVICE) as? UsbManager
     }
 
-    private fun isUsbHostAvailable(): Boolean {
-        val currentConfig = effectiveConfig
-        return currentConfig.vendorId > 0 &&
-                currentConfig.productIds.isNotEmpty() &&
-                context.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST) &&
-                usbManager() != null
-    }
+    // hasPermission(device) is intentionally checked later. First use can still request it.
+    private fun UsbManager.availableDevices(): Map<String, UsbDevice> = readZkUsbDevices(
+        usbHostAvailable = { context.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST) },
+        dataSignalingEnabled = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(DevicePolicyManager::class.java)?.isUsbDataSignalingEnabled
+            } else null
+        },
+        enumerate = { deviceList }
+    )
 
     private fun hasUsbPermission(device: UsbDevice): Boolean {
         return usbManager()?.hasPermission(device) == true

@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">Antes de usar el bloqueo de pantalla, desactiva en Configuración los servicios de accesibilidad que no sean de confianza.</string>
+    <string name="biometriccompat_open_accessibility_settings">Configuración de accesibilidad</string>
     <string name="biometriccompat_use_devicecredentials">Los sensores biométricos no están disponibles en este momento.\nUsa tu PIN, patrón o contraseña del dispositivo para confirmar tu identidad.</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\nAdvertencia: %2$s no pudo verificar la seguridad de uno de los servicios de accesibilidad. Puede registrar tu PIN, patrón o contraseña del dispositivo.\nContinúa solo si estás completamente seguro de que tus acciones son seguras.</string>
     <string name="biometriccompat_widegamut_error">La configuración actual de la pantalla impide que el sensor óptico funcione correctamente</string>
@@ -38,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">Este método biométrico no puede completar esta acción segura</string>
     <string name="biometriccompat_activity_destroyed_error">La autenticación biométrica se interrumpió porque la actividad fue destruida</string>
     <string name="biometriccompat_internal_error">Se produjo un error biométrico interno</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">Desbloquear el micrófono del dispositivo</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">Desbloquear cámara del dispositivo</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">El acceso al micrófono está bloqueado</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">El acceso a la cámara está bloqueado</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">Desbloquear</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">Para usar Face Unlock, activa <b>Acceso a la cámara</b> en Ajustes &gt; Privacidad</string>
     <string name="biometriccompat_face_error_canceled">Operación facial cancelada.</string>
@@ -114,7 +116,12 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">Se detectó una cubierta facial. Tu rostro debe estar totalmente visible.</string>
     <string name="biometriccompat_use_screen_lock_label">Usar bloqueo de pantalla</string>
+    <string name="biometriccompat_verify_another_way">Verificar de otra manera</string>
+    <string name="biometriccompat_verify_another_way_title">Verificar de otra manera</string>
+    <string name="biometriccompat_fallback_back">Atrás</string>
     <string name="biometriccompat_screen_lock_prompt_message">Introduce tu bloqueo de pantalla para continuar</string>
+    <string name="biometriccompat_reenrollment_credentials_title">Confirma el bloqueo de pantalla</string>
+    <string name="biometriccompat_reenrollment_credentials_message">Usa el PIN, el patrón o la contraseña del dispositivo antes de volver a registrar tus datos biométricos.</string>
     <string name="biometriccompat_fingerprint_error_lockout">Demasiados intentos. Vuelve a intentarlo más tarde.</string>
     <string name="biometriccompat_fingerprint_not_recognized">No reconocido</string>
     <string name="biometriccompat_modality_unverifiable">Esta API del sistema no puede verificar el sensor biométrico solicitado. Elige cualquier método biométrico o una API compatible específica del sensor.</string>

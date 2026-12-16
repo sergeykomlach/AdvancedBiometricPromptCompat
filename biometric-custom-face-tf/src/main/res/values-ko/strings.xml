@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">얼굴 감지 모델을 사용할 수 없습니다</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">등록 태그가 제공되지 않았습니다</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">생체 정보가 등록되지 않았습니다</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">계속하려면 얼굴을 다시 등록하세요.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">얼굴이 흐릿합니다. 빛을 마주 보고 휴대전화를 움직이지 마세요.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">가짜 얼굴이 감지되었습니다</string>
     <string name="biometriccompat_tf_face_help_model_retry">얼굴을 인식하지 못했습니다. 다시 시도하세요</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">얼굴이 너무 많습니다. 한 사람의 얼굴만 있어야 합니다</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">정면을 바라보세요</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">너무 어둡습니다</string>
+    <string name="biometriccompat_tf_face_help_move_closer">카메라에 더 가까이 다가가세요</string>
+    <string name="biometriccompat_tf_face_help_center_face">얼굴 전체가 보이도록 화면 중앙에 맞추세요</string>
+    <string name="biometriccompat_tf_face_help_show_face">얼굴 전체가 보이도록 하세요</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">이 기능을 사용하려면 카메라 권한이 필요합니다.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">전면 카메라가 없습니다</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">카메라 해상도가 낮습니다</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock 이 잠겼습니다. 나중에 다시 시도하세요</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock 이 영구적으로 잠겼습니다</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">이 얼굴은 이미 등록되어 있습니다</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">다른 얼굴을 등록하려면 저장된 얼굴을 하나 삭제하세요</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">얼굴이 보이지 않습니다. 휴대전화를 눈높이에 맞춰 주세요</string>
     <string name="biometriccompat_tf_face_help_camera_error">카메라 오류 (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">얼굴 카메라를 사용할 수 없습니다</string>

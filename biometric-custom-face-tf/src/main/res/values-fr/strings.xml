@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Modèles de détection du visage indisponibles</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Tag d’inscription non fourni</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biométrie non enregistrée</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Enregistrez à nouveau votre visage pour continuer.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Visage flou. Tournez-vous vers la lumière et gardez le téléphone immobile.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Faux visage détecté</string>
     <string name="biometriccompat_tf_face_help_model_retry">Visage non reconnu. Réessayez</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Trop de visages. Il ne doit y avoir qu’un seul visage</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Regardez droit devant vous</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">Trop sombre</string>
+    <string name="biometriccompat_tf_face_help_move_closer">Rapprochez-vous de la caméra</string>
+    <string name="biometriccompat_tf_face_help_center_face">Centrez votre visage pour qu’il soit entièrement visible dans le cadre</string>
+    <string name="biometriccompat_tf_face_help_show_face">Veillez à ce que votre visage reste entièrement visible</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">L’autorisation de la caméra est requise pour utiliser cette fonctionnalité.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">Pas de caméra frontale</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">Résolution de la caméra trop faible</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock est verrouillé. Réessayez plus tard</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock est verrouillé définitivement</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">Ce visage est déjà enregistré</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">Supprimez un visage enregistré avant d’en ajouter un autre</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">Impossible de voir votre visage. Tenez le téléphone à hauteur des yeux</string>
     <string name="biometriccompat_tf_face_help_camera_error">Erreur de caméra (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">La caméra faciale n’est pas disponible</string>

@@ -1,8 +1,14 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider
 
+import android.Manifest
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
@@ -13,20 +19,32 @@ import android.util.Size
 import com.google.mlkit.vision.face.FaceDetector
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
+import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.TFLiteObjectDetectionAPIModel
+import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.TensorFlowFaceUnlockManager
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
+import dev.skomlach.biometric.custom.face.tf.R
 import dev.skomlach.common.contextprovider.AndroidContext
+import dev.skomlach.common.storage.SharedPreferenceProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowCameraCharacteristics
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.lang.reflect.Proxy
+import java.util.concurrent.ConcurrentMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
@@ -72,8 +90,23 @@ class RealCameraProviderLifecycleTest {
         repeat(3) { assertFalse(baseline.failed(3)) }
     }
 
+    private fun withCameraPermission(granted: Boolean, test: () -> Unit) {
+        val app = requireNotNull(AndroidContext.appInstance)
+        val previous = app.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        fun setPermission(enabled: Boolean) {
+            if (enabled) shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+            else shadowOf(app).denyPermissions(Manifest.permission.CAMERA)
+        }
+        try {
+            setPermission(granted)
+            test()
+        } finally {
+            setPermission(previous)
+        }
+    }
+
     @Test
-    fun restoredPreviewReportsRepeatedCameraFailureAfterItsFirstAdmittedImage() {
+    fun restoredPreviewReportsRepeatedCameraFailureAfterItsFirstAdmittedImage() = withCameraPermission(true) {
         val provider = RealCameraProvider(AndroidContext.appContext)
         val handler = Handler(Looper.getMainLooper())
         val session = Shadow.newInstanceOf("android.hardware.camera2.impl.CameraCaptureSessionImpl") as CameraCaptureSession
@@ -332,18 +365,97 @@ class RealCameraProviderLifecycleTest {
     }
 
     @Test
-    fun stoppingAnUnopenedProviderPreservesAnotherOwnersCameraUse() {
-        val provider = RealCameraProvider(AndroidContext.appContext)
-        // The simulated camera service has no usable route unless the library owns a camera.
-        assertTrue(SensorPrivacyCheck.isCameraInUse())
-        SensorPrivacyCheck.notifySelfCameraOpened()
-        try {
-            provider.stop()
-            provider.stop()
-            assertFalse(SensorPrivacyCheck.isCameraInUse())
-        } finally {
-            SensorPrivacyCheck.notifySelfCameraClosed()
+    fun missingCameraDoesNotCreateOrMaskAStoredLockout() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = TensorFlowFaceUnlockManager(context)
+        val cache = ReflectionHelpers.getStaticField<ConcurrentMap<String, SharedPreferences>>(
+            SharedPreferenceProvider::class.java, "protectedPreferencesCache")
+        val namespace = TFLiteObjectDetectionAPIModel.INTEL_STORAGE_NAME
+        val prefs = context.getSharedPreferences("face-camera-lockout", Context.MODE_PRIVATE)
+        val previous = cache.put(namespace, prefs)
+        val worker = ReflectionHelpers.getStaticField<Executor>(TensorFlowFaceUnlockManager::class.java, "worker")
+        fun checkError(expected: Int, message: Int) {
+            assertEquals(expected, manager.getLockoutError())
+            val errors = mutableListOf<Pair<Int, String>>()
+            manager.authenticate(null, 0, null, object : AbstractSoftwareBiometricManager.AuthenticationCallback() {
+                override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
+                    errors += errMsgId to errString.toString()
+                }
+            }, null, null)
+            val completed = CountDownLatch(1)
+            worker.execute { completed.countDown() }
+            assertTrue(completed.await(5, TimeUnit.SECONDS))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf(expected to context.getString(message)), errors)
         }
-        assertTrue(SensorPrivacyCheck.isCameraInUse())
+        try {
+            checkError(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+                R.string.biometriccompat_tf_face_help_model_error_generic)
+            prefs.edit().putLong("lockout_end_timestamp", Long.MAX_VALUE).commit()
+            checkError(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT,
+                R.string.biometriccompat_tf_face_help_too_many_attempts_try_later)
+            prefs.edit().putInt("permanent_lockout_count", Int.MAX_VALUE).commit()
+            checkError(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT,
+                R.string.biometriccompat_tf_face_help_too_many_attempts_permanent)
+        } finally {
+            manager.closeRuntime()
+            if (previous == null) cache.remove(namespace) else cache[namespace] = previous
+        }
+    }
+
+    @Test
+    fun revokedAccessStopsOnlyTheCurrentReaderAndReportsOneTerminalError() = withCameraPermission(false) {
+        val provider = RealCameraProvider(AndroidContext.appContext)
+        val old = ImageReader.newInstance(32, 32, PixelFormat.RGBA_8888, 2)
+        val current = ImageReader.newInstance(32, 32, PixelFormat.RGBA_8888, 2)
+        val errors = mutableListOf<Int>()
+        val onError: (Int, String) -> Unit = { code, _ -> errors += code }
+        var closed = false
+        try {
+            ReflectionHelpers.setField(provider, "onError", onError)
+            ReflectionHelpers.setField(provider, "imageReader", current)
+            ReflectionHelpers.setField(provider, "imageLifetime", FrameResourceLifetime { closed = true })
+            provider.onImageAvailable(old)
+            assertFalse(closed)
+            assertTrue(errors.isEmpty())
+            provider.onImageAvailable(current)
+            provider.onImageAvailable(current)
+            assertTrue(closed)
+            assertEquals(listOf(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE), errors)
+        } finally {
+            provider.stop()
+            current.close()
+            old.close()
+        }
+    }
+
+    @Implements(CameraManager::class)
+    class BusyCamera {
+        @Implementation
+        fun getCameraIdList(): Array<String> = throw CameraAccessException(CameraAccessException.CAMERA_IN_USE)
+    }
+
+    @Test
+    @Config(sdk = [29], shadows = [BusyCamera::class])
+    fun stoppingAnUnopenedProviderPreservesAnotherOwnersCameraUse() {
+        val app = requireNotNull(AndroidContext.appInstance)
+        val original = app.getSystemService(Context.CAMERA_SERVICE)
+        val busy = RuntimeEnvironment.getApplication().getSystemService(Context.CAMERA_SERVICE)
+        shadowOf(app).setSystemService(Context.CAMERA_SERVICE, busy)
+        val provider = RealCameraProvider(AndroidContext.appContext)
+        try {
+            assertTrue(SensorPrivacyCheck.isCameraInUse())
+            SensorPrivacyCheck.notifySelfCameraOpened()
+            try {
+                provider.stop()
+                provider.stop()
+                assertFalse(SensorPrivacyCheck.isCameraInUse())
+            } finally {
+                SensorPrivacyCheck.notifySelfCameraClosed()
+            }
+            assertTrue(SensorPrivacyCheck.isCameraInUse())
+        } finally {
+            shadowOf(app).setSystemService(Context.CAMERA_SERVICE, original)
+        }
     }
 }

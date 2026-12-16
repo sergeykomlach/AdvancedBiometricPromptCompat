@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">人臉偵測模型無法使用</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">未提供註冊標籤</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">生物辨識未註冊</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">請重新註冊臉部資料以繼續。</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">臉部模糊。請面向光源，保持手機穩定。</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">偵測到偽造人臉</string>
     <string name="biometriccompat_tf_face_help_model_retry">無法辨識人臉。請再試一次</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">人臉太多。畫面中只能有一張臉</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">請直視前方</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">太暗了</string>
+    <string name="biometriccompat_tf_face_help_move_closer">請靠近相機</string>
+    <string name="biometriccompat_tf_face_help_center_face">請將臉部移到畫面中央，確保整張臉都在畫面內</string>
+    <string name="biometriccompat_tf_face_help_show_face">請確保整張臉都在畫面中</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">使用此功能需要相機權限。</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">沒有前置相機</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">相機解析度過低</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock 已鎖定。請稍後再試</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock 已永久鎖定</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">這張臉已註冊</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">請先移除一筆已儲存的臉部資料，再註冊另一張臉</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">看不到你的臉。請將手機保持在眼睛高度</string>
     <string name="biometriccompat_tf_face_help_camera_error">相機錯誤 (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">人臉相機無法使用</string>

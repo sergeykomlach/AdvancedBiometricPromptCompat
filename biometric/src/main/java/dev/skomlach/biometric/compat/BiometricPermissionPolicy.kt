@@ -47,6 +47,8 @@ internal fun shouldStopAfterPermissionDenied(
             !hasUsableRouteAfterDeniedModules
 }
 
+// These Kotlin-internal top-level functions were also callable from Java in published builds.
+// Preserve their JVM signatures for existing clients.
 internal fun isCameraSensorBlockedForPermissions(
     permissions: Collection<String>,
     isCameraBlocked: () -> Boolean

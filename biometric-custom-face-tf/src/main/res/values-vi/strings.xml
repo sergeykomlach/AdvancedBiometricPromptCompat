@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Không có mô hình phát hiện khuôn mặt</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Chưa cung cấp thẻ đăng ký</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Sinh trắc học chưa được đăng ký</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Hãy đăng ký lại khuôn mặt để tiếp tục.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Khuôn mặt bị mờ. Hãy quay mặt về phía ánh sáng và giữ yên điện thoại.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Đã phát hiện khuôn mặt giả</string>
     <string name="biometriccompat_tf_face_help_model_retry">Không nhận ra khuôn mặt. Hãy thử lại</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Có quá nhiều khuôn mặt. Chỉ được có một khuôn mặt</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Nhìn thẳng về phía trước</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">Quá tối</string>
+    <string name="biometriccompat_tf_face_help_move_closer">Di chuyển lại gần máy ảnh hơn</string>
+    <string name="biometriccompat_tf_face_help_center_face">Đưa khuôn mặt vào giữa khung hình để thấy rõ toàn bộ khuôn mặt</string>
+    <string name="biometriccompat_tf_face_help_show_face">Giữ cho toàn bộ khuôn mặt nằm trong khung hình</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">Cần quyền camera để dùng tính năng này.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">Không có camera trước</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">Độ phân giải camera thấp</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock đã bị khóa. Hãy thử lại sau</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock đã bị khóa vĩnh viễn</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">Khuôn mặt này đã được đăng ký</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">Xoá một khuôn mặt đã lưu trước khi đăng ký khuôn mặt khác</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">Không thấy khuôn mặt của bạn. Hãy giữ điện thoại ngang tầm mắt</string>
     <string name="biometriccompat_tf_face_help_camera_error">Lỗi camera (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">Không thể dùng camera khuôn mặt</string>

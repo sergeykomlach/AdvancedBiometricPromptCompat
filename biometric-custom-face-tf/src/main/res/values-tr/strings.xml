@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Yüz algılama modelleri kullanılamıyor</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Kayıt etiketi sağlanmadı</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biyometri kayıtlı değil</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Devam etmek için yüzünüzü yeniden kaydedin.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Yüz bulanık. Işığa dönün ve telefonu sabit tutun.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Sahte yüz algılandı</string>
     <string name="biometriccompat_tf_face_help_model_retry">Yüz tanınmadı. Tekrar deneyin</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Çok fazla yüz var. Yalnızca bir yüz olmalı</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Dümdüz karşıya bakın</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">Çok karanlık</string>
+    <string name="biometriccompat_tf_face_help_move_closer">Kameraya yaklaşın</string>
+    <string name="biometriccompat_tf_face_help_center_face">Yüzünüzü tamamı görünecek şekilde çerçevenin ortasına getirin</string>
+    <string name="biometriccompat_tf_face_help_show_face">Yüzünüzün tamamı görünür durumda olsun</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">Bu özelliği kullanmak için kamera izni gerekir.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">Ön kamera yok</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">Kamera çözünürlüğü düşük</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock kilitlendi. Daha sonra tekrar deneyin</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock kalıcı olarak kilitlendi</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">Bu yüz zaten kayıtlı</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">Başka bir yüz kaydetmeden önce kayıtlı yüzlerden birini silin</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">Yüzünüz görünmüyor. Telefonu göz hizasında tutun</string>
     <string name="biometriccompat_tf_face_help_camera_error">Kamera hatası (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">Yüz kamerası kullanılamıyor</string>

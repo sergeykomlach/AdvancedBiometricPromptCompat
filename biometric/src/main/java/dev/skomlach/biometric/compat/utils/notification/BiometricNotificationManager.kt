@@ -22,18 +22,16 @@ package dev.skomlach.biometric.compat.utils.notification
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.R
+import dev.skomlach.biometric.compat.utils.BiometricTitle
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.contextprovider.AndroidContext.appContext
 import dev.skomlach.common.misc.ExecutorHelper
-import dev.skomlach.common.misc.Utils
 import dev.skomlach.common.permissions.PermissionUtils
 import dev.skomlach.common.translate.LocalizationHelper
 
@@ -90,27 +88,7 @@ object BiometricNotificationManager {
         } else null
         schedule.start(types, repeatDelay, isActive) { type ->
             try {
-                val clickIntent = Intent()
-                val notif = NotificationCompat.Builder(appContext, CHANNEL_ID)
-                    .setOnlyAlertOnce(true)
-                    .setAutoCancel(true)
-                    .setLocalOnly(true)
-                    .setContentTitle(builder.getTitle())
-                    .setContentText(builder.getDescription())
-                    .setDeleteIntent(
-                        PendingIntent.getBroadcast(
-                            appContext,
-                            2,
-                            clickIntent,
-                            //Targeting U+ (version 34 and above) disallows creating or retrieving
-                            // a PendingIntent with FLAG_MUTABLE, an implicit Intent within and
-                            // without FLAG_NO_CREATE and FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT for
-                            // security reasons. To retrieve an already existing PendingIntent,
-                            // use FLAG_NO_CREATE, however, to create a new PendingIntent with an implicit Intent use FLAG_IMMUTABLE.
-                            if (Utils.isAtLeastS) PendingIntent.FLAG_IMMUTABLE else PendingIntent.FLAG_CANCEL_CURRENT
-                        )
-                    )
-                    .setSmallIcon(type.iconId).build()
+                val notif = createNotification(type)
 
                 if (canPostNotification()) {
                     try {
@@ -129,6 +107,20 @@ object BiometricNotificationManager {
             }
         }
     }
+
+    // Keep caller-supplied prompt text inside the dialog. Dismissal requires no broadcast.
+    @JvmSynthetic
+    internal fun createNotification(type: BiometricType) =
+        NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setLocalOnly(true)
+            .setContentTitle(LocalizationHelper.getLocalizedString(
+                appContext, R.string.biometriccompat_biometric_dialog_default_title
+            ))
+            .setContentText(BiometricTitle.getRelevantTitle(appContext, setOf(type)))
+            .setSmallIcon(type.iconId)
+            .build()
 
     fun dismissAll() {
         schedule.cancelAll()

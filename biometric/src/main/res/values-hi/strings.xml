@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">स्क्रीन लॉक इस्तेमाल करने से पहले, सेटिंग में जाकर ऐसी सुलभता सेवाएँ बंद करें जिन पर भरोसा नहीं है।</string>
+    <string name="biometriccompat_open_accessibility_settings">सुलभता सेटिंग</string>
     <string name="biometriccompat_use_devicecredentials">बायोमेट्रिक सेंसर अभी उपलब्ध नहीं हैं।\nअपनी पहचान की पुष्टि करने के लिए कृपया अपना PIN, पैटर्न या डिवाइस पासवर्ड इस्तेमाल करें।</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\nचेतावनी: %2$s एक्सेसिबिलिटी सेवाओं में से एक की सुरक्षा सत्यापित नहीं कर सका। यह आपका PIN, पैटर्न या डिवाइस पासवर्ड रिकॉर्ड कर सकता है।\nकेवल तभी आगे बढ़ें जब आपको पूरी तरह यकीन हो कि आपकी कार्रवाई सुरक्षित है।</string>
     <string name="biometriccompat_widegamut_error">वर्तमान स्क्रीन सेटिंग्स ऑप्टिकल सेंसर को सही तरह से काम करने से रोकती हैं</string>
@@ -38,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">यह बायोमेट्रिक तरीका इस सुरक्षित कार्रवाई को पूरा नहीं कर सकता</string>
     <string name="biometriccompat_activity_destroyed_error">ऐक्टिविटी नष्ट होने के कारण बायोमेट्रिक प्रमाणीकरण बाधित हो गया</string>
     <string name="biometriccompat_internal_error">आंतरिक बायोमेट्रिक त्रुटि हुई</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">डिवाइस माइक्रोफ़ोन अनब्लॉक करें</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">डिवाइस कैमरा अनब्लॉक करें</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">माइक्रोफ़ोन का ऐक्सेस ब्लॉक है</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">कैमरे का ऐक्सेस ब्लॉक है</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">अनब्लॉक करें</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">Face Unlock का उपयोग करने के लिए सेटिंग्स &gt; गोपनीयता में <b>कैमरा एक्सेस</b> चालू करें</string>
     <string name="biometriccompat_face_error_canceled">चेहरे की प्रक्रिया रद्द की गई।</string>
@@ -114,7 +116,12 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">चेहरा ढकने वाली चीज़ पाई गई। आपका चेहरा पूरी तरह दिखाई देना चाहिए।</string>
     <string name="biometriccompat_use_screen_lock_label">स्क्रीन लॉक का उपयोग करें</string>
+    <string name="biometriccompat_verify_another_way">किसी और तरीके से पुष्टि करें</string>
+    <string name="biometriccompat_verify_another_way_title">किसी और तरीके से पुष्टि करें</string>
+    <string name="biometriccompat_fallback_back">वापस जाएँ</string>
     <string name="biometriccompat_screen_lock_prompt_message">जारी रखने के लिए अपना स्क्रीन लॉक दर्ज करें</string>
+    <string name="biometriccompat_reenrollment_credentials_title">अपने स्क्रीन लॉक की पुष्टि करें</string>
+    <string name="biometriccompat_reenrollment_credentials_message">बायोमेट्रिक डेटा दोबारा रजिस्टर करने से पहले, अपने डिवाइस का पिन, पैटर्न या पासवर्ड इस्तेमाल करें।</string>
     <string name="biometriccompat_fingerprint_error_lockout">बहुत अधिक प्रयास। कृपया बाद में फिर से कोशिश करें।</string>
     <string name="biometriccompat_fingerprint_not_recognized">पहचाना नहीं गया</string>
     <string name="biometriccompat_modality_unverifiable">यह सिस्टम API अनुरोधित बायोमेट्रिक सेंसर की पुष्टि नहीं कर सकता। कोई भी बायोमेट्रिक तरीका या समर्थित सेंसर-विशिष्ट API चुनें।</string>

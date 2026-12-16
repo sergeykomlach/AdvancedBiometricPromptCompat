@@ -31,7 +31,7 @@
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Дивіться прямо перед собою</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">Поверніться обличчям до світла</string>
     <string name="biometriccompat_tf_face_help_move_closer">Наблизьтеся до камери</string>
-    <string name="biometriccompat_tf_face_help_center_face">Відсуньте телефон і розмістіть обличчя по центру</string>
+    <string name="biometriccompat_tf_face_help_center_face">Розмістіть обличчя по центру кадру, щоб його було видно повністю</string>
     <string name="biometriccompat_tf_face_help_show_face">Покажіть обличчя повністю</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">Для використання цієї функції потрібен дозвіл на камеру.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">Немає фронтальної камери</string>
@@ -41,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock заблоковано. Спробуйте пізніше</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock заблоковано назавжди</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">Це обличчя вже зареєстровано</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">Видаліть одне зі збережених облич перед реєстрацією нового</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">Не видно вашого обличчя. Тримайте телефон на рівні очей</string>
     <string name="biometriccompat_tf_face_help_camera_error">Помилка камери (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">Камера для розпізнавання обличчя недоступна</string>

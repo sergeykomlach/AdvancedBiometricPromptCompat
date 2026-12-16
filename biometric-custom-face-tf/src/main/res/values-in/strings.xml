@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Model deteksi wajah tidak tersedia</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Tag pendaftaran tidak diberikan</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometrik belum terdaftar</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Daftarkan ulang wajah Anda untuk melanjutkan.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Wajah buram. Hadap ke arah cahaya dan pegang ponsel dengan stabil.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Wajah palsu terdeteksi</string>
     <string name="biometriccompat_tf_face_help_model_retry">Wajah tidak dikenali. Coba lagi</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Terlalu banyak wajah. Hanya boleh ada satu wajah</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Lihat lurus ke depan</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">Terlalu gelap</string>
+    <string name="biometriccompat_tf_face_help_move_closer">Mendekatlah ke kamera</string>
+    <string name="biometriccompat_tf_face_help_center_face">Posisikan wajah di tengah bingkai agar terlihat sepenuhnya</string>
+    <string name="biometriccompat_tf_face_help_show_face">Pastikan seluruh wajah tetap terlihat</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">Izin kamera diperlukan untuk menggunakan fitur ini.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">Tidak ada kamera depan</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">Resolusi kamera rendah</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock terkunci. Coba lagi nanti</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock terkunci permanen</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">Wajah ini sudah terdaftar</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">Hapus satu wajah yang tersimpan sebelum mendaftarkan wajah lain</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">Wajah Anda tidak terlihat. Pegang ponsel setinggi mata</string>
     <string name="biometriccompat_tf_face_help_camera_error">Kesalahan kamera (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">Kamera wajah tidak tersedia</string>

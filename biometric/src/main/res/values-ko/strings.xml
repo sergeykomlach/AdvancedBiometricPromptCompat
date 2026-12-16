@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">화면 잠금을 사용하기 전에 설정에서 신뢰할 수 없는 접근성 서비스를 사용 중지하세요.</string>
+    <string name="biometriccompat_open_accessibility_settings">접근성 설정</string>
     <string name="biometriccompat_use_devicecredentials">생체 인식 센서를 지금 사용할 수 없습니다.\n본인 확인을 위해 PIN, 패턴 또는 기기 비밀번호를 사용하세요.</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\n경고: %2$s에서 접근성 서비스 중 하나의 보안을 확인할 수 없습니다. PIN, 패턴 또는 기기 비밀번호를 기록할 수 있습니다.\n동작이 안전하다고 완전히 확신하는 경우에만 계속하세요.</string>
     <string name="biometriccompat_widegamut_error">현재 화면 설정으로 인해 광학 센서가 제대로 작동하지 않습니다</string>
@@ -38,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">이 생체 인증 방법은 이 보안 작업을 완료할 수 없습니다</string>
     <string name="biometriccompat_activity_destroyed_error">액티비티가 종료되어 생체 인증이 중단되었습니다</string>
     <string name="biometriccompat_internal_error">내부 생체 인식 오류가 발생했습니다</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">기기 마이크 차단 해제</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">기기 카메라 차단 해제</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">마이크 액세스가 차단되었습니다</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">카메라 액세스가 차단되었습니다</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">차단 해제</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">Face Unlock을 사용하려면 설정 &gt; 개인정보 보호에서 <b>카메라 액세스</b>를 켜세요</string>
     <string name="biometriccompat_face_error_canceled">얼굴 작업이 취소되었습니다.</string>
@@ -114,7 +116,12 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">얼굴 가림이 감지되었습니다. 얼굴이 완전히 보여야 합니다.</string>
     <string name="biometriccompat_use_screen_lock_label">화면 잠금 사용</string>
+    <string name="biometriccompat_verify_another_way">다른 방법으로 인증</string>
+    <string name="biometriccompat_verify_another_way_title">다른 방법으로 인증</string>
+    <string name="biometriccompat_fallback_back">뒤로</string>
     <string name="biometriccompat_screen_lock_prompt_message">계속하려면 화면 잠금을 입력하세요</string>
+    <string name="biometriccompat_reenrollment_credentials_title">화면 잠금 확인</string>
+    <string name="biometriccompat_reenrollment_credentials_message">생체 정보를 다시 등록하기 전에 기기의 PIN, 패턴 또는 비밀번호로 인증하세요.</string>
     <string name="biometriccompat_fingerprint_error_lockout">시도 횟수가 너무 많습니다. 나중에 다시 시도하세요.</string>
     <string name="biometriccompat_fingerprint_not_recognized">인식되지 않음</string>
     <string name="biometriccompat_modality_unverifiable">이 시스템 API는 요청된 생체 인식 센서를 확인할 수 없습니다. 모든 생체 인식 방식 또는 지원되는 센서 전용 API를 선택하세요.</string>

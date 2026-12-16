@@ -1,15 +1,14 @@
 param(
-    [string]$RepoRoot = (Get-Location).Path
-)
-
-$modules = @(
-    "app",
-    "common",
-    "biometric",
-    "biometric-custom-behavior",
-    "biometric-custom-face-tf",
-    "biometric-custom-voice",
-    "biometric-zkfinger"
+    [string]$RepoRoot = (Get-Location).Path,
+    [string[]]$Modules = @(
+        "app",
+        "common",
+        "biometric",
+        "biometric-custom-behavior",
+        "biometric-custom-face-tf",
+        "biometric-custom-voice",
+        "biometric-zkfinger"
+    )
 )
 
 $expectedLocaleDirs = @(
@@ -48,7 +47,7 @@ function Get-PlaceholderSet([string]$value) {
 
 $errors = New-Object System.Collections.Generic.List[string]
 
-foreach ($module in $modules) {
+foreach ($module in $Modules) {
     $baseFile = Join-Path $RepoRoot "$module\src\main\res\values\strings.xml"
     if (-not (Test-Path -LiteralPath $baseFile)) {
         $errors.Add("Missing base strings file: $baseFile")
@@ -59,7 +58,11 @@ foreach ($module in $modules) {
     $baseKeys = @($baseNodes | ForEach-Object { $_.name })
 
     foreach ($localeDir in $expectedLocaleDirs) {
-        $localeFile = Join-Path $RepoRoot "$module\src\main\res\$localeDir\strings.xml"
+        # Android resolves Indonesian as "in". Other modules still use the "id" folder.
+        $folder = if ($localeDir -eq "values-id" -and $module -in @("biometric", "biometric-custom-face-tf")) {
+            "values-in"
+        } else { $localeDir }
+        $localeFile = Join-Path $RepoRoot "$module\src\main\res\$folder\strings.xml"
         if (-not (Test-Path -LiteralPath $localeFile)) {
             $errors.Add("Missing locale file: $localeFile")
             continue

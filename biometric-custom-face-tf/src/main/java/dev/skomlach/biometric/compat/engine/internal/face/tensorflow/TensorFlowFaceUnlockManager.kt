@@ -335,15 +335,10 @@ class TensorFlowFaceUnlockManager(
         this.frameProvider = provider
     }
 
-    private fun checkLockoutState(hardwareSupported: Boolean = frameProvider.isHardwareSupported()): Int? {
-        if (!hardwareSupported) {
-            return CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
-        }
+    private fun storedLockoutError(): Int? = getStoredLockoutError(facePreferences, lockoutPolicy)
 
-        return getStoredLockoutError(facePreferences, lockoutPolicy)
-    }
-
-    override fun getLockoutError(): Int? = checkLockoutState()
+    override fun getLockoutError(): Int? = storedLockoutError()
+        ?: if (frameProvider.isHardwareSupported()) null else CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE
 
     private fun recordAttemptAndStopIfLocked(): Boolean {
         val lockout = commitSessionState {
@@ -693,12 +688,20 @@ class TensorFlowFaceUnlockManager(
         consecutiveMatchCounter = 0
         lastMatchedId = null
 
+        storedLockoutError()?.let { error ->
+            onAuthenticationError(error, lockoutMessage(error))
+            return
+        }
         val camera = provider as? RealCameraProvider
         val captureSource = camera?.selectCaptureCamera()
         val hardwareSupported = if (camera != null) captureSource != null else provider.isHardwareSupported()
-        val lockoutError = checkLockoutState(hardwareSupported)
-        if (lockoutError != null) {
-            onAuthenticationError(lockoutError, lockoutMessage(lockoutError))
+        if (!hardwareSupported) {
+            // Discovery can also fail on busy, restricted or disconnected cameras.
+            val reason = if (camera != null && SensorPrivacyCheck.isCameraBlocked()) {
+                R.string.biometriccompat_tf_face_help_model_camera_disabled
+            } else R.string.biometriccompat_tf_face_help_model_error_generic
+            onAuthenticationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+                LocalizationHelper.getLocalizedString(context, reason))
             return
         }
 
@@ -741,7 +744,7 @@ class TensorFlowFaceUnlockManager(
 
             TensorFlowFacePreflightIssue.CAMERA_BLOCKED -> {
                 onAuthenticationError(
-                    CUSTOM_BIOMETRIC_ERROR_HW_NOT_PRESENT,
+                    CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
                     LocalizationHelper.getLocalizedString(
                         context,
                         R.string.biometriccompat_tf_face_help_model_camera_disabled
@@ -753,10 +756,10 @@ class TensorFlowFaceUnlockManager(
 
             TensorFlowFacePreflightIssue.CAMERA_IN_USE -> {
                 onAuthenticationError(
-                    CUSTOM_BIOMETRIC_ERROR_LOCKOUT,
+                    CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
                     LocalizationHelper.getLocalizedString(
                         context,
-                        R.string.biometriccompat_tf_face_help_model_camera_locked_out
+                        R.string.biometriccompat_tf_face_help_model_error_generic
                     )
                 )
                 stopAuthentication()
@@ -1068,9 +1071,11 @@ class TensorFlowFaceUnlockManager(
 
     private fun lockoutMessage(error: Int): String = LocalizationHelper.getLocalizedString(
         context,
-        if (error == CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT)
-            R.string.biometriccompat_tf_face_help_too_many_attempts_permanent
-        else R.string.biometriccompat_tf_face_help_too_many_attempts_try_later
+        when (error) {
+            CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT -> R.string.biometriccompat_tf_face_help_too_many_attempts_permanent
+            CUSTOM_BIOMETRIC_ERROR_LOCKOUT -> R.string.biometriccompat_tf_face_help_too_many_attempts_try_later
+            else -> R.string.biometriccompat_tf_face_help_model_not_available
+        }
     )
 
     private fun handleMismatch(distance: Float) {

@@ -23,12 +23,16 @@
     <string name="biometriccompat_tf_face_help_model_not_available">Modelli di rilevamento del volto non disponibili</string>
     <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Tag di registrazione non fornito</string>
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometria non registrata</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Registra di nuovo il tuo volto per continuare.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Volto sfocato. Rivolgiti verso la luce e tieni fermo il telefono.</string>
     <string name="biometriccompat_tf_face_help_model_fake_face_detected">Volto falso rilevato</string>
     <string name="biometriccompat_tf_face_help_model_retry">Volto non riconosciuto. Riprova</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Troppi volti. Deve esserci un solo volto</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Guarda dritto davanti a te</string>
     <string name="biometriccompat_tf_face_help_model_too_dark">Troppo scuro</string>
+    <string name="biometriccompat_tf_face_help_move_closer">Avvicinati alla fotocamera</string>
+    <string name="biometriccompat_tf_face_help_center_face">Centra il volto in modo che sia visibile per intero nell’inquadratura</string>
+    <string name="biometriccompat_tf_face_help_show_face">Mantieni visibile tutto il volto</string>
     <string name="biometriccompat_tf_face_help_model_no_camera_permissions">Per usare questa funzione è necessaria l’autorizzazione della fotocamera.</string>
     <string name="biometriccompat_tf_face_help_model_no_front_camera">Nessuna fotocamera frontale</string>
     <string name="biometriccompat_tf_face_help_model_camera_low_res">Risoluzione della fotocamera bassa</string>
@@ -37,6 +41,7 @@
     <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Face Unlock è bloccato. Riprova più tardi</string>
     <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Face Unlock è bloccato in modo permanente</string>
     <string name="biometriccompat_tf_face_help_model_already_registered">Questo volto è già registrato</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">Rimuovi un volto salvato prima di registrarne un altro</string>
     <string name="biometriccompat_tf_face_help_model_not_detected">Impossibile vedere il tuo volto. Tieni il telefono all’altezza degli occhi</string>
     <string name="biometriccompat_tf_face_help_camera_error">Errore della fotocamera (%1$d)</string>
     <string name="biometriccompat_tf_face_help_model_error_generic">La fotocamera per il volto non è disponibile</string>

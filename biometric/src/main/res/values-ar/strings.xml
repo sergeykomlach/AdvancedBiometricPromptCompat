@@ -18,6 +18,8 @@
   ~   limitations under the License.
   -->
 <resources>
+    <string name="biometriccompat_untrusted_a11y_settings">أوقِف خدمات تسهيل الاستخدام غير الموثوق بها في الإعدادات قبل استخدام قفل الشاشة.</string>
+    <string name="biometriccompat_open_accessibility_settings">إعدادات تسهيل الاستخدام</string>
     <string name="biometriccompat_use_devicecredentials">أجهزة الاستشعار الحيوية غير متاحة الآن.\nيُرجى استخدام رقم PIN أو النمط أو كلمة مرور الجهاز لتأكيد هويتك.</string>
     <string name="biometriccompat_untrusted_a11y">%1$s\n\nتحذير: لم يتمكن %2$s من التحقق من أمان إحدى خدمات إمكانية الوصول. قد تسجل رقم PIN أو النمط أو كلمة مرور الجهاز.\nلا تتابع إلا إذا كنت متأكدًا تمامًا من أن إجراءاتك آمنة.</string>
     <string name="biometriccompat_widegamut_error">تمنع إعدادات الشاشة الحالية المستشعر البصري من العمل بشكل صحيح</string>
@@ -38,8 +40,8 @@
     <string name="biometriccompat_software_hardware_backed_crypto_unsupported">لا يمكن لطريقة القياسات الحيوية هذه إكمال هذا الإجراء الآمن</string>
     <string name="biometriccompat_activity_destroyed_error">تمت مقاطعة المصادقة الحيوية لأنه تم تدمير الشاشة الحالية</string>
     <string name="biometriccompat_internal_error">حدث خطأ حيوي داخلي</string>
-    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">إلغاء حظر ميكروفون الجهاز</string>
-    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">إلغاء حظر كاميرا الجهاز</string>
+    <string name="biometriccompat_sensor_privacy_start_use_mic_notification_content_title">تم حظر الوصول إلى الميكروفون</string>
+    <string name="biometriccompat_sensor_privacy_start_use_camera_notification_content_title">تم حظر الوصول إلى الكاميرا</string>
     <string name="biometriccompat_sensor_privacy_start_use_dialog_turn_on_button">إلغاء الحظر</string>
     <string name="biometriccompat_face_sensor_privacy_enabled">لاستخدام Face Unlock، فعّل <b>الوصول إلى الكاميرا</b> في الإعدادات &gt; الخصوصية</string>
     <string name="biometriccompat_face_error_canceled">تم إلغاء عملية الوجه.</string>
@@ -114,7 +116,12 @@
     <!-- Message shown during acquisition when a mouth covering was detected [CHAR LIMIT=100] -->
     <string name="biometriccompat_face_acquired_mouth_covering_detected_alt">تم اكتشاف غطاء للوجه. يجب أن يكون وجهك مرئيًا بالكامل.</string>
     <string name="biometriccompat_use_screen_lock_label">استخدم قفل الشاشة</string>
+    <string name="biometriccompat_verify_another_way">التحقّق بطريقة أخرى</string>
+    <string name="biometriccompat_verify_another_way_title">التحقّق بطريقة أخرى</string>
+    <string name="biometriccompat_fallback_back">رجوع</string>
     <string name="biometriccompat_screen_lock_prompt_message">أدخل قفل الشاشة للمتابعة</string>
+    <string name="biometriccompat_reenrollment_credentials_title">تأكيد قفل الشاشة</string>
+    <string name="biometriccompat_reenrollment_credentials_message">استخدم رقم التعريف الشخصي للجهاز أو النقش أو كلمة المرور قبل تسجيل بيانات المقاييس الحيوية من جديد.</string>
     <string name="biometriccompat_fingerprint_error_lockout">محاولات كثيرة جدًا. يُرجى المحاولة مرة أخرى لاحقًا.</string>
     <string name="biometriccompat_fingerprint_not_recognized">غير معروف</string>
     <string name="biometriccompat_modality_unverifiable">لا يمكن لواجهة برمجة تطبيقات النظام هذه التحقق من مستشعر المقاييس الحيوية المطلوب. اختر أي طريقة بيومترية أو واجهة مدعومة خاصة بالمستشعر.</string>
