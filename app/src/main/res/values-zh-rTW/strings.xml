@@ -10,6 +10,7 @@
     <string name="hello_first_fragment">你好，第一個片段</string>
     <string name="hello_second_fragment">你好，第二個片段。Arg: %1$s</string>
     <string name="initialization_in_progress">初始化進行中...</string>
+    <string name="retry_biometric_check">重新檢查</string>
     <string name="changes_applied">變更已套用</string>
     <string name="network_status">網路：%1$s\n%2$s</string>
     <string name="looking_for_apis">正在尋找 API</string>

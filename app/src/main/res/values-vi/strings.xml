@@ -10,6 +10,7 @@
     <string name="hello_first_fragment">Xin chào mảnh đầu tiên</string>
     <string name="hello_second_fragment">Xin chào mảnh thứ hai. Arg: %1$s</string>
     <string name="initialization_in_progress">Đang khởi tạo...</string>
+    <string name="retry_biometric_check">Kiểm tra lại</string>
     <string name="changes_applied">Đã áp dụng thay đổi</string>
     <string name="network_status">Mạng: %1$s\n%2$s</string>
     <string name="looking_for_apis">Đang tìm API</string>

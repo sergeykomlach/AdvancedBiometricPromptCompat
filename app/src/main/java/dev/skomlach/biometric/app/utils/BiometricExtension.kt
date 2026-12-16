@@ -19,15 +19,26 @@
 
 package dev.skomlach.biometric.app.utils
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbManager
+import android.view.View
+import android.view.ViewTreeObserver
+import android.widget.Button
 import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import dev.skomlach.biometric.app.R
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
@@ -43,12 +54,173 @@ import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.contextprovider.getFixedContext
 import dev.skomlach.common.storage.SharedPreferenceProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import dev.skomlach.biometric.compat.R as BiometricR
 
 private val testString = "Test data"
 private val cryptoTests = HashMap<BiometricAuthRequest, CryptoTest>()
+
+private const val REQUEST_LOAD_TIMEOUT_MS = 5_000L
+private val requestDispatcher = Dispatchers.IO.limitedParallelism(1)
+
+internal fun Fragment.bindBiometricRequests(
+    buttons: LinearLayout,
+    isRegister: Boolean,
+    isInitialized: () -> Boolean = { BiometricPromptCompat.isInitialized },
+    readRequests: () -> List<BiometricAuthRequest> = { BiometricPromptCompat.getAvailableAuthRequests() },
+    onLoaded: () -> Unit
+) {
+    val owner = viewLifecycleOwner
+    val refresh = Channel<Unit>(Channel.CONFLATED)
+    // Release the Activity's registrations synchronously, even if a vendor call is still running.
+    owner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+        private var registered = false
+        private var observer: ViewTreeObserver? = null
+        private val focus = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            // Quick Settings can take window focus without pausing the activity.
+            if (focused) refresh.trySend(Unit)
+        }
+        private val usbChanges = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                // Only a refresh signal. The provider verifies device identity and policy.
+                if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED ||
+                    intent.action == UsbManager.ACTION_USB_DEVICE_DETACHED
+                ) refresh.trySend(Unit)
+            }
+        }
+
+        override fun onResume(owner: LifecycleOwner) {
+            observer = buttons.viewTreeObserver.also { it.addOnWindowFocusChangeListener(focus) }
+            val filter = IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED).apply {
+                addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            }
+            try {
+                ContextCompat.registerReceiver(buttons.context, usbChanges, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+                registered = true
+            } catch (_: SecurityException) {
+                // Window focus and resume still recheck USB on restricted devices.
+            }
+            refresh.trySend(Unit)
+        }
+
+        override fun onPause(owner: LifecycleOwner) {
+            // Android merges a view's pre-attachment observer into the window's observer.
+            val current = observer?.takeIf { it.isAlive } ?: buttons.viewTreeObserver
+            current.removeOnWindowFocusChangeListener(focus)
+            observer = null
+            if (registered) {
+                buttons.context.unregisterReceiver(usbChanges)
+                registered = false
+            }
+        }
+
+        override fun onDestroy(owner: LifecycleOwner) {
+            refresh.close()
+        }
+    })
+
+    owner.lifecycleScope.launch {
+        var displayed: List<BiometricAuthRequest>? = null
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            for (signal in refresh) {
+                if (displayed == null) buttons.showRequestStatus(R.string.initialization_in_progress)
+                var error = BiometricR.string.biometriccompat_long_init_error
+                val requests = try {
+                    owner.loadRequests(refresh, isInitialized, readRequests)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = BiometricR.string.biometriccompat_api_disabled_error
+                    null
+                }
+                if (requests != null && requests == displayed) continue
+                if (requests.isNullOrEmpty()) {
+                    refresh.tryReceive()
+                    if (requests != null) error = BiometricR.string.biometriccompat_api_disabled_error
+                    buttons.showRequestStatus(error) {
+                        displayed = null
+                        refresh.trySend(Unit)
+                    }
+                } else {
+                    updateBiometricButtons(buttons, requests, isRegister)
+                }
+                if (requests != null && displayed == null) onLoaded()
+                displayed = requests
+            }
+        }
+    }
+}
+
+private suspend fun LifecycleOwner.loadRequests(
+    refresh: Channel<Unit>,
+    isInitialized: () -> Boolean,
+    readRequests: () -> List<BiometricAuthRequest>
+): List<BiometricAuthRequest>? = withTimeoutOrNull(REQUEST_LOAD_TIMEOUT_MS) {
+    while (!isInitialized()) delay(100)
+    // Changes before a read are covered by that read. Later changes invalidate its result
+    // without extending the original deadline.
+    refresh.tryReceive()
+    var requests: List<BiometricAuthRequest>
+    do {
+        // A synchronous OEM call may ignore cancellation. Bound the UI wait independently.
+        val read = lifecycleScope.async(requestDispatcher) { readRequests() }
+        try {
+            requests = read.await()
+        } finally {
+            read.cancel()
+        }
+    } while (refresh.tryReceive().isSuccess)
+    requests
+}
+
+private fun LinearLayout.showRequestStatus(message: Int, retry: (() -> Unit)? = null) {
+    removeAllViews()
+    addView(TextView(context).apply {
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        setText(message)
+    })
+    if (retry != null) addView(Button(context).apply {
+        setText(R.string.retry_biometric_check)
+        setOnClickListener { retry() }
+    })
+}
+
+private fun Fragment.updateBiometricButtons(
+    buttons: LinearLayout,
+    requests: List<BiometricAuthRequest>,
+    isRegister: Boolean
+) {
+    // Requests are sorted. Keep surviving buttons attached to preserve keyboard and accessibility focus.
+    for (index in buttons.childCount - 1 downTo 0) {
+        val request = buttons.getChildAt(index).tag as? BiometricAuthRequest
+        if (request == null || request !in requests) buttons.removeViewAt(index)
+    }
+    requests.forEachIndexed { index, request ->
+        if (buttons.getChildAt(index)?.tag == request) return@forEachIndexed
+        val row = layoutInflater.inflate(R.layout.button, buttons, false)
+        row.tag = request
+        val button = row.findViewById<Button>(R.id.button)
+        button.text = "${request.api}/${request.type}"
+        button.setOnClickListener {
+            val preferences = SharedPreferenceProvider.getPreferences("app_settings")
+            startBiometric(
+                request,
+                preferences.getBoolean("silent", false),
+                preferences.getBoolean("crypto", false),
+                preferences.getBoolean("allowDeviceCredentials", true),
+                isRegister
+            )
+        }
+        buttons.addView(row, index)
+    }
+}
 
 internal fun Fragment.bindDeviceCredentials(checkbox: CheckBox) {
     viewLifecycleOwner.lifecycleScope.launch {

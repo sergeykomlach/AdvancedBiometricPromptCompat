@@ -10,6 +10,7 @@
     <string name="hello_first_fragment">Hallo eerste fragment</string>
     <string name="hello_second_fragment">Hallo tweede fragment. Arg: %1$s</string>
     <string name="initialization_in_progress">Initialisatie wordt uitgevoerd...</string>
+    <string name="retry_biometric_check">Opnieuw controleren</string>
     <string name="changes_applied">Wijzigingen toegepast</string>
     <string name="network_status">Netwerk: %1$s\n%2$s</string>
     <string name="looking_for_apis">API’s zoeken</string>

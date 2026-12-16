@@ -10,6 +10,7 @@
     <string name="hello_first_fragment">Halo fragmen pertama</string>
     <string name="hello_second_fragment">Halo fragmen kedua. Arg: %1$s</string>
     <string name="initialization_in_progress">Inisialisasi sedang berlangsung...</string>
+    <string name="retry_biometric_check">Periksa lagi</string>
     <string name="changes_applied">Perubahan diterapkan</string>
     <string name="network_status">Jaringan: %1$s\n%2$s</string>
     <string name="looking_for_apis">Mencari API</string>

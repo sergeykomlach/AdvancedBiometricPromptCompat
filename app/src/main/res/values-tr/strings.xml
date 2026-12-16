@@ -10,6 +10,7 @@
     <string name="hello_first_fragment">Merhaba ilk parça</string>
     <string name="hello_second_fragment">Merhaba ikinci parça. Arg: %1$s</string>
     <string name="initialization_in_progress">Başlatılıyor...</string>
+    <string name="retry_biometric_check">Tekrar kontrol et</string>
     <string name="changes_applied">Değişiklikler uygulandı</string>
     <string name="network_status">Ağ: %1$s\n%2$s</string>
     <string name="looking_for_apis">API’ler aranıyor</string>

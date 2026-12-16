@@ -36,6 +36,7 @@
     <string name="crypto_data_encryption">Crypto (Data Encryption)</string>
     <string name="allow_device_credentials">Allow device credentials</string>
     <string name="initialization_in_progress">Initialization in progress...</string>
+    <string name="retry_biometric_check">Check again</string>
     <string name="changes_applied">Changes applied</string>
     <string name="network_status">Network: %1$s\n%2$s</string>
     <string name="looking_for_apis">Looking for APIs</string>

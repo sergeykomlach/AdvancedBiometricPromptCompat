@@ -26,16 +26,14 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.CheckBox
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.DialogFragment
+import dev.skomlach.biometric.app.utils.bindBiometricRequests
 import dev.skomlach.biometric.app.utils.bindDeviceCredentials
-import dev.skomlach.biometric.app.utils.startBiometric
 import dev.skomlach.common.blur.BlurUtil
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.device.DeviceInfo
@@ -46,7 +44,6 @@ import dev.skomlach.common.storage.SharedPreferenceProvider
 
 
 class AppCompactBaseDialogFragment : DialogFragment() {
-    private var initListener: App.OnInitFinished? = null
     private var networkListener: Connection.NetworkListener? = null
     private var blurBackgroundView: ImageView? = null
     private var blurScrimView: View? = null
@@ -71,22 +68,8 @@ class AppCompactBaseDialogFragment : DialogFragment() {
         )
         installBlurBackground(view)
 
-        val buttonsList = view.findViewById<LinearLayout>(R.id.buttons_list)
         view.findViewById<LinearLayout>(R.id.buttons).visibility = View.GONE
         view.findViewById<CheckBox>(R.id.checkboxFullscreen).visibility = View.GONE
-        if (!App.isReady) {
-            initListener = object : App.OnInitFinished {
-                override fun onFinished() {
-                    initListener = null
-                    fillList(inflater, buttonsList)
-                    checkDeviceInfo()
-                }
-            }
-            initListener?.let(App.onInitListeners::add)
-        } else {
-            fillList(inflater, buttonsList)
-            checkDeviceInfo()
-        }
         view.findViewById<CheckBox>(R.id.checkboxWindowSecure).isChecked =
             SharedPreferenceProvider.getPreferences("app_settings")
                 .getBoolean("checkboxWindowSecure", false)
@@ -142,28 +125,6 @@ class AppCompactBaseDialogFragment : DialogFragment() {
         })
     }
 
-    private fun fillList(inflater: LayoutInflater, buttonsList: LinearLayout) {
-        buttonsList.removeAllViews()
-        for (authRequest in App.authRequestList) {
-            val container: FrameLayout =
-                inflater.inflate(R.layout.button, buttonsList, false) as FrameLayout
-            val button = container.findViewById<Button>(R.id.button)
-            button.text = "${authRequest.api}/${authRequest.type}"
-            button.setOnClickListener {
-                startBiometric(
-                    authRequest,
-                    SharedPreferenceProvider.getPreferences("app_settings")
-                        .getBoolean("silent", false),
-                    SharedPreferenceProvider.getPreferences("app_settings")
-                        .getBoolean("crypto", false),
-                    SharedPreferenceProvider.getPreferences("app_settings")
-                        .getBoolean("allowDeviceCredentials", true), true
-                )
-            }
-            buttonsList.addView(container)
-        }
-    }
-
     private fun installBlurBackground(root: View) {
         val rootGroup = root as? ViewGroup ?: return
         val context = root.context
@@ -210,7 +171,8 @@ class AppCompactBaseDialogFragment : DialogFragment() {
         view: View,
         savedInstanceState: Bundle?
     ) {
-        // 3.
+        super.onViewCreated(view, savedInstanceState)
+        bindBiometricRequests(view.findViewById(R.id.buttons_list), isRegister = true, onLoaded = ::checkDeviceInfo)
         requireDialog().window?.setWindowAnimations(
             R.style.DialogAnimation
         )
@@ -222,10 +184,6 @@ class AppCompactBaseDialogFragment : DialogFragment() {
     }
 
     override fun onDestroyView() {
-        initListener?.let {
-            App.onInitListeners.remove(it)
-            initListener = null
-        }
         networkListener?.let {
             Connection.removeNetworkListener(it)
             networkListener = null

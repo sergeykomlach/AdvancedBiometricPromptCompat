@@ -28,6 +28,7 @@
   <string name="hello_first_fragment">Hello first fragment</string>
   <string name="hello_second_fragment">Hello second fragment. Arg: %1$s</string>
   <string name="initialization_in_progress">Initialization in progress...</string>
+  <string name="retry_biometric_check">Check again</string>
   <string name="changes_applied">Changes applied</string>
   <string name="network_status">Network: %1$s\n%2$s</string>
   <string name="looking_for_apis">Looking for APIs</string>

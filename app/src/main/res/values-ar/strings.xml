@@ -10,6 +10,7 @@
     <string name="hello_first_fragment">مرحبًا، الجزء الأول</string>
     <string name="hello_second_fragment">مرحبًا، الجزء الثاني. Arg: %1$s</string>
     <string name="initialization_in_progress">جارٍ التهيئة...</string>
+    <string name="retry_biometric_check">إعادة التحقق</string>
     <string name="changes_applied">تم تطبيق التغييرات</string>
     <string name="network_status">الشبكة: %1$s\n%2$s</string>
     <string name="looking_for_apis">جارٍ البحث عن واجهات API</string>

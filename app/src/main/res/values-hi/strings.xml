@@ -10,6 +10,7 @@
     <string name="hello_first_fragment">नमस्ते पहला फ़्रैगमेंट</string>
     <string name="hello_second_fragment">नमस्ते दूसरा फ़्रैगमेंट। Arg: %1$s</string>
     <string name="initialization_in_progress">प्रारंभ किया जा रहा है...</string>
+    <string name="retry_biometric_check">फिर से जाँचें</string>
     <string name="changes_applied">परिवर्तन लागू किए गए</string>
     <string name="network_status">नेटवर्क: %1$s\n%2$s</string>
     <string name="looking_for_apis">API खोजे जा रहे हैं</string>

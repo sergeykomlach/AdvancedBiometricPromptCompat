@@ -20,19 +20,15 @@
 package dev.skomlach.biometric.app
 
 //import com.readystatesoftware.chuck.Chuck
-import android.app.ProgressDialog
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import dev.skomlach.biometric.app.databinding.FragmentFirstBinding
+import dev.skomlach.biometric.app.utils.bindBiometricRequests
 import dev.skomlach.biometric.app.utils.bindDeviceCredentials
-import dev.skomlach.biometric.app.utils.startBiometric
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.device.DeviceInfo
 import dev.skomlach.common.device.DeviceInfoManager
@@ -48,8 +44,6 @@ import dev.skomlach.common.storage.SharedPreferenceProvider
 class FirstFragment : Fragment() {
 
     private var _binding: FragmentFirstBinding? = null
-    private var progressDialog: ProgressDialog? = null
-    private var initListener: App.OnInitFinished? = null
     private var networkListener: Connection.NetworkListener? = null
 
     // This property is only valid between onCreateView and
@@ -63,30 +57,6 @@ class FirstFragment : Fragment() {
 
         _binding = FragmentFirstBinding.inflate(inflater, container, false)
 
-        if (!App.isReady) {
-            val dialog = ProgressDialog.show(
-                activity, "",
-                getString(R.string.initialization_in_progress), true
-            )
-            progressDialog = dialog
-            initListener = object : App.OnInitFinished {
-                override fun onFinished() {
-                    try {
-                        dialog.dismiss()
-                    } catch (e: Throwable) {
-                    }
-                    initListener = null
-                    fillList(inflater, binding?.buttonsList)
-                    checkDeviceInfo()
-
-
-                }
-            }
-            initListener?.let(App.onInitListeners::add)
-        } else {
-            fillList(inflater, binding?.buttonsList)
-            checkDeviceInfo()
-        }
         networkListener = object : Connection.NetworkListener {
             override fun networkChanged(isConnected: Boolean) {
                 checkDeviceInfo()
@@ -95,6 +65,11 @@ class FirstFragment : Fragment() {
         networkListener?.let(Connection::addNetworkListener)
         return binding?.root
 
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        bindBiometricRequests(requireNotNull(binding).buttonsList, isRegister = false, onLoaded = ::checkDeviceInfo)
     }
 
     override fun onResume() {
@@ -185,56 +160,11 @@ class FirstFragment : Fragment() {
         })
     }
 
-    private fun fillList(inflater: LayoutInflater, buttonsList: LinearLayout?) {
-        buttonsList?.removeAllViews()
-        for (authRequest in App.authRequestList) {
-            val container: FrameLayout =
-                inflater.inflate(R.layout.button, buttonsList, false) as FrameLayout
-            val button = container.findViewById<Button>(R.id.button)
-            button.text = "${authRequest.api}/${authRequest.type}"
-            button.setOnClickListener {
-                startBiometric(
-                    authRequest,
-                    SharedPreferenceProvider.getPreferences("app_settings")
-                        .getBoolean("silent", false),
-                    SharedPreferenceProvider.getPreferences("app_settings")
-                        .getBoolean("crypto", false),
-                    SharedPreferenceProvider.getPreferences("app_settings")
-                        .getBoolean("allowDeviceCredentials", true), false
-                )
-            }
-            buttonsList?.addView(container)
-        }
-
-    }
-
-//    override fun onResume() {
-//        super.onResume()
-//        val authRequest = BiometricAuthRequest()
-////        startBiometric(
-////            BiometricAuthRequest(authRequest.api, authRequest.type),
-////            SharedPreferenceProvider.getPreferences("app_settings")
-////                .getBoolean("silent", false),
-////            SharedPreferenceProvider.getPreferences("app_settings")
-////                .getBoolean("crypto", false),
-////            SharedPreferenceProvider.getPreferences("app_settings")
-////                .getBoolean(
-////                    "allowDeviceCredentials",
-////                    BiometricManagerCompat.isDeviceSecureAvailable()
-////                )
-////        )
-//    }
     override fun onDestroyView() {
-        initListener?.let {
-            App.onInitListeners.remove(it)
-            initListener = null
-        }
         networkListener?.let {
             Connection.removeNetworkListener(it)
             networkListener = null
         }
-        progressDialog?.dismiss()
-        progressDialog = null
         super.onDestroyView()
         _binding = null
     }

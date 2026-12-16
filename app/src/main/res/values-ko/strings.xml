@@ -10,6 +10,7 @@
     <string name="hello_first_fragment">안녕하세요, 첫 번째 프래그먼트</string>
     <string name="hello_second_fragment">안녕하세요, 두 번째 프래그먼트. Arg: %1$s</string>
     <string name="initialization_in_progress">초기화 진행 중...</string>
+    <string name="retry_biometric_check">다시 확인</string>
     <string name="changes_applied">변경 사항이 적용되었습니다</string>
     <string name="network_status">네트워크: %1$s\n%2$s</string>
     <string name="looking_for_apis">API 검색 중</string>

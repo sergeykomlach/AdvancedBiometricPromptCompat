@@ -10,6 +10,7 @@
     <string name="hello_first_fragment">Привет, первый фрагмент</string>
     <string name="hello_second_fragment">Привет, второй фрагмент. Arg: %1$s</string>
     <string name="initialization_in_progress">Инициализация выполняется...</string>
+    <string name="retry_biometric_check">Проверить ещё раз</string>
     <string name="changes_applied">Изменения применены</string>
     <string name="network_status">Сеть: %1$s\n%2$s</string>
     <string name="looking_for_apis">Поиск API</string>
