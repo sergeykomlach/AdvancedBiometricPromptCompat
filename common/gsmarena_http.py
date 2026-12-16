@@ -13,7 +13,10 @@ from urllib.parse import urlparse
 import requests
 
 BASE_DOMAIN = "https://www.gsmarena.com/"
-DEFAULT_USER_AGENT = "AdvancedBiometricPromptCompat-DeviceCatalog/1.0 (+https://github.com/sergeykomlach/AdvancedBiometricPromptCompat)"
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+)
 DEFAULT_REQUEST_DELAY_SECONDS = 15.0
 
 

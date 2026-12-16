@@ -11,8 +11,8 @@ Run manually from `common/`:
 python -X utf8 gsmarena_scrape.py
 ```
 
-The default device-ID refresh randomly waits 8–12 seconds before each request.
-The combined review pipeline waits 15–22.5 seconds, and a standalone review-index run waits
+The default device-ID refresh and the combined review pipeline randomly wait
+15–22.5 seconds before each request. A standalone review-index run waits
 12–18 seconds. The connection timeout is 10 seconds and the read timeout is 20 seconds.
 Timeouts, connection failures and transient 5xx responses share a budget of five attempts
 per URL and retry with backoff.
@@ -25,7 +25,7 @@ $env:GSMARENA_CONNECT_TIMEOUT_SECONDS = '10'
 $env:GSMARENA_READ_TIMEOUT_SECONDS = '20'
 ```
 
-The User-Agent identifies the catalog tool and stays fixed for the session. Set
+The default User-Agent matches Chrome 159 on Windows and stays fixed for the session. Set
 `GSMARENA_USER_AGENT` to use a custom identifier. The legacy `GSMARENA_USER_AGENTS`
 setting takes its first entry as a fixed value.
 

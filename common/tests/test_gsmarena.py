@@ -233,7 +233,14 @@ class HttpTests(unittest.TestCase):
     def test_legacy_user_agent_list_selects_its_first_profile(self):
         with patch.dict(os.environ, {"GSMARENA_USER_AGENTS": '["UA A", "UA B"]'}):
             self.assertEqual("UA A", select_user_agent())
-        self.assertTrue(select_user_agent().startswith("AdvancedBiometricPromptCompat-DeviceCatalog/"))
+
+    def test_default_user_agent_matches_windows_chrome(self):
+        with PoliteHttpClient(session=self.session):
+            self.assertEqual(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+                self.session.headers["User-Agent"],
+            )
 
     def test_max_attempts_cannot_exceed_five(self):
         http = self.client()
@@ -723,8 +730,8 @@ class ScraperTests(unittest.TestCase):
                 ):
                     result = pipeline.run(self.root)
 
-                self.assertEqual((8, 12), jitter.call_args_list[0].args)
-                self.assertEqual([12, wait], [call.args[0] for call in sleep.call_args_list])
+                self.assertEqual((15, 22.5), jitter.call_args_list[0].args)
+                self.assertEqual([22.5, wait], [call.args[0] for call in sleep.call_args_list])
                 self.assertEqual([SPEC_URL, SPEC_URL], [call.args[0] for call in session.get.call_args_list])
                 session_factory.assert_called_once_with()
                 session.close.assert_called_once_with()

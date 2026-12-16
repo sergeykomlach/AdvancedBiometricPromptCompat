@@ -56,7 +56,7 @@ def refresh_device_specs(source_file, output_file, output_csv, state_file, clien
 
             reused = 0
             with (nullcontext(client) if client is not None else PoliteHttpClient(
-                    base_delay=8.0, retry_base_delay=DEFAULT_REQUEST_DELAY_SECONDS)) as http:
+                    retry_base_delay=DEFAULT_REQUEST_DELAY_SECONDS)) as http:
                 for count, (device_id, url) in enumerate(targets.items(), 1):
                     saved = journal.execute("SELECT payload, digest FROM sheets WHERE device_id = ?",
                                             (device_id,)).fetchone()
