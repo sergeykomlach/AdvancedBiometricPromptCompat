@@ -14,7 +14,7 @@ gradle.projectsEvaluated {
     def root = gradle.rootProject
     def published = root.subprojects.findAll { !(it.name in ['app', 'biometric-custom-behavior']) }
     def publicationNotices = [
-        biometric: ['THIRD_PARTY_NOTICES.md', 'third-party-licenses/TENCENT-SOTER-2.1.8-LICENSE.txt'],
+        biometric: ['THIRD_PARTY_NOTICES.md', 'third-party-licenses/TENCENT-SOTER-2.1.19-LICENSE.txt'],
         'biometric-custom-face-tf': ['THIRD_PARTY_NOTICES.md'],
     ]
     root.tasks.register('verifyPublicationNotices') {

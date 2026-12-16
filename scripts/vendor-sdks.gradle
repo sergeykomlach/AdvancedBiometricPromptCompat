@@ -5,7 +5,7 @@ ext.sherpaOnnxSdkDirectory = file(providers.gradleProperty('sherpaOnnxSdkDir')
         .getOrElse('biometric-sherpa-onnx/vendor-sdk'))
 ext.zkFingerSdkDirectory = file(providers.gradleProperty('zkFingerSdkDir')
         .getOrElse('biometric-zkfinger/vendor-sdk'))
-ext.sherpaOnnxSdkAar = new File(sherpaOnnxSdkDirectory, 'libs/sherpa-onnx-1.13.8.aar')
+ext.sherpaOnnxSdkAar = new File(sherpaOnnxSdkDirectory, "libs/sherpa-onnx-${libs.versions.sherpaOnnx.get()}.aar")
 ext.zkFingerSdkJars = ['zkandroidcore.jar', 'zkandroidfingerservice.jar', 'zkandroidfpreader.jar']
         .collect { new File(zkFingerSdkDirectory, "libs/$it") }
 

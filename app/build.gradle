@@ -122,7 +122,8 @@ android {
 
 }
 kotlin {
-    jvmToolchain(javaVersion.ordinal() + 1)
+    // Chucker's Java 21 classes require javac 21. The app still targets JVM 17 above.
+    jvmToolchain(21)
 }
 dependencies {
     testImplementation libs.junit

@@ -44,7 +44,7 @@ dependencies {
     testImplementation libs.robolectric
     testImplementation libs.json
     androidTestImplementation libs.junit
-    androidTestImplementation 'androidx.test:runner:1.7.0'
+    androidTestImplementation libs.androidx.test.runner
 }
 
 // Publishing

@@ -9,7 +9,7 @@ def sherpaDirectory = rootProject.file(providers.gradleProperty('sherpaOnnxSdkDi
         .getOrElse('../../../biometric-sherpa-onnx/vendor-sdk'))
 def zkDirectory = rootProject.file(providers.gradleProperty('zkFingerSdkDir')
         .getOrElse('../../../biometric-zkfinger/vendor-sdk'))
-def sherpaAar = new File(sherpaDirectory, 'libs/sherpa-onnx-1.13.8.aar')
+def sherpaAar = new File(sherpaDirectory, "libs/sherpa-onnx-${libs.versions.sherpaOnnx.get()}.aar")
 def sherpaModel = new File(sherpaDirectory, 'assets/sherpa-onnx/speaker-embedding.onnx')
 def zkJars = ['zkandroidcore.jar', 'zkandroidfingerservice.jar', 'zkandroidfpreader.jar']
         .collect { new File(zkDirectory, "libs/$it") }

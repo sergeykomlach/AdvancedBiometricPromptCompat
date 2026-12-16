@@ -1,6 +1,8 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -32,9 +34,9 @@ class MavenConsumerFixture {
     ]
     private static final Set<String> RETIRED_FACE_TF_MODELS =
             Set.of('mobile_face_net.tflite', 'deepfake_detection_model.tflite')
-    private static final String SOTER_LICENSE = 'TENCENT-SOTER-2.1.8-LICENSE.txt'
+    private static final String SOTER_LICENSE = 'TENCENT-SOTER-2.1.19-LICENSE.txt'
     private static final String SOTER_LICENSE_HASH = 'd9dec48dc571ae98138b73f2c5e829235f0672cc5c753b6bb782cfd8553e9f3e'
-    private static final String SOTER_JAR_HASH = 'eca72ab98cec52f9d6049e1aec58eefe995cbb42273da4bd47e8ff9cd8a13f5d'
+    private static final String SOTER_JAR_HASH = '0609e04218d334f1024312d4417fa7e385557580d7116a9792237f3214fa0b02'
     private static final String HUAWEI_JAR_HASH = '852697c5f7189d681b24cb0e11e94e91e3956aae42ad1f038199008e1868cc10'
     // AGP 8.13.2 syncLibJars rewrites ZIP headers. All six class files match the original JAR.
     private static final String HUAWEI_REPACKED_JAR_HASH = 'b38b94b4ba31f9c44ddeeca6d134670e50ff8794098d508d0034420374d442d6'
@@ -43,6 +45,8 @@ class MavenConsumerFixture {
     private static final List<String> SHERPA_LIBS = ['libonnxruntime.so', 'libsherpa-onnx-c-api.so',
             'libsherpa-onnx-cxx-api.so', 'libsherpa-onnx-jni.so']
     private static final List<String> ZK_LIBS = ['libslkidcap.so', 'libzkalg12.so', 'libzkfinger10.so', 'libzksensorcore.so']
+    private static final int ELF_PAGE_SHIFT = 14
+    private static final int ELF_PAGE_SIZE = 1 << ELF_PAGE_SHIFT
     private static final List<String> BUILD_INPUTS = ['.gitattributes', 'build.gradle', 'settings.gradle', 'gradle.properties', 'gradle',
             'gradlew', 'gradlew.bat', 'scripts/vendor-sdks.gradle', 'scripts/vendor-sdk-checksums.properties',
             'scripts/publish-mavencentral.gradle', 'scripts/publish-release.gradle', 'docs/publishing/JAVADOC-README.md']
@@ -248,7 +252,7 @@ class MavenConsumerFixture {
         if (aar.entries().count { it.name =~ /(?i)localauthentication[^\/]*\.jar$/ } != 1) {
             throw new IllegalStateException("Unexpected Huawei LocalAuthentication JAR in ${aar.name}")
         }
-        verifyArchiveHash(aar, 'libs/soter-core2.1.8.jar', SOTER_JAR_HASH)
+        verifyArchiveHash(aar, 'libs/soter-core2.1.19.jar', SOTER_JAR_HASH)
         verifyArchiveHash(aar, 'META-INF/third-party-licenses/' + SOTER_LICENSE, SOTER_LICENSE_HASH)
         verifySoterLicense(aar)
     }
@@ -280,6 +284,10 @@ class MavenConsumerFixture {
                 throw new IllegalStateException("SDK SHA-256 mismatch or missing input: $file")
             }
             [(name): expected]
+        }
+        verifyZkAlignment(inputs.keySet()) { path ->
+            File library = inputs[path]
+            library.withInputStream { arm64AlignmentIssue(it, library.length()) }
         }
         if (model != null) {
             if (!model.isFile()) throw new IllegalStateException("Missing Sherpa model: $model")
@@ -323,6 +331,10 @@ class MavenConsumerFixture {
             if (actual != expected) {
                 throw new IllegalStateException("Vendor payload mismatch in $apk. Missing: ${expected - actual}; unexpected: ${actual - expected}")
             }
+            verifyZkAlignment(actual) { path ->
+                def entry = zip.getEntry(path)
+                zip.getInputStream(entry).withCloseable { arm64AlignmentIssue(it, entry.size) }
+            }
             if (sherpa) {
                 def entry = zip.getEntry("assets/$SHERPA_MODEL")
                 if (zip.getInputStream(entry).withCloseable { sha256(it) } != modelHash) {
@@ -331,6 +343,114 @@ class MavenConsumerFixture {
             }
         }
         return sha256(apk)
+    }
+
+    private static void verifyZkAlignment(Collection<String> paths, Closure<String> inspect) {
+        def failures = []
+        paths.each { path ->
+            if (path.contains('/arm64-v8a/') && path.substring(path.lastIndexOf('/') + 1) in ZK_LIBS) {
+                try {
+                    String issue = inspect(path)
+                    if (issue) failures.add("$path: $issue")
+                } catch (EOFException ignored) {
+                    failures.add("$path: Truncated ELF data")
+                } catch (IOException error) {
+                    failures.add("$path: Cannot read ELF data ($error.message)")
+                }
+            }
+        }
+        if (failures) {
+            throw new IllegalStateException('ZKFinger requires an unmodified SDK compatible with 16 KB pages from ZKTeco.\n' +
+                    failures.sort().join('\n'))
+        }
+    }
+
+    // Read only the ELF64 header and program headers, including for compressed APK entries.
+    private static String arm64AlignmentIssue(InputStream input, long size) {
+        final int headerSize = 64
+        final int entrySize = 56
+        final int ptLoad = 1
+        final int ptGnuRelro = 0x6474e552
+        final int permissionsMask = 7 // PF_R | PF_W | PF_X
+        def elf = ByteBuffer.wrap(input.readNBytes(headerSize)).order(ByteOrder.LITTLE_ENDIAN)
+        if (elf.limit() != headerSize || elf.getInt(0) != 0x464c457f || elf.get(4) != 2 ||
+                elf.get(5) != 1 || elf.get(6) != 1 || elf.getShort(16) != 3 || elf.getShort(18) != 183 ||
+                elf.getInt(20) != 1 || elf.getShort(52) != headerSize) {
+            return 'Invalid ARM64 ELF64 shared library'
+        }
+        long offset = elf.getLong(32)
+        int tableSize = Short.toUnsignedInt(elf.getShort(56)) * entrySize
+        if (elf.getShort(54) != entrySize || tableSize == 0 || tableSize > 65536 ||
+                offset < headerSize || offset > size - tableSize) {
+            return 'Invalid ELF program header table'
+        }
+        input.skipNBytes(offset - headerSize)
+        def headers = ByteBuffer.wrap(input.readNBytes(tableSize)).order(ByteOrder.LITTLE_ENDIAN)
+        if (headers.limit() != tableSize) return 'Truncated ELF program header table'
+
+        def loads = []
+        def relros = []
+        for (int pos = 0; pos < tableSize; pos += entrySize) {
+            int type = headers.getInt(pos)
+            if (type != ptLoad && type != ptGnuRelro) continue
+            long fileOffset = headers.getLong(pos + 8)
+            long start = headers.getLong(pos + 16)
+            long fileSize = headers.getLong(pos + 32)
+            long memorySize = headers.getLong(pos + 40)
+            if (start < 0 || memorySize < 0 || memorySize > Long.MAX_VALUE - start ||
+                    fileOffset < 0 || fileSize < 0 || fileSize > memorySize || fileOffset > size - fileSize) {
+                return 'Invalid ELF segment bounds'
+            }
+            long end = start + memorySize
+            if (type == ptGnuRelro) {
+                if (memorySize > 0) relros.add([start: start, end: end])
+                continue
+            }
+            long alignment = headers.getLong(pos + 48)
+            if (alignment < ELF_PAGE_SIZE || Long.bitCount(alignment) != 1 || fileOffset % alignment != start % alignment) {
+                return 'Invalid PT_LOAD alignment for 16 KB pages'
+            }
+            if (memorySize == 0) continue
+            def load = [start: start, end: end,
+                        firstPage: start >>> ELF_PAGE_SHIFT, lastPage: (end - 1) >>> ELF_PAGE_SHIFT,
+                        flags: headers.getInt(pos + 4) & permissionsMask,
+                        fileBias: fileOffset - start, hasBss: fileSize < memorySize]
+            // Bionic remaps the whole page, replacing both its permissions and any zero-filled tail.
+            if (loads) {
+                def previous = loads.last()
+                if (start < previous.end) return 'Overlapping or unordered PT_LOAD segments'
+                if (previous.lastPage == load.firstPage &&
+                        (previous.hasBss || previous.flags != load.flags || previous.fileBias != load.fileBias)) {
+                    return 'Conflicting PT_LOAD mappings on a 16 KB page'
+                }
+            }
+            loads.add(load)
+        }
+        if (!loads) return 'Missing PT_LOAD'
+        return relroAlignmentIssue(loads, relros)
+    }
+
+    // Bionic protects whole pages. Check both edges, including pages shared with another LOAD.
+    private static String relroAlignmentIssue(List<Map> loads, List<Map> relros) {
+        final int pfWrite = 2
+        for (def relro : relros) {
+            long firstPage = relro.start >>> ELF_PAGE_SHIFT
+            long lastPage = (relro.end - 1) >>> ELF_PAGE_SHIFT
+            long nextPage = firstPage
+            for (def load : loads) {
+                if (load.lastPage < firstPage || load.firstPage > lastPage) continue
+                if (load.firstPage <= nextPage) nextPage = load.lastPage + 1
+                if ((load.flags & pfWrite) == 0) continue
+                if (relro.start % ELF_PAGE_SIZE != 0 && load.start < relro.start) {
+                    return "GNU_RELRO starts at 0x${Long.toHexString(relro.start)} after writable data on the same page"
+                }
+                if (relro.end % ELF_PAGE_SIZE != 0 && relro.end < load.end) {
+                    return "GNU_RELRO ends at 0x${Long.toHexString(relro.end)} before writable data on the same page"
+                }
+            }
+            if (nextPage <= lastPage) return 'GNU_RELRO covers an unmapped 16 KB page'
+        }
+        return null
     }
 
     private static String sha256(File file) {

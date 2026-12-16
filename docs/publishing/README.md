@@ -75,13 +75,16 @@ the tagged release. Include the applicable third-party notices and licence texts
 Use a reviewed source revision containing the version and all new source/test files together.
 In particular, a working-tree change that references an untracked helper is not a complete release revision.
 Do not include local APKs/AARs, signing material, device dumps or `vendor-sdk/` in that source revision.
-The Gradle Wrapper and distribution checksum are pinned to [Gradle 8.13](https://gradle.org/release-checksums/).
+The Gradle Wrapper and distribution checksum are pinned to [Gradle 8.14.9](https://gradle.org/release-checksums/).
+The `common` module builds its JNI library with Android NDK r30 (`30.0.16248370`) and CMake `4.1.2`.
+Use JDK 21 for the sample app's Chucker dependency. The libraries use the JDK 17 toolchain.
+Both the app and the libraries target JVM 17.
 
 Adapter compilation needs these separately supplied files:
 
 | SDK root | Required compile input |
 | --- | --- |
-| `biometric-sherpa-onnx/vendor-sdk` | `libs/sherpa-onnx-1.13.8.aar` |
+| `biometric-sherpa-onnx/vendor-sdk` | `libs/sherpa-onnx-2.0.4.aar` |
 | `biometric-zkfinger/vendor-sdk` | `libs/zkandroidcore.jar`, `libs/zkandroidfingerservice.jar`, `libs/zkandroidfpreader.jar` |
 
 Provision the SDKs on the build worker before compiling adapters. Override their locations with
@@ -179,6 +182,26 @@ The SDK-present check rejects missing or additional files in the supplied ZK `jn
 The model is supplied by the QA operator. The check records its SHA-256 and verifies that the
 packaged model matches. Each successful check prints the APK hash and applicable SDK input hashes.
 The SDK-absent checks require the optional vendor payloads to be absent.
+
+To check the provisioned runtimes before assembling the independent SDK-present consumer, run
+
+```powershell
+.\gradlew.bat -p scripts/tests/maven-consumer "-PbiometricVersion=$version" "-PmavenConsumerRepository=$candidate" :app:verifySdkPresentRuntimeInputs --console=plain
+```
+
+This check also runs before both SDK-present builds. After SHA-256 verification it checks the
+ZKFinger `arm64-v8a` ELF files for [Android 16 KB page compatibility](https://developer.android.com/guide/practices/page-sizes).
+The APK verification repeats the check on the packaged files. Each `PT_LOAD` must support 16 KB
+pages. Segments sharing a page must agree on permissions and file mapping. Android protects
+[all pages touched by `GNU_RELRO`](https://android.googlesource.com/platform/bionic/+/refs/heads/main/linker/linker_phdr.cpp#1353).
+The check rejects unmapped pages and writable data caught by rounding either boundary. For
+example, when writable data follows `GNU_RELRO` in the same segment, the `GNU_RELRO` end
+address (`p_vaddr + p_memsz`) must be a multiple of `0x4000`.
+
+The currently pinned ZKFinger SDK fails the RELRO check for all four ARM64 libraries. Obtain
+an unmodified compatible SDK from ZKTeco, review its provenance, update the pins and stage a
+new candidate before SDK-present QA. Keep RELRO enabled. The adapter AAR contains no ZK native
+libraries, so this check does not require them for adapter compilation or SDK-absent builds.
 
 Install each selected consumer APK on a target device to check that its expected ServiceLoader
 providers survive packaging/minification; the activity fails explicitly if the provider count is wrong.

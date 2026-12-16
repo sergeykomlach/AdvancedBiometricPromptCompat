@@ -23,7 +23,7 @@ choice, not evidence of authentication accuracy for Ukrainian speech or producti
 This module is a functional `SoftwareBiometric` voice provider when the consuming application
 supplies both of the following locally:
 
-1. `sherpa-onnx-1.13.8.aar` in `vendor-sdk/libs/` for a local Debug/Sherpa-only sample build, or the same
+1. [sherpa-onnx-2.0.4.aar](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4) in `vendor-sdk/libs/` for a local Debug/Sherpa-only sample build, or the same
    official runtime as an application dependency for a consumer build.
 2. A licensed speaker-embedding model as the application asset
    `sherpa-onnx/speaker-embedding.onnx`.

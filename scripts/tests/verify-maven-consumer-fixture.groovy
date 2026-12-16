@@ -1,4 +1,7 @@
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -95,15 +98,105 @@ try {
     }
     requireFailure(zkNativeNames[0].substring('jniLibs/'.length())) { fixture.zkNativeInputs(zkDirectory) }
     zkNativeFiles[0].text = 'missing native fixture restored'
-    assert fixture.zkNativeInputs(zkDirectory).keySet() == zkNativeNames.toSet()
+    def zkInputs = fixture.zkNativeInputs(zkDirectory)
+    assert zkInputs.keySet() == zkNativeNames.toSet()
+
+    // ELF64 with PT_GNU_RELRO before PT_LOAD. Only p_memsz includes the writable BSS.
+    def arm64 = { int relroSize, int loadSize, int alignment = 0x10000 ->
+        def elf = ByteBuffer.allocate(176).order(ByteOrder.LITTLE_ENDIAN)
+        elf.putInt(0, 0x464c457f).put(4, (byte) 2).put(5, (byte) 1).put(6, (byte) 1)
+        elf.putShort(16, (short) 3).putShort(18, (short) 183).putInt(20, 1)
+        elf.putLong(32, 64).putShort(52, (short) 64).putShort(54, (short) 56).putShort(56, (short) 2)
+        elf.putInt(64, 0x6474e552).putLong(80, 0x20000).putLong(96, 176).putLong(104, relroSize)
+        elf.putInt(120, 1).putInt(124, 6).putLong(136, 0x20000).putLong(152, 176)
+        elf.putLong(160, loadSize).putLong(168, alignment)
+        elf.array()
+    }
+    def aligned = arm64(0x4000, 0x4290)
+    def sharedPage = arm64(0x3000, 0x3290)
+    def verifyZk = { byte[] bytes ->
+        zkInputs.each { name, file -> if (name.contains('/arm64-v8a/')) file.bytes = bytes }
+        def zkPins = artifact(zkInputs.collect { name, file ->
+            "$name=" + MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex()
+        }.join('\n'))
+        fixture.verifySdkInputs(zkInputs, null, zkPins)
+    }
+    requireFailure('GNU_RELRO ends at 0x23000') { verifyZk(sharedPage) }
+    def spanning = arm64(0x4000, 0x3290)
+    ByteBuffer.wrap(spanning).order(ByteOrder.LITTLE_ENDIAN).putLong(80, 0x1f000)
+    requireFailure('GNU_RELRO ends at 0x23000') { verifyZk(spanning) }
+    verifyZk(aligned)
+    verifyZk(arm64(0x3000, 0x3000))
+    def noRelro = arm64(0x3000, 0x3290)
+    ByteBuffer.wrap(noRelro).order(ByteOrder.LITTLE_ENDIAN).putInt(64, 0)
+    verifyZk(noRelro)
+    def readOnly = arm64(0x3000, 0x3290)
+    ByteBuffer.wrap(readOnly).order(ByteOrder.LITTLE_ENDIAN).putInt(124, 4)
+    verifyZk(readOnly)
+
+    // Offsets and permissions must agree if two LOADs map the same virtual page.
+    def sharedLoads = { int secondFlags, int secondOffset = 0x2000 ->
+        def bytes = Arrays.copyOf(arm64(0x2000, 0x1000, 0x4000), 0x7000)
+        def elf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        elf.putInt(64, 1).putInt(68, 5).putLong(96, 0x2000).putLong(112, 0x4000)
+        elf.putInt(124, secondFlags).putLong(128, secondOffset).putLong(136, 0x22000).putLong(152, 0x1000)
+        bytes
+    }
+    verifyZk(sharedLoads(5))
+    requireFailure('Conflicting PT_LOAD') { verifyZk(sharedLoads(6)) }
+    requireFailure('Conflicting PT_LOAD') { verifyZk(sharedLoads(5, 0x6000)) }
+    // Remapping the page from the same file can still overwrite the first LOAD's zero-filled tail.
+    def bss = sharedLoads(6)
+    def mapping = ByteBuffer.wrap(bss).order(ByteOrder.LITTLE_ENDIAN).putInt(68, 6)
+    mapping.put(0x1000, (byte) 1)
+    verifyZk(bss)
+    mapping.putLong(96, 0x1000)
+    requireFailure('Conflicting PT_LOAD') { verifyZk(bss) }
+    mapping.putLong(128, 0x4000).putLong(136, 0x24000)
+    verifyZk(bss)
+    def adjacent = sharedLoads(6)
+    // The first writable LOAD is completely RELRO. The next LOAD still needs its half of the page.
+    ByteBuffer.wrap(adjacent).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(56, (short) 3).putInt(68, 6)
+            .putInt(176, 0x6474e552).putLong(192, 0x20000).putLong(216, 0x2000)
+    requireFailure('GNU_RELRO ends at 0x22000') { verifyZk(adjacent) }
+
+    def leadingData = arm64(0x3000, 0x4290)
+    ByteBuffer.wrap(leadingData).order(ByteOrder.LITTLE_ENDIAN).putLong(80, 0x21000)
+    requireFailure('GNU_RELRO starts at 0x21000') { verifyZk(leadingData) }
+    def unmapped = arm64(0x5000, 0x4290)
+    ByteBuffer.wrap(unmapped).order(ByteOrder.LITTLE_ENDIAN).putLong(80, 0x1f000)
+    requireFailure('unmapped') { verifyZk(unmapped) }
+    // A non-aligned RELRO start at the start of its LOAD has no preceding writable bytes.
+    def commonStart = Arrays.copyOf(arm64(0x3000, 0x3290, 0x4000), 0x1100)
+    ByteBuffer.wrap(commonStart).order(ByteOrder.LITTLE_ENDIAN)
+            .putLong(72, 0x1000).putLong(80, 0x21000).putLong(128, 0x1000).putLong(136, 0x21000)
+    verifyZk(commonStart)
+
+    def wrongAbi = arm64(0x4000, 0x4290)
+    ByteBuffer.wrap(wrongAbi).order(ByteOrder.LITTLE_ENDIAN).putShort(18, (short) 62)
+    requireFailure('ARM64 ELF64') { verifyZk(wrongAbi) }
+    requireFailure('PT_LOAD alignment') { verifyZk(arm64(0x4000, 0x4290, 4096)) }
+    def badOffset = arm64(0x4000, 0x4290)
+    ByteBuffer.wrap(badOffset).order(ByteOrder.LITTLE_ENDIAN).putLong(136, 0x21000)
+    requireFailure('PT_LOAD alignment') { verifyZk(badOffset) }
+    requireFailure('ELF64') { verifyZk(new byte[32]) }
+    requireFailure('program header') { verifyZk(Arrays.copyOf(aligned, 175)) }
+    def overflow = arm64(0x4000, 0x4290)
+    ByteBuffer.wrap(overflow).order(ByteOrder.LITTLE_ENDIAN).putLong(160, Long.MAX_VALUE)
+    requireFailure('segment bounds') { verifyZk(overflow) }
     new File(zkDirectory, 'jniLibs/arm64-v8a/libvendor-extra.so').text = 'unpinned native fixture'
     requireFailure('arm64-v8a/libvendor-extra.so') { fixture.zkNativeInputs(zkDirectory) }
-    def archive = { List<String> entries, String modelContent = 'embedding model' ->
+    def archive = { List<String> entries, String modelContent = 'embedding model', byte[] zkLibrary = aligned ->
         File apk = File.createTempFile('fixture-', '.zip', root)
         new ZipOutputStream(apk.newOutputStream()).withCloseable { out ->
             entries.each { path ->
                 out.putNextEntry(new ZipEntry(path))
-                out.write((path == modelEntry ? modelContent : 'library fixture').getBytes('UTF-8'))
+                if (path in zkEntries && path.startsWith('lib/arm64-v8a/')) {
+                    out.write(zkLibrary)
+                } else {
+                    out.write((path == modelEntry ? modelContent : 'library fixture').getBytes('UTF-8'))
+                }
                 out.closeEntry()
             }
         }
@@ -114,6 +207,21 @@ try {
     fixture.verifySdkPayload(archive([]), false, false, null)
     fixture.verifySdkPayload(archive(sherpa), true, false, modelHash)
     fixture.verifySdkPayload(archive(both), true, true, modelHash)
+    requireFailure('lib/arm64-v8a/libzksensorcore.so') {
+        fixture.verifySdkPayload(archive(both, 'embedding model', sharedPage), true, true, modelHash)
+    }
+    // A truncated compressed stream can end before e_phoff even when its ZIP size looks valid.
+    def shortElf = Arrays.copyOf(aligned, 70)
+    ByteBuffer.wrap(shortElf).order(ByteOrder.LITTLE_ENDIAN).putLong(32, 128)
+    def truncatedApk = archive(zkEntries, '', shortElf)
+    def zip = ByteBuffer.wrap(truncatedApk.bytes).order(ByteOrder.LITTLE_ENDIAN)
+    int centralDirectory = zip.getInt(zip.limit() - 6)
+    assert zip.getInt(centralDirectory) == 0x02014b50
+    zip.putInt(centralDirectory + 24, 256)
+    truncatedApk.bytes = zip.array()
+    requireFailure('lib/arm64-v8a/libslkidcap.so: Truncated ELF') {
+        fixture.verifySdkPayload(truncatedApk, false, true, null)
+    }
     requireFailure(modelEntry) { fixture.verifySdkPayload(archive(nativeEntries), true, false, modelHash) }
     requireFailure('lib/x86/libsherpa-onnx-jni.so') {
         fixture.verifySdkPayload(archive(both - 'lib/x86/libsherpa-onnx-jni.so'), true, true, modelHash)
@@ -180,9 +288,9 @@ try {
         obsolete[faceAssetDir + 'mobile_face_net.tflite'] = 'retired model'.getBytes('UTF-8')
         verifyFaceArchive(obsolete, false, false)
     }
-    def soterLicense = 'TENCENT-SOTER-2.1.8-LICENSE.txt'
+    def soterLicense = 'TENCENT-SOTER-2.1.19-LICENSE.txt'
     def soterLicenseBytes = new File('biometric/third-party-licenses', soterLicense).bytes
-    def soterJar = 'libs/soter-core2.1.8.jar'
+    def soterJar = 'libs/soter-core2.1.19.jar'
     def soterCore = [(soterJar): new File('biometric', soterJar).bytes,
                      ("META-INF/third-party-licenses/$soterLicense".toString()): soterLicenseBytes,
                      ("assets/$soterLicense".toString()): soterLicenseBytes]
@@ -201,7 +309,7 @@ try {
     requireFailure('Unexpected Huawei') {
         verifyCore(core + ['libs/localauthentication-1.1.1.jar': core[huaweiJar]])
     }
-    println 'Maven staging integrity, model and license assets, and APK vendor payload regressions passed.'
+    println 'Maven staging integrity, model and license assets, ZKFinger ELF alignment and APK vendor payload regressions passed.'
 } finally {
     assert temp.fileName.toString().startsWith('abpc-maven-fixture-')
     Files.walk(temp).withCloseable { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) } }
