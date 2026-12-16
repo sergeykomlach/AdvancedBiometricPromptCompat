@@ -1,5 +1,5 @@
 # Preserve byte-identical upstream assets and notices on Windows checkouts.
-/biometric/third-party-licenses/TENCENT-SOTER-2.1.19-LICENSE.txt -text
+/biometric/third-party-licenses/TENCENT-SOTER-2.2.3-LICENSE.txt -text
 /biometric-custom-face-tf/src/main/assets/tf_bio/*.LICENSE.txt -text
 /biometric-custom-face-tf/src/main/assets/tf_bio/intel0095.NOTICE.txt -text
 /common/src/main/assets/devices/*.json -text

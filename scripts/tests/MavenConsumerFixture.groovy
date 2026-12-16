@@ -34,9 +34,9 @@ class MavenConsumerFixture {
     ]
     private static final Set<String> RETIRED_FACE_TF_MODELS =
             Set.of('mobile_face_net.tflite', 'deepfake_detection_model.tflite')
-    private static final String SOTER_LICENSE = 'TENCENT-SOTER-2.1.19-LICENSE.txt'
+    private static final String SOTER_LICENSE = 'TENCENT-SOTER-2.2.3-LICENSE.txt'
     private static final String SOTER_LICENSE_HASH = 'd9dec48dc571ae98138b73f2c5e829235f0672cc5c753b6bb782cfd8553e9f3e'
-    private static final String SOTER_JAR_HASH = '0609e04218d334f1024312d4417fa7e385557580d7116a9792237f3214fa0b02'
+    private static final String SOTER_JAR_HASH = '97f8b8008d0d83a3523109dd6dcd11919c5540fca60107f97d38bb8c8564af69'
     private static final String HUAWEI_JAR_HASH = '852697c5f7189d681b24cb0e11e94e91e3956aae42ad1f038199008e1868cc10'
     // AGP 8.13.2 syncLibJars rewrites ZIP headers. All six class files match the original JAR.
     private static final String HUAWEI_REPACKED_JAR_HASH = 'b38b94b4ba31f9c44ddeeca6d134670e50ff8794098d508d0034420374d442d6'
@@ -252,7 +252,16 @@ class MavenConsumerFixture {
         if (aar.entries().count { it.name =~ /(?i)localauthentication[^\/]*\.jar$/ } != 1) {
             throw new IllegalStateException("Unexpected Huawei LocalAuthentication JAR in ${aar.name}")
         }
-        verifyArchiveHash(aar, 'libs/soter-core2.1.19.jar', SOTER_JAR_HASH)
+        verifyArchiveHash(aar, 'libs/soter-core2.2.3.jar', SOTER_JAR_HASH)
+        if (aar.entries().count { it.name ==~ /libs\/soter-core[^\/]*\.jar/ } != 1) {
+            throw new IllegalStateException("Unexpected Soter Core JAR in ${aar.name}")
+        }
+        def packagePath = 'aidl/com/tencent/soter/soterserver/'
+        def parcelables = aar.entries().findAll { it.name.startsWith(packagePath) && it.name.endsWith('.aidl') }
+                .collect { it.name.substring(packagePath.length()) }.sort()
+        if (parcelables != ['SoterExportResult.aidl', 'SoterExtraParam.aidl', 'SoterSessionResult.aidl', 'SoterSignResult.aidl']) {
+            throw new IllegalStateException("Unexpected Soter AIDL in ${aar.name}: $parcelables")
+        }
         verifyArchiveHash(aar, 'META-INF/third-party-licenses/' + SOTER_LICENSE, SOTER_LICENSE_HASH)
         verifySoterLicense(aar)
     }

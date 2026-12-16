@@ -40,7 +40,7 @@ dependencies {
     compileOnly project(":" + libArtifactId_biometric_api)
     // Export the runtime used by BiometricAuthRequest's @Parcelize in the Maven POM.
     implementation libs.kotlin.parcelize.runtime
-    implementation files('libs/localauthentication-1.0.1.jar', 'libs/soter-core2.1.19.jar')
+    implementation files('libs/localauthentication-1.0.1.jar', 'libs/soter-core2.2.3.jar')
     implementation libs.androidx.lifecycle.process
     implementation libs.androidx.biometric
     implementation libs.androidx.appcompat

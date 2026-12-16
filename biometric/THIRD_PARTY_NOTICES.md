@@ -10,18 +10,22 @@ AGP 8.13.2 repackages the same six class files with SHA-256
 See the [Huawei LocalAuthentication documentation](https://developer.huawei.com/consumer/en/doc/Security-Guides/introduction-0000001051219741/)
 for SDK information and applicable terms.
 
-## Tencent Soter Core 2.1.19
+## Tencent Soter Core 2.2.3
 
-This version retains the `SoterDeviceResult` parcelable and `ISoterService.getDeviceId()`
-used by the existing AIDL contract. The `libs/soter-core2.1.19.jar` compatibility dependency is byte-identical to `classes.jar`
-inside the [JitPack AAR](https://jitpack.io/com/github/Tencent/soter/soter-core/2.1.19/soter-core-2.1.19.aar)
-built from [Tencent's 2.1.19 release](https://github.com/Tencent/soter/releases/tag/2.1.19).
-The JAR SHA-256 is `0609e04218d334f1024312d4417fa7e385557580d7116a9792237f3214fa0b02`.
+Tencent retired `ISoterService.getDeviceId()` and its `SoterDeviceResult` parcelable.
+The AAR publishes the four remaining parcelable declarations from the [2.2.3 contract](https://github.com/Tencent/soter/blob/2.2.3/soter-client-sdk/soter-core/src/main/aidl/com/tencent/soter/soterserver/ISoterService.aidl).
+Clients using the removed Tencent method directly must migrate before updating.
+The `dev.skomlach` API does not use that method.
+
+The `libs/soter-core2.2.3.jar` compatibility dependency is byte-identical to `classes.jar`
+inside the [JitPack AAR](https://jitpack.io/com/github/Tencent/soter/soter-core/2.2.3/soter-core-2.2.3.aar)
+built from [Tencent's 2.2.3 release](https://github.com/Tencent/soter/releases/tag/2.2.3).
+The JAR SHA-256 is `97f8b8008d0d83a3523109dd6dcd11919c5540fca60107f97d38bb8c8564af69`.
 
 Copyright (C) 2017 THL A29 Limited, a Tencent company. All rights reserved.
 
-The [Soter 2.1.19 upstream licence](https://github.com/Tencent/soter/blob/2.1.19/LICENSE)
+The [Soter 2.2.3 upstream licence](https://github.com/Tencent/soter/blob/2.2.3/LICENSE)
 contains the BSD-3-Clause text and the separate Apache-2.0 component terms. A copy is included
-at [third-party-licenses/TENCENT-SOTER-2.1.19-LICENSE.txt](third-party-licenses/TENCENT-SOTER-2.1.19-LICENSE.txt).
+at [third-party-licenses/TENCENT-SOTER-2.2.3-LICENSE.txt](third-party-licenses/TENCENT-SOTER-2.2.3-LICENSE.txt).
 It ships under `META-INF/third-party-licenses/` in the AAR and documentation JAR, and as
-`assets/TENCENT-SOTER-2.1.19-LICENSE.txt` in the AAR and consuming APK.
+`assets/TENCENT-SOTER-2.2.3-LICENSE.txt` in the AAR and consuming APK.

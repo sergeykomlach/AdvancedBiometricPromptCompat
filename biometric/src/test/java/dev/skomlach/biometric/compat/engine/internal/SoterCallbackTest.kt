@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat.engine.internal
 
 import android.os.Looper
 import androidx.core.os.CancellationSignal
+import com.tencent.soter.soterserver.ISoterService
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.BiometricType
@@ -48,6 +49,18 @@ class SoterCallbackTest {
 
     private fun SoterFingerprintUnlockModule.callback(signal: CancellationSignal = CancellationSignal()) =
         AuthCallback(null, null, signal, ownAuthenticationRequest(listener, signal))
+
+    @Test fun retiredDeviceIdDoesNotRenumberSoterServiceTransactions() {
+        val stub = ISoterService.Stub::class.java
+        fun transaction(name: String) =
+            stub.getDeclaredField("TRANSACTION_$name").apply { isAccessible = true }.getInt(null)
+
+        // The SDK keeps Binder transaction 11 reserved for the removed getDeviceId().
+        assertEquals(10, transaction("finishSign"))
+        assertEquals(12, transaction("getVersion"))
+        assertEquals(13, transaction("getExtraParam"))
+        assertFalse(ISoterService::class.java.methods.any { it.name == "getDeviceId" })
+    }
 
     @Test fun missingSoterHardwareCompletesEvenWithoutPromptExtras() {
         for (module in listOf(SoterFaceUnlockModule(null), SoterFingerprintUnlockModule(null))) {

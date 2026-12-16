@@ -288,12 +288,16 @@ try {
         obsolete[faceAssetDir + 'mobile_face_net.tflite'] = 'retired model'.getBytes('UTF-8')
         verifyFaceArchive(obsolete, false, false)
     }
-    def soterLicense = 'TENCENT-SOTER-2.1.19-LICENSE.txt'
+    def soterLicense = 'TENCENT-SOTER-2.2.3-LICENSE.txt'
     def soterLicenseBytes = new File('biometric/third-party-licenses', soterLicense).bytes
-    def soterJar = 'libs/soter-core2.1.19.jar'
+    def soterJar = 'libs/soter-core2.2.3.jar'
     def soterCore = [(soterJar): new File('biometric', soterJar).bytes,
                      ("META-INF/third-party-licenses/$soterLicense".toString()): soterLicenseBytes,
                      ("assets/$soterLicense".toString()): soterLicenseBytes]
+    def soterAidl = 'aidl/com/tencent/soter/soterserver/'
+    new File('biometric/src/main', soterAidl).eachFileMatch(~/.*\.aidl/) { file ->
+        soterCore[soterAidl + file.name] = file.bytes
+    }
     def huaweiJar = 'libs/localauthentication-1.0.1.jar'
     def verifyCore = { entries ->
         new ZipFile(binaryArchive(entries, false)).withCloseable { fixture.verifyBiometricCore(it) }
@@ -301,6 +305,15 @@ try {
     requireFailure(huaweiJar) { verifyCore(soterCore) }
     def core = soterCore + [(huaweiJar): new File('biometric', huaweiJar).bytes]
     verifyCore(core)
+    requireFailure('Unexpected Soter AIDL') {
+        verifyCore(core + [(soterAidl + 'SoterDeviceResult.aidl'): new byte[0]])
+    }
+    requireFailure('Unexpected Soter AIDL') {
+        verifyCore(core.findAll { path, bytes -> path != soterAidl + 'SoterSignResult.aidl' })
+    }
+    requireFailure('Unexpected Soter Core JAR') {
+        verifyCore(core + ['libs/soter-core-old.jar': core[soterJar]])
+    }
     [soterJar, huaweiJar].each { path ->
         requireFailure('SHA-256 mismatch') {
             verifyCore(core + [(path): 'different binary'.getBytes('UTF-8')])
