@@ -3,10 +3,45 @@ package dev.skomlach.common.storage
 import android.content.SharedPreferences
 import java.lang.reflect.Proxy
 import java.security.ProviderException
+import java.security.spec.InvalidKeySpecException
 import org.junit.Assert.*
 import org.junit.Test
 
 class ProtectedStorageFailureTest {
+    @Test fun rejectedUnpairedSurrogatesAreReplacedWithoutChangingValidPairs() {
+        val attempts = mutableListOf<String>()
+        val original = "a\uD800b\uDC00c\uD83D\uDE00\uD800"
+        val result = derivePreferenceKeys(original) { password ->
+            attempts += password
+            if (password == original) throw InvalidKeySpecException("invalid UTF-16 codepoint")
+            "derived"
+        }
+        assertEquals("derived", result)
+        assertEquals(listOf(original, "a\uFFFDb\uFFFDc\uD83D\uDE00\uFFFD"), attempts)
+    }
+
+    @Test fun acceptedLegacyPasswordsAreUsedExactlyAsBefore() {
+        val original = "a\uDC00b"
+        assertSame(original, derivePreferenceKeys(original) { it })
+    }
+
+    @Test fun unrelatedFailuresAndRejectedRetriesRemainUnavailable() {
+        val invalid = InvalidKeySpecException("invalid parameters")
+        var attempts = 0
+        fun fail(password: String) = assertSame(invalid, assertThrows(InvalidKeySpecException::class.java) {
+            derivePreferenceKeys(password) { attempts++; throw invalid }
+        })
+        fail("ok\uD83D\uDE00")
+        assertEquals(1, attempts)
+        fail("\uDC00")
+        assertEquals(3, attempts)
+        val unavailable = ProviderException("unavailable")
+        assertSame(unavailable, assertThrows(ProviderException::class.java) {
+            derivePreferenceKeys("\uD800") { attempts++; throw unavailable }
+        })
+        assertEquals(4, attempts)
+    }
+
     @Test
     fun `unavailable reads never become missing defaults and writes never touch backing store`() {
         var accesses = 0

@@ -48,6 +48,9 @@ class DeviceCatalogueCacheTest {
             assertTrue(DataProviders.saveToCache(url, updated))
             assertEquals("$digest\n$updated", file.readText())
             assertEquals(updated, DataProviders.getOrCacheJSON(url))
+            val updatedModel = DeviceModel("Test Updated profile", "", "Test", "Updated profile")
+            assertEquals(DeviceSpec("Test Updated profile", mapOf("Sensors" to "gyro"), emptyMap()),
+                DeviceSpecManager.getDeviceSpecCompat(updatedModel))
             assertFalse(DataProviders.saveToCache(url, "[]"))
             assertEquals(updated, DataProviders.getOrCacheJSON(url))
             assertEquals(cached, custom.readText())

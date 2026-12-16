@@ -39,12 +39,15 @@ object DeviceSpecManager {
     fun getDeviceSpecCompat(deviceModel: DeviceModel): DeviceSpec? {
         val timestamp = System.currentTimeMillis()
         try {
+            val names = listOf(deviceModel.deviceName, DeviceModelManager.getName(deviceModel.brand, deviceModel.model))
             return DataProviders.findInCacheOrAsset<DeviceSpec>(
                 "https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/common/src/main/assets/devices/specifications.json?raw=true",
-                acceptCached = { it.getSensors().isNotEmpty() }
+                acceptCached = { it.getSensors().isNotEmpty() },
+                assetKeys = names + deviceModel.model
             ) { findGsmarenaSpec(it, deviceModel) } ?: DataProviders.findInCacheOrAsset<DeviceSpec>(
                 "https://github.com/nowrom/devices/blob/main/devices.json?raw=true",
-                acceptCached = { it.getSensors().isNotEmpty() }
+                acceptCached = { it.getSensors().isNotEmpty() },
+                assetKeys = names
             ) { DeviceParser.findDeviceSpecInJson(it, deviceModel) }
         } finally {
             LogCat.log("getDeviceSpecCompat time ${System.currentTimeMillis() - timestamp}ms")

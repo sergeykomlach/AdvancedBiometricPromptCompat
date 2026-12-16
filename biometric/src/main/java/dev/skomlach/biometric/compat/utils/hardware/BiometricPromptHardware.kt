@@ -1337,10 +1337,28 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             )
         )
 
+        private val separators = Regex("[^\\p{L}\\p{N} ]+")
+        private val whitespace = Regex("\\s+")
+        private val defaultConfig = Config()
+        private val normalizedDefaults = ConcurrentHashMap<BiometricType, Set<String>>()
+
+        private fun normalizedTokens(type: BiometricType, config: Config): Set<String> = buildSet {
+            fun addTokens(tokens: Set<String>?) {
+                tokens?.forEach { token ->
+                    val normalized = normalize(token)
+                    if (normalized.isNotBlank()) add(normalized)
+                }
+            }
+            addTokens(defaultTokens[type])
+            addTokens(config.customTokens[type])
+            if (config.enableGenericEnglishAliases) addTokens(defaultAliases[type])
+            addTokens(config.customAliases[type])
+        }
+
         fun match(
             rawText: String,
             type: BiometricType,
-            config: Config = Config()
+            config: Config = defaultConfig
         ): MatchResult {
             val normalized = normalize(rawText)
             if (normalized.isBlank()) {
@@ -1352,14 +1370,10 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
                 )
             }
 
-            val tokens = buildSet {
-                addAll(defaultTokens[type].orEmpty())
-                addAll(config.customTokens[type].orEmpty())
-                if (config.enableGenericEnglishAliases) {
-                    addAll(defaultAliases[type].orEmpty())
-                }
-                addAll(config.customAliases[type].orEmpty())
-            }.map(::normalize).filter { it.isNotBlank() }.toSet()
+            // Only the built-in dictionary is process-wide. Never retain OS labels or custom text.
+            val tokens = if (config == defaultConfig) {
+                normalizedDefaults.getOrPut(type) { normalizedTokens(type, defaultConfig) }
+            } else normalizedTokens(type, config)
 
             val matchedTokens = mutableSetOf<String>()
             var score = 0
@@ -1392,12 +1406,8 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
 
             return withoutDiacritics
                 .replace("&", " and ")
-                .replace("_", " ")
-                .replace("-", " ")
-                .replace("/", " ")
-                .replace("\\", " ")
-                .replace(Regex("[^\\p{L}\\p{N} ]+"), " ")
-                .replace(Regex("\\s+"), " ")
+                .replace(separators, " ")
+                .replace(whitespace, " ")
                 .trim()
         }
 

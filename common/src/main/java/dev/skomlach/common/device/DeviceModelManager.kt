@@ -172,7 +172,8 @@ object DeviceModelManager {
     @WorkerThread
     private fun getNameFromAssets(): String? {
         return DataProviders.findInCacheOrAsset(
-            "https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true"
+            "https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true",
+            assetKeys = listOf(rawModel)
         ) { fullJson -> findCertifiedDeviceName(fullJson, rawBrand, rawModel) }
     }
 

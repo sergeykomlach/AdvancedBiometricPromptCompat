@@ -67,7 +67,8 @@ import dev.skomlach.biometric.compat.R as BiometricR
 private val testString = "Test data"
 private val cryptoTests = HashMap<BiometricAuthRequest, CryptoTest>()
 
-private const val REQUEST_LOAD_TIMEOUT_MS = 5_000L
+private const val INITIALIZATION_TIMEOUT_MS = 15_000L
+private const val REQUEST_READ_TIMEOUT_MS = 5_000L
 private val requestDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 internal fun Fragment.bindBiometricRequests(
@@ -162,22 +163,31 @@ private suspend fun LifecycleOwner.loadRequests(
     refresh: Channel<Unit>,
     isInitialized: () -> Boolean,
     readRequests: () -> List<BiometricAuthRequest>
-): List<BiometricAuthRequest>? = withTimeoutOrNull(REQUEST_LOAD_TIMEOUT_MS) {
-    while (!isInitialized()) delay(100)
-    // Changes before a read are covered by that read. Later changes invalidate its result
-    // without extending the original deadline.
-    refresh.tryReceive()
-    var requests: List<BiometricAuthRequest>
-    do {
-        // A synchronous OEM call may ignore cancellation. Bound the UI wait independently.
-        val read = lifecycleScope.async(requestDispatcher) { readRequests() }
-        try {
-            requests = read.await()
-        } finally {
-            read.cancel()
+): List<BiometricAuthRequest>? {
+    withTimeoutOrNull(INITIALIZATION_TIMEOUT_MS) {
+        // Check promptly during normal startup, then back off for slow vendor services.
+        var interval = 25L
+        while (!isInitialized()) {
+            delay(interval)
+            if (interval < 100L) interval++
         }
-    } while (refresh.tryReceive().isSuccess)
-    requests
+    } ?: return null
+
+    // Slow startup must not consume the read budget. Refreshes share a single read deadline.
+    return withTimeoutOrNull(REQUEST_READ_TIMEOUT_MS) {
+        refresh.tryReceive()
+        var requests: List<BiometricAuthRequest>
+        do {
+            // A synchronous OEM call may ignore cancellation. Bound the UI wait independently.
+            val read = lifecycleScope.async(requestDispatcher) { readRequests() }
+            try {
+                requests = read.await()
+            } finally {
+                read.cancel()
+            }
+        } while (refresh.tryReceive().isSuccess)
+        requests
+    }
 }
 
 private fun LinearLayout.showRequestStatus(message: Int, retry: (() -> Unit)? = null) {
@@ -204,9 +214,8 @@ private fun Fragment.updateBiometricButtons(
     }
     requests.forEachIndexed { index, request ->
         if (buttons.getChildAt(index)?.tag == request) return@forEachIndexed
-        val row = layoutInflater.inflate(R.layout.button, buttons, false)
-        row.tag = request
-        val button = row.findViewById<Button>(R.id.button)
+        val button = layoutInflater.inflate(R.layout.button, buttons, false) as Button
+        button.tag = request
         button.text = "${request.api}/${request.type}"
         button.setOnClickListener {
             val preferences = SharedPreferenceProvider.getPreferences("app_settings")
@@ -218,7 +227,7 @@ private fun Fragment.updateBiometricButtons(
                 isRegister
             )
         }
-        buttons.addView(row, index)
+        buttons.addView(button, index)
     }
 }
 

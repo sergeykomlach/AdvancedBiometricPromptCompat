@@ -30,12 +30,33 @@ import androidx.core.content.ContextCompat
 import com.tozny.crypto.android.AesCbcWithIntegrity
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import java.security.spec.InvalidKeySpecException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.WeakHashMap
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.text.Charsets.UTF_8
+
+// Some older Android UTF-8 decoders leave unpaired surrogates in a string built from
+// random bytes. Keep the historical input for every provider that accepts it.
+@JvmSynthetic
+internal inline fun <T> derivePreferenceKeys(password: String, derive: (String) -> T): T {
+    try {
+        return derive(password)
+    } catch (failure: InvalidKeySpecException) {
+        val repaired = buildString(password.length) {
+            var index = 0
+            while (index < password.length) {
+                val point = Character.codePointAt(password, index)
+                if (point in 0xD800..0xDFFF) append('\uFFFD') else appendCodePoint(point)
+                index += Character.charCount(point)
+            }
+        }
+        if (repaired == password) throw failure
+        return derive(repaired)
+    }
+}
 
 private class KeyNameCipher(
     private val aesKey32: ByteArray
@@ -64,13 +85,24 @@ private class KeyNameCipher(
     }
 }
 
-class EncryptedSharedPreferences internal constructor(
+class EncryptedSharedPreferences private constructor(
     private val mSharedPreferences: SharedPreferences,
     private val storageIdentity: String,
     private val migrationFence: PreferenceMigrationFence,
     legacyEncryptionConfigs: List<() -> SharedPreferenceProvider.EncryptionConfig?>,
-    private val encryptionConfig: () -> SharedPreferenceProvider.EncryptionConfig?
+    primaryKeys: Lazy<DerivedConfig>
 ) : SharedPreferences {
+    internal constructor(
+        mSharedPreferences: SharedPreferences,
+        storageIdentity: String,
+        migrationFence: PreferenceMigrationFence,
+        legacyEncryptionConfigs: List<() -> SharedPreferenceProvider.EncryptionConfig?>,
+        encryptionConfig: () -> SharedPreferenceProvider.EncryptionConfig?
+    ) : this(mSharedPreferences, storageIdentity, migrationFence, legacyEncryptionConfigs, lazy {
+        derive(encryptionConfig()
+            ?: throw ProtectedStorageUnavailableException("Protected preference primary key is unavailable"))
+    })
+
     constructor(context: Context, sharedPrefFilename: String? = null) : this(
         if (sharedPrefFilename.isNullOrEmpty()) PreferenceManager.getDefaultSharedPreferences(context)
         else context.getSharedPreferences(sharedPrefFilename, Context.MODE_PRIVATE),
@@ -78,7 +110,7 @@ class EncryptedSharedPreferences internal constructor(
         KeyStorePreferenceMigrationFence(fileIdentity(context, sharedPrefFilename)),
         listOf({ SharedPreferenceProvider.EncryptionConfig.existingLegacyDeviceIdInstance },
             { SharedPreferenceProvider.EncryptionConfig.existingLegacyFileInstance }),
-        { SharedPreferenceProvider.EncryptionConfig.keystoreOnlyInstance }
+        keystoreKeys
     )
 
     private class StoreState {
@@ -91,6 +123,17 @@ class EncryptedSharedPreferences internal constructor(
         private const val HEADER = "__esp_v3_format__"
         private val states = ConcurrentHashMap<String, StoreState>()
 
+        // Only the process-wide Keystore config is shared. File binding, migration and failures
+        // remain per store. Kotlin lazy serializes derivation and retries after an exception.
+        private val keystoreKeys = lazy { derive(SharedPreferenceProvider.EncryptionConfig.keystoreOnlyInstance) }
+
+        private fun derive(config: SharedPreferenceProvider.EncryptionConfig) = DerivedConfig(
+            derivePreferenceKeys(String(config.password.reversedArray())) { password ->
+                AesCbcWithIntegrity.generateKeyFromPassword(password, config.salt.reversedArray())
+            },
+            KeyNameCipher((config.password + config.salt).copyOf(32).reversedArray())
+        )
+
         internal fun fileIdentity(context: Context, filename: String?): String {
             val directory = ContextCompat.getDataDir(context)
                 ?: throw ProtectedStorageUnavailableException("Cannot identify protected preference file")
@@ -102,11 +145,7 @@ class EncryptedSharedPreferences internal constructor(
     private val state = states.getOrPut(storageIdentity) { StoreState() }
     private val listeners = WeakHashMap<SharedPreferences.OnSharedPreferenceChangeListener, Unit>()
     private data class DerivedConfig(val valueKeys: AesCbcWithIntegrity.SecretKeys, val names: KeyNameCipher)
-    private fun derive(config: SharedPreferenceProvider.EncryptionConfig) = DerivedConfig(
-        AesCbcWithIntegrity.generateKeyFromPassword(String(config.password.reversedArray()), config.salt.reversedArray()),
-        KeyNameCipher((config.password + config.salt).copyOf(32).reversedArray()))
-    private val primary by lazy { derive(encryptionConfig()
-        ?: throw ProtectedStorageUnavailableException("Protected preference primary key is unavailable")) }
+    private val primary by primaryKeys
     private val cipher by lazy { BoundPreferenceCipher(primary.valueKeys.integrityKey, storageIdentity) }
     private var authenticatedNames: Map<String?, String>? = null
     private val legacy = legacyEncryptionConfigs.map { provider -> lazy { provider()?.let(::derive) } }

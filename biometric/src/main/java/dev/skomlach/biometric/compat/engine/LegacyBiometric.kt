@@ -29,6 +29,7 @@ import android.view.SurfaceView
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
+import dev.skomlach.biometric.compat.BIOMETRIC_INITIALIZATION_TIMEOUT_MS
 import dev.skomlach.biometric.compat.normalizeBiometricErrorDescription
 import dev.skomlach.biometric.compat.BiometricApi
 import dev.skomlach.biometric.compat.BiometricAuthRequest
@@ -89,7 +90,6 @@ object LegacyBiometric {
         .withType(BiometricType.BIOMETRIC_FACE)
         .withProvider(BiometricProviderType.HARDWARE)
 
-    private const val INIT_AUTH_TIMEOUT_MS = 5_000L
     private const val SOFTWARE_PREPARATION_TIMEOUT_MS = 5_000L
     private val moduleHashMap =
         Collections.synchronizedMap(HashMap<BiometricModuleKey, BiometricModule>())
@@ -569,7 +569,8 @@ object LegacyBiometric {
             }
             val viewRef = WeakReference(targetView)
             val methods = requestedMethods.filterNotNull()
-            val deadline = initializationDeadline ?: (SystemClock.elapsedRealtime() + INIT_AUTH_TIMEOUT_MS)
+            val deadline = initializationDeadline
+                ?: (SystemClock.elapsedRealtime() + BIOMETRIC_INITIALIZATION_TIMEOUT_MS)
             waitForLegacyInitialization(
                 deadline, SystemClock::elapsedRealtime, initInProgress::get, pendingAuthStart::schedule,
                 isActive = ::canDeliver,

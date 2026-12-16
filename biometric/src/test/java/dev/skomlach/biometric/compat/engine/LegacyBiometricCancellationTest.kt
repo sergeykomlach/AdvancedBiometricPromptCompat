@@ -4,6 +4,7 @@ import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
 import dev.skomlach.biometric.compat.AuthenticationUiOwner
+import dev.skomlach.biometric.compat.BIOMETRIC_INITIALIZATION_TIMEOUT_MS
 import dev.skomlach.biometric.compat.BiometricApi
 import dev.skomlach.biometric.compat.BiometricAuthRequest
 import dev.skomlach.biometric.compat.BiometricConfirmation
@@ -279,11 +280,11 @@ class LegacyBiometricCancellationTest {
 
     @Test
     fun `legacy initialization reports one failure at the original deadline`() {
-        var now = 4_940L
+        var now = 14_940L
         val polls = ArrayDeque<Pair<Long, () -> Unit>>()
         var timeouts = 0
         waitForLegacyInitialization(
-            5_000L, { now }, { true }, { delay, poll -> polls.addLast(delay to poll) },
+            BIOMETRIC_INITIALIZATION_TIMEOUT_MS, { now }, { true }, { delay, poll -> polls.addLast(delay to poll) },
             isActive = { true }, onReady = { error("Started before initialization completed") },
             onTimeout = { timeouts++ }
         )

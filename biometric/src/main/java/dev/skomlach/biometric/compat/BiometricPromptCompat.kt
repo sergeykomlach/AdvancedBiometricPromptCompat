@@ -168,28 +168,6 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             }
         }
 
-        private fun discoverAvailableAuthRequests(): List<BiometricAuthRequest> {
-            val requests = HashSet<BiometricAuthRequest>()
-            var biometricAuthRequest = BiometricAuthRequest.default()
-            if (BiometricManagerCompat.isHardwareDetected(biometricAuthRequest)) {
-                requests.add(biometricAuthRequest)
-            }
-            for (api in BiometricApi.entries) {
-                if (api == BiometricApi.AUTO) continue
-                for (type in BiometricType.entries) {
-                    if (type == BiometricType.BIOMETRIC_ANY) continue
-                    biometricAuthRequest = BiometricAuthRequest.default().withApi(api).withType(type)
-                    if (BiometricManagerCompat.isHardwareDetected(biometricAuthRequest)) {
-                        requests.add(
-                            BiometricAuthRequest.default().withApi(BiometricApi.AUTO).withType(type)
-                        )
-                        requests.add(biometricAuthRequest)
-                    }
-                }
-            }
-            return requests.toList()
-        }
-
         /**
          * Returns supported requests, excluding software capture blocked by current sensor policy.
          * Query again after returning from settings. Pass the returned request, including its provider,
@@ -199,10 +177,11 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         fun getAvailableAuthRequests(): List<BiometricAuthRequest> {
             if (!API_ENABLED) return emptyList()
             val cached = synchronized(availableAuthRequestsLock) {
-                availableAuthRequests ?: discoverAvailableAuthRequests().also {
+                val initialized = isInitialized
+                availableAuthRequests ?: BiometricManagerCompat.discoverAvailableAuthRequests().also {
                     // An early caller can see cached hardware state before software is registered.
                     // Keep that provisional result out of the process-wide candidate cache.
-                    if (isInitialized && it.isNotEmpty()) availableAuthRequests = it
+                    if (initialized && it.isNotEmpty()) availableAuthRequests = it
                 }
             }
             // An external reader can first appear after discovery, including when USB data is re-enabled.
@@ -217,25 +196,27 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             } else cached
 
             val sensors = BiometricSensorAccess()
-            val available = candidates.filter { request ->
-                if (request.type == BiometricType.BIOMETRIC_ANY) return@filter true
-                val hardware = LegacyBiometric.getSelectedBiometricModule(
-                    request.type, BiometricProviderType.HARDWARE, enroll = true
-                )
-                val fallback = LegacyBiometric.getSelectedBiometricModule(
-                    request.type, request.provider, enroll = true
-                )
-                val systemHardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-                    BiometricManagerCompat.getAuthSnapshot(request.withApi(BiometricApi.BIOMETRIC_API)
-                        .withProvider(BiometricProviderType.HARDWARE)).state.hardwareDetected
-                val preferSystemFace = request.type == BiometricType.BIOMETRIC_FACE &&
-                    LegacyBiometric.platformFaceSupport() == PlatformFaceSupport.SUPPORTED
-                isAuthRequestRouteSupported(
-                    request, systemHardware, hardware != null && !sensors.blocks(hardware),
-                    fallback != null && !sensors.blocks(fallback),
-                    preferSystemFace, (fallback?.priority ?: Int.MIN_VALUE) > BiometricModule.PRIORITY_SYSTEM_HARDWARE
-                )
-            }
+            val available = filterSupportedAuthRequests(
+                candidates,
+                preferSystemFace = { LegacyBiometric.platformFaceSupport() == PlatformFaceSupport.SUPPORTED },
+                hasLegacyHardware = { type ->
+                    val hardware = LegacyBiometric.getSelectedBiometricModule(
+                        type, BiometricProviderType.HARDWARE, enroll = true
+                    )
+                    hardware != null && !sensors.blocks(hardware)
+                },
+                fallbackPriority = { type, provider ->
+                    LegacyBiometric.getSelectedBiometricModule(type, provider, enroll = true)
+                        ?.takeUnless { sensors.blocks(it) }?.priority
+                },
+                hasSystemHardware = { type ->
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                        BiometricManagerCompat.getAuthSnapshot(
+                            any.withType(type).withApi(BiometricApi.BIOMETRIC_API)
+                                .withProvider(BiometricProviderType.HARDWARE)
+                        ).state.hardwareDetected
+                }
+            )
             // A system prompt may be available even when no typed request can be advertised.
             if (available.singleOrNull() == any &&
                 !BiometricManagerCompat.isHardwareDetected(any.withProvider(BiometricProviderType.HARDWARE))
@@ -604,7 +585,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 }
             }
         }
-        waitUntilReadyForAuth(callback, System.currentTimeMillis(), authFlowId) { _, _ ->
+        waitUntilReadyForAuth(callback, SystemClock.elapsedRealtime(), authFlowId) { _, _ ->
             if (requestSystemEnrollment) {
                 val activity = builder.getActivity()
                 if (activity == null) {
@@ -809,7 +790,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             return
         }
         BiometricLoggerImpl.d("BiometricPromptCompat.authenticate() stage2")
-        val started = System.currentTimeMillis()
+        val started = SystemClock.elapsedRealtime()
         if (builder.requestsExplicitCredentialOnly()) {
             readFlowStatus(authFlowId, { BiometricManagerCompat.isDeviceSecureAvailable() }) { secure ->
                 if (secure) {
@@ -842,7 +823,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             )
             return
         }
-        val timeout = System.currentTimeMillis() - startTime >= TimeUnit.SECONDS.toMillis(5)
+        val timeout = SystemClock.elapsedRealtime() - startTime >= BIOMETRIC_INITIALIZATION_TIMEOUT_MS
         if (!timeout && !isInitialized) {
             ExecutorHelper.postDelayed(
                 { waitUntilReadyForAuth(callback, startTime, authFlowId, onReady) },

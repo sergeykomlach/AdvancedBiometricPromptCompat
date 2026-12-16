@@ -58,13 +58,130 @@ dependencies {
     testImplementation libs.junit
     testImplementation libs.robolectric
 }
-// Track the exact bytes at build time. Offline installs never need to hash the assets on startup.
-def deviceCatalogues = ['by_model.json', 'specifications.json', 'devices.json'].collect { name ->
-    providers.fileContents(layout.projectDirectory.file("src/main/assets/devices/${name}")).asBytes.map { bytes ->
+// Keep the original JSON records and their ordering. A bucket is only a shortlist:
+// the same runtime parser resolves collisions, aliases and ambiguous model codes.
+abstract class GenerateDeviceCatalogueIndex extends DefaultTask {
+    @InputFiles @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract ConfigurableFileCollection getCatalogues()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void generate() {
+        File dir = outputDirectory.dir('biometric-catalogues').get().asFile
+        dir.mkdirs()
+        catalogues.each { File file ->
+            byte[] data = file.bytes
+            def buckets = (0..<4096).collect { [] }
+            def parser = new groovy.json.JsonSlurper()
+            boolean byModel = file.name == 'by_model.json'
+            GenerateDeviceCatalogueIndex.eachRecord(data) { int start, int end ->
+                String record = new String(data, start, end - start, 'UTF-8')
+                def row = parser.parseText(byModel ? '{' + record + '}' : record)
+                def keys = []
+                if (byModel) {
+                    keys.addAll(row.keySet())
+                } else if (file.name == 'specifications.json') {
+                    keys.add(row.phone_name)
+                    keys.add(row._metadata?.phone_name)
+                    row.values().findAll { it instanceof Map }.each { section ->
+                        [section.Models, section.models].each { models ->
+                            if (models != null) keys.addAll(models.toString().split(','))
+                        }
+                    }
+                } else {
+                    // getName may insert a space or suppress a duplicated vendor.
+                    keys.add(row.name)
+                    keys.add((row.brand ?: '') + (row.name ?: ''))
+                }
+                keys.findAll { it != null }.collect { GenerateDeviceCatalogueIndex.bucket(it.toString()) }.unique().each {
+                    buckets[it].add([start, end])
+                }
+            }
+            def table = new ByteArrayOutputStream()
+            new DataOutputStream(table).withCloseable { out ->
+                // Offsets into the table of (start, end) byte ranges.
+                int position = 0
+                out.writeInt(position)
+                buckets.each { rows ->
+                    position += rows.size()
+                    out.writeInt(position)
+                }
+                buckets.each { rows ->
+                    rows.each { range ->
+                        out.writeInt(range[0])
+                        out.writeInt(range[1])
+                    }
+                }
+            }
+            byte[] ranges = table.toByteArray()
+            def digest = MessageDigest.getInstance('SHA-256')
+            digest.update(ranges)
+            new File(dir, file.name + '.idx').withDataOutputStream { out ->
+                out.writeInt(data.length)
+                out.write(digest.digest(data))
+                out.write(ranges)
+            }
+        }
+    }
+
+    @groovy.transform.CompileStatic
+    private static int bucket(String key) {
+        int hash = 0
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i)
+            if (!Character.isWhitespace(c) && !Character.isSpaceChar(c))
+                hash = 31 * hash + (int) Character.toLowerCase(Character.toUpperCase(c))
+        }
+        return hash & 4095
+    }
+
+    // Split only at root-level separators, retaining exact UTF-8 offsets for the packaged file.
+    @groovy.transform.CompileStatic
+    private static void eachRecord(byte[] data, Closure record) {
+        final char quote = '"', escape = '\\', comma = ','
+        final char arrayStart = '[', arrayEnd = ']', objectStart = '{', objectEnd = '}'
+        int start = 0
+        int depth = 0
+        boolean quoted = false
+        for (int i = 0; i < data.length; i++) {
+            int c = data[i]
+            if (quoted) {
+                if (c == escape) i++ // escaped byte
+                else if (c == quote) quoted = false
+            } else if (c == quote) {
+                quoted = true
+            } else if (c == objectStart || c == arrayStart) {
+                if (depth++ == 0) start = i + 1
+            } else if (c == objectEnd || c == arrayEnd) {
+                if (--depth == 0) record.call(start, i)
+            } else if (c == comma && depth == 1) {
+                record.call(start, i)
+                start = i + 1
+            }
+        }
+        if (depth != 0 || quoted) throw new GradleException('Unterminated device catalogue')
+    }
+}
+
+// Keep the revision order in sync with DeviceInfoManager.catalogueUrls.
+def catalogueFiles = ['by_model.json', 'specifications.json', 'devices.json'].collect {
+    layout.projectDirectory.file("src/main/assets/devices/$it")
+}
+def deviceCatalogues = catalogueFiles.collect { catalogue ->
+    providers.fileContents(catalogue).asBytes.map { bytes ->
         MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
     }
 }
 androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def indices = tasks.register("generate${variant.name.capitalize()}DeviceCatalogueIndex", GenerateDeviceCatalogueIndex) {
+        catalogues.from(catalogueFiles)
+        // Regenerate even when the input JSON and the previous outputs are unchanged.
+        outputs.upToDateWhen { false }
+    }
+    variant.lifecycleTasks.registerPreBuild(indices)
+    variant.sources.assets.addGeneratedSourceDirectory(indices, { it.outputDirectory })
     variant.buildConfigFields.put('DEVICE_CATALOGUE_REVISION', providers.provider {
         def revision = deviceCatalogues.collect { it.get() }.join(':')
         new BuildConfigField('String', '"' + revision + '"', null)

@@ -265,16 +265,30 @@ object BiometricManagerCompat {
             directAuthSnapshot(api)
         }
 
+        persistAuthState(api, baseSnapshot.state)
+        return baseSnapshot.withEnvironmentState(ignoreCameraCheck)
+    }
+
+    @JvmSynthetic
+    internal fun discoverAvailableAuthRequests(): List<BiometricAuthRequest> {
+        val snapshot = getAuthSnapshot()
+        // Preserve the per-API states used by callers before the next process finishes init.
+        for (route in snapshot.routes) {
+            if (route.request.type != BiometricType.BIOMETRIC_ANY) persistAuthState(route.request, route.state)
+        }
+        return discoveryCandidates(snapshot, ::isHardwareDetected)
+    }
+
+    private fun persistAuthState(api: BiometricAuthRequest, state: BiometricAuthState) {
         synchronized(stateCacheLock) {
-            if (shouldPersistAuthState(persistedAuthState(api), baseSnapshot.state)) {
+            if (shouldPersistAuthState(persistedAuthState(api), state)) {
                 preferences.edit {
-                    putBoolean(api.stateCacheKey("isHardwareDetected"), baseSnapshot.state.hardwareDetected)
-                    putBoolean(api.stateCacheKey("hasEnrolled"), baseSnapshot.state.enrolled)
-                    putBoolean(api.stateCacheKey("isLockOut"), baseSnapshot.state.lockedOut)
+                    putBoolean(api.stateCacheKey("isHardwareDetected"), state.hardwareDetected)
+                    putBoolean(api.stateCacheKey("hasEnrolled"), state.enrolled)
+                    putBoolean(api.stateCacheKey("isLockOut"), state.lockedOut)
                 }
             }
         }
-        return baseSnapshot.withEnvironmentState(ignoreCameraCheck)
     }
 
     private fun persistedAuthState(api: BiometricAuthRequest): BiometricAuthState {

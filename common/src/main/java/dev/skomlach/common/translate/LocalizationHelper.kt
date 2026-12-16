@@ -88,7 +88,6 @@ object LocalizationHelper {
 
     // V3 could persist partial instructions with no completeness marker.
     private const val PREF_NAME = "LocalizationHelperV4"
-    private const val AUTHOR_LOCALE_TAG = "en-US"
 
     @Volatile
     private var lastKnownAppLocaleTag: String = AndroidContext.appLocale.toLanguageTag()
@@ -103,16 +102,17 @@ object LocalizationHelper {
 
     private val translationMemoryCache = ConcurrentHashMap<String, String>()
 
-    private fun ensureLocaleState() {
-        val currentTag = AndroidContext.appLocale.toLanguageTag()
-        if (currentTag != lastKnownAppLocaleTag) {
-            synchronized(this) {
-                val latestTag = AndroidContext.appLocale.toLanguageTag()
-                if (latestTag != lastKnownAppLocaleTag) {
-                    lastKnownAppLocaleTag = latestTag
-                    clearCaches()
-                }
+    private fun ensureLocaleState(): Locale {
+        val current = AndroidContext.appLocale
+        if (current.toLanguageTag() == lastKnownAppLocaleTag) return current
+        return synchronized(this) {
+            val latest = AndroidContext.appLocale
+            val latestTag = latest.toLanguageTag()
+            if (latestTag != lastKnownAppLocaleTag) {
+                clearCaches()
+                lastKnownAppLocaleTag = latestTag
             }
+            latest
         }
     }
 
@@ -240,32 +240,36 @@ object LocalizationHelper {
     }
 
     fun prefetch(context: Context, vararg formatArgs: Any?) {
-        ensureLocaleState()
-        try {
-            formatArgs.toList().forEach { resId ->
-                try {
-                    val translated = getTranslatedStringFromResources(context, resId as Int)
-                    if (translated.isNullOrEmpty()) {
-                        val source = getStringForLocaleCached(context, resId, Locale.US)
-                        invoke(source, Locale.US, AndroidContext.appLocale)
+        // Reading the app locale can require Binder calls. Use one snapshot for the batch.
+        val currentLocale = ensureLocaleState()
+        val tag = currentLocale.toLanguageTag()
+        for (resId in formatArgs) {
+            if (tag != lastKnownAppLocaleTag) return
+            try {
+                val translated = getTranslatedStringFromResources(context, resId as Int, currentLocale)
+                if (translated.isNullOrEmpty()) {
+                    val source = getStringForLocaleCached(context, resId, Locale.US)
+                    ExecutorHelper.scope.launch(translationDispatcher) {
+                        if (tag != lastKnownAppLocaleTag || read(Locale.US, currentLocale, source) != null) return@launch
+                        val result = translate(source, Locale.US, currentLocale)
+                        if (result.isNotEmpty() && result != source) {
+                            store(Locale.US, currentLocale, source, result)
+                        }
                     }
-                } catch (e: Throwable) {
-                    logFailure(e)
                 }
+            } catch (e: Throwable) {
+                logFailure(e)
             }
-        } catch (e: Throwable) {
-            logFailure(e)
         }
     }
 
     fun getLocalizedString(context: Context, @StringRes resId: Int): String {
-        ensureLocaleState()
+        val currentLocale = ensureLocaleState()
         return try {
             val source = getStringForLocaleCached(context, resId, Locale.US)
-            getTranslatedStringFromResources(context, resId)?.takeIf { it.isNotBlank() }?.let {
-                return it
-            }
-            getLocalizedString(source).ifBlank { source }
+            getTranslatedStringFromResources(context, resId, currentLocale)?.takeIf { it.isNotBlank() }
+                ?: read(Locale.US, currentLocale, source)?.takeIf { it.isNotBlank() }
+                ?: source
         } catch (e: Throwable) {
             logFailure(e)
             context.getString(resId)
@@ -277,9 +281,8 @@ object LocalizationHelper {
         @StringRes resId: Int,
         vararg formatArgs: Any?
     ): String {
-        ensureLocaleState()
+        val currentLocale = ensureLocaleState()
         return try {
-            val currentLocale = AndroidContext.appLocale
             val translated = getTranslatedStringFromResources(context, resId, currentLocale)
                 ?.takeIf { it.isNotBlank() }
             if (translated != null) {
@@ -298,30 +301,6 @@ object LocalizationHelper {
         } catch (e: Throwable) {
             logFailure(e)
             context.getString(resId, *formatArgs)
-        }
-    }
-
-    private fun getLocalizedString(str: String): String {
-        ensureLocaleState()
-        return read(Locale.US, AndroidContext.appLocale, str)?.takeIf { it.isNotBlank() } ?: str
-    }
-
-    private fun invoke(
-        text: String,
-        fromLang: Locale,
-        toLang: Locale,
-        listener: TranslateResult? = null
-    ) {
-        ExecutorHelper.scope.launch(translationDispatcher) {
-            ensureLocaleState()
-            val str = read(fromLang, toLang, text) ?: translate(text, fromLang, toLang).also {
-                if (it.isNotEmpty() && it != text) {
-                    store(fromLang, toLang, text, it)
-                }
-            }
-            ExecutorHelper.post {
-                listener?.onResult(str)
-            }
         }
     }
 
@@ -543,17 +522,15 @@ object LocalizationHelper {
     private fun getTranslatedStringFromResources(
         currentContext: Context,
         id: Int,
-        currentLocale: Locale = AndroidContext.appLocale
+        currentLocale: Locale
     ): String? {
-        val authorsLocale = Locale.forLanguageTag(AUTHOR_LOCALE_TAG)
-
         val stringInCurrentLocale = getStringForLocaleCached(currentContext, id, currentLocale)
 
-        if (authorsLocale.language == currentLocale.language) {
+        if (Locale.US.language == currentLocale.language) {
             return stringInCurrentLocale
         }
 
-        val authorsOriginalString = getStringForLocaleCached(currentContext, id, authorsLocale)
+        val authorsOriginalString = getStringForLocaleCached(currentContext, id, Locale.US)
         return stringInCurrentLocale.takeIf { it != authorsOriginalString }
     }
 

@@ -159,6 +159,7 @@ object DataProviders {
     internal fun <T> findInCacheOrAsset(
         url: String,
         acceptCached: (T) -> Boolean = { true },
+        assetKeys: List<String> = emptyList(),
         find: (String) -> T?
     ): T? {
         val fileName = catalogueNameOrNull(url) ?: return null
@@ -168,6 +169,15 @@ object DataProviders {
             }
         } catch (error: Exception) {
             LogCat.logError("Device dataset cache lookup failed: ${error.javaClass.simpleName}")
+        }
+        if (assetKeys.isNotEmpty()) {
+            try {
+                val candidates = DeviceCatalogueIndex.candidates(AndroidContext.appContext.assets, fileName, assetKeys)
+                if (candidates != null) return find(candidates)
+            } catch (error: Exception) {
+                // Missing or malformed optional index. Use the complete bundled catalogue below.
+                LogCat.log("Device index unavailable: ${error.javaClass.simpleName}")
+            }
         }
         try {
             return AndroidContext.appContext.assets.open("devices/$fileName").use { stream ->

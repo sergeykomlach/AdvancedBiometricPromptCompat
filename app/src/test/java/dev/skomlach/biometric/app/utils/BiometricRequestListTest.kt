@@ -40,9 +40,49 @@ class BiometricRequestListTest {
         it.intentFilter.hasAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
     }
 
-    @Test fun missingInitializationShowsAnAccessibleRetry() = withScreen(RequestFragment()) { fragment ->
-        main.idleFor(6, TimeUnit.SECONDS)
+    @Test fun earlyReadinessStartsDiscoveryBeforeTheOldPollingInterval() = withScreen(RequestFragment()) { fragment ->
+        assertEquals(0, fragment.reads)
+        fragment.ready = true
+        main.idleFor(50, TimeUnit.MILLISECONDS)
+        waitFor { fragment.loaded == 1 }
+        assertEquals(1, fragment.reads)
+        assertEquals(BiometricAuthRequest.default(), fragment.buttons.getChildAt(0).tag)
+    }
+
+    @Test fun slowInitializationLoadsWithoutManualRetry() = withScreen(RequestFragment()) { fragment ->
+        main.idleFor(12, TimeUnit.SECONDS)
         val buttons = fragment.buttons
+        assertEquals(1, buttons.childCount)
+        assertEquals(fragment.getString(R.string.initialization_in_progress), (buttons.getChildAt(0) as TextView).text)
+        assertEquals(0, fragment.reads)
+
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fragment.read = {
+            started.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+            listOf(BiometricAuthRequest.default())
+        }
+        try {
+            fragment.ready = true
+            main.idleFor(100, TimeUnit.MILLISECONDS)
+            assertTrue(started.await(3, TimeUnit.SECONDS))
+            // Cross the original initialization deadline while the separate read is still valid.
+            main.idleFor(4, TimeUnit.SECONDS)
+            assertEquals(1, buttons.childCount)
+        } finally {
+            release.countDown()
+        }
+        waitFor { fragment.loaded == 1 }
+        assertEquals(1, fragment.reads)
+        assertEquals(BiometricAuthRequest.default(), buttons.getChildAt(0).tag)
+    }
+
+    @Test fun missingInitializationShowsAnAccessibleRetry() = withScreen(RequestFragment()) { fragment ->
+        main.idleFor(14_999, TimeUnit.MILLISECONDS)
+        val buttons = fragment.buttons
+        assertEquals(1, buttons.childCount)
+        main.idleFor(1, TimeUnit.MILLISECONDS)
         assertEquals("Expected an error and retry button", 2, buttons.childCount)
         val status = buttons.getChildAt(0) as TextView
         assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, status.accessibilityLiveRegion)
@@ -59,12 +99,13 @@ class BiometricRequestListTest {
     }
 
     @Test fun usbChangesDoNotExtendTheInitializationDeadline() = withScreen(RequestFragment()) { fragment ->
-        repeat(4) {
+        repeat(14) {
             main.idleFor(1, TimeUnit.SECONDS)
             application.sendBroadcast(Intent(UsbManager.ACTION_USB_DEVICE_DETACHED))
             main.idle()
         }
-        main.idleFor(2, TimeUnit.SECONDS)
+        assertEquals(1, fragment.buttons.childCount)
+        main.idleFor(1, TimeUnit.SECONDS)
         assertTrue(fragment.buttons.getChildAt(1) is Button)
         assertEquals(0, fragment.reads)
     }
@@ -95,6 +136,9 @@ class BiometricRequestListTest {
             waitFor { fragment.loaded == 1 }
             val row = fragment.buttons.getChildAt(0)
             val button = row.findViewById<Button>(R.id.button)
+            assertSame(row, button)
+            assertEquals("${any.api}/${any.type}", button.text.toString())
+            assertTrue(button.hasOnClickListeners())
             button.isFocusableInTouchMode = true
             assertTrue(button.requestFocus())
             fragment.read = { listOf(any, finger) }
@@ -157,7 +201,7 @@ class BiometricRequestListTest {
         val screen = RequestFragment()
         withScreen(screen) { assertEquals(1, receivers) }
         screen.ready = true
-        main.idleFor(6, TimeUnit.SECONDS)
+        main.idleFor(16, TimeUnit.SECONDS)
         assertEquals(0, receivers)
         assertEquals(0, screen.reads)
         assertEquals(0, screen.loaded)
