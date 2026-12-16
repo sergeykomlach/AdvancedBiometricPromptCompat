@@ -11,6 +11,13 @@
 - Ignore build/, .gradle/, generated/, .idea/, and other generated
   directories unless the task explicitly concerns them.
 
+## Face authentication discovery
+
+- Check the Android face feature explicitly. For OEM features, match known
+  biometric identifiers or authentication-specific patterns. A standalone
+  `face` segment is insufficient. Cover the platform feature, supported OEM
+  variants, and misleading camera and non-biometric features in tests.
+
 ## Build restrictions
 
 - Never run a build merely to understand the code.
