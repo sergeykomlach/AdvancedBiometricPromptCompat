@@ -18,6 +18,15 @@
   `face` segment is insufficient. Cover the platform feature, supported OEM
   variants, and misleading camera and non-biometric features in tests.
 
+## Biometric manager errors
+
+- Match the complete error code against the originating manager's contract.
+  Never infer cancellation, retry or lockout from a vendor code's suffix.
+  Test both the recognized code and an unknown code with the same suffix.
+- A bound service must release its own attempt on terminal failure even if
+  a direct caller omits the cancellation signal. Test that a late callback
+  cannot stop a replacement request.
+
 ## Build restrictions
 
 - Never run a build merely to understand the code.

@@ -154,12 +154,11 @@ class FaceLockHelper(private val faceLockInterface: FaceLockInterface) {
                 override fun cancel() = handle {
                     d(TAG + ".IFaceIdCallback.cancel")
                     if (mBoundToFaceLockService) {
-                        d(TAG + ".timeout")
                         if (screenLock?.isHeld == true) {
                             screenLock?.release()
                         }
                         closeFaceLock()
-                        deliver(attempt) { faceLockInterface.onError(FACELOCK_TIMEOUT, getMessage(FACELOCK_TIMEOUT)) }
+                        deliver(attempt) { faceLockInterface.onError(FACELOCK_CANCELED, getMessage(FACELOCK_CANCELED)) }
                     }
                 }
 

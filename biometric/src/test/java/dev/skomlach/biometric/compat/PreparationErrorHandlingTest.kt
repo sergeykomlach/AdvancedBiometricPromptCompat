@@ -8,6 +8,11 @@ import org.junit.Test
 class PreparationErrorHandlingTest {
 
     @Test
+    fun unknownVendorErrorsAreNotSkippable() {
+        for (code in listOf(1001, 1012, 1013)) assertFalse(isSkippablePreparationError(code))
+    }
+
+    @Test
     fun noPermissionsPreparationErrorIsSkippable() {
         assertTrue(
             isSkippablePreparationError(

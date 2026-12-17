@@ -22,6 +22,7 @@ package dev.skomlach.biometric.compat.engine.internal.iris.samsung
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.SurfaceView
+import androidx.biometric.BiometricPrompt
 import androidx.core.os.CancellationSignal
 import com.samsung.android.camera.iris.SemIrisManager
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
@@ -218,11 +219,7 @@ class SamsungIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
                 e(e, "$name: authenticate failed unexpectedly")
             }
         }
-        requestListener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        finishManagerRequest(requestListener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
         return
     }
 
@@ -271,11 +268,7 @@ class SamsungIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
                     isActive = { isAuthenticationActive(listener) },
                     onDeferredFailure = { error ->
                         e(error, "$name: authenticate failed unexpectedly")
-                        listener?.onFailure(
-                            tag(),
-                            AuthenticationFailureReason.INTERNAL_ERROR,
-                            startAuthenticationFailureDescription()
-                        )
+                        finishManagerRequest(listener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
                     }
                 ) { view ->
                     synchronized(this@SamsungIrisUnlockModule) {
@@ -308,124 +301,39 @@ class SamsungIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
                 e(e, "$name: authenticate failed unexpectedly")
             }
         }
-        listener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        finishManagerRequest(listener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
         return
     }
 
     internal inner class AuthCallback(
         private val biometricCryptoObject: BiometricCryptoObject?,
         private val restartPredicate: RestartPredicate?,
-        private val cancellationSignal: CancellationSignal?,
+        cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
     ) : SemIrisManager.AuthenticationCallback() {
-        private val attempt = NativeAttempt(listener, cancellationSignal)
-        private val skipTimeout =
-            context.resources.getInteger(android.R.integer.config_shortAnimTime)
-        private var selfCanceled = false
+        private val attempt = managerAttempt(listener, cancellationSignal)
+
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
-            if (!isAuthenticationCurrent(listener)) return
-            d("$name.onAuthenticationError: $errMsgId-$errString")
-            val code = if (errMsgId < 1000) errMsgId else errMsgId % 1000
-            // Preview setup hints are nonterminal on Samsung Iris.
-            if (code == IRIS_ERROR_AUTH_VIEW_SIZE || code == IRIS_ERROR_AUTH_WINDOW_TOKEN ||
-                code == IRIS_ERROR_START_IR_CAMERA_PREVIEW_FAIL) return
-            if (!attempt.claimError()) return
-            var failureReason = AuthenticationFailureReason.UNKNOWN
-            when (code) {
-                IRIS_ERROR_NO_EYE_DETECTED -> failureReason =
-                    AuthenticationFailureReason.AUTHENTICATION_FAILED
-
-                IRIS_ERROR_HW_UNAVAILABLE -> failureReason =
-                    AuthenticationFailureReason.HARDWARE_UNAVAILABLE
-
-                IRIS_ERROR_UNABLE_TO_PROCESS -> failureReason =
-                    AuthenticationFailureReason.AUTHENTICATION_FAILED
-
-                IRIS_ERROR_NO_SPACE -> failureReason =
-                    AuthenticationFailureReason.SENSOR_FAILED
-
-                IRIS_ERROR_TIMEOUT, IRIS_ERROR_EYE_SAFETY_TIMEOUT, IRIS_ERROR_PROXIMITY_TIMEOUT -> failureReason =
-                    AuthenticationFailureReason.TIMEOUT
-
-                IRIS_ERROR_LOCKOUT -> {
-                    if (!isAuthenticationCurrent(listener)) return
-                    lockout()
-                    failureReason = AuthenticationFailureReason.LOCKED_OUT
-                }
-
-                IRIS_ERROR_IDENTIFY_FAILURE_BROKEN_DATABASE,
-                IRIS_ERROR_IDENTIFY_FAILURE_SERVICE_FAILURE,
-                IRIS_ERROR_IDENTIFY_FAILURE_SYSTEM_FAILURE,
-                IRIS_ERROR_OPEN_IR_CAMERA_FAIL,
-                IRIS_ERROR_DEVICE_NEED_RECAL //????
-                    -> failureReason =
-                    AuthenticationFailureReason.HARDWARE_UNAVAILABLE
-
-                IRIS_ERROR_CANCELED -> {
-                    if (!selfCanceled) {
-                        listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, errString)
-                        cancelAuthentication(listener)
-                    }
-                    return
-                }
-
-                IRIS_ERROR_NEED_TO_RETRY, IRIS_ERROR_IDENTIFY_FAILURE_SENSOR_CHANGED -> failureReason =
-                    AuthenticationFailureReason.TIMEOUT
-
-                IRIS_ERROR_EVICTED, IRIS_ERROR_EVICTED_DUE_TO_VIDEO_CALL -> failureReason =
-                    AuthenticationFailureReason.AUTHENTICATION_FAILED
-
-
-                else -> {
-                    if (!selfCanceled) {
-                        listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                        if (!isAuthenticationCurrent(listener)) return
-                        postCancelTask(listener) {
-
-                            if (cancellationSignal?.isCanceled == false) {
-                                selfCanceled = true
-                                listener?.onCanceled(
-                                    tag(),
-                                    AuthenticationFailureReason.CANCELED,
-                                    null
-                                )
-                                cancelAuthentication(listener)
-                            }
-                        }
-                    }
-                    return
-                }
+            val code = when (errMsgId) {
+                IRIS_ERROR_AUTH_VIEW_SIZE, IRIS_ERROR_AUTH_WINDOW_TOKEN,
+                IRIS_ERROR_START_IR_CAMERA_PREVIEW_FAIL -> return
+                IRIS_ERROR_HW_UNAVAILABLE, IRIS_ERROR_IDENTIFY_FAILURE_BROKEN_DATABASE,
+                IRIS_ERROR_IDENTIFY_FAILURE_SERVICE_FAILURE, IRIS_ERROR_IDENTIFY_FAILURE_SYSTEM_FAILURE,
+                IRIS_ERROR_OPEN_IR_CAMERA_FAIL, IRIS_ERROR_DEVICE_NEED_RECAL ->
+                    BiometricPrompt.ERROR_HW_UNAVAILABLE
+                IRIS_ERROR_NO_EYE_DETECTED, IRIS_ERROR_UNABLE_TO_PROCESS,
+                IRIS_ERROR_EVICTED, IRIS_ERROR_EVICTED_DUE_TO_VIDEO_CALL ->
+                    BiometricPrompt.ERROR_UNABLE_TO_PROCESS
+                IRIS_ERROR_NO_SPACE -> BiometricPrompt.ERROR_NO_SPACE
+                IRIS_ERROR_TIMEOUT, IRIS_ERROR_EYE_SAFETY_TIMEOUT, IRIS_ERROR_PROXIMITY_TIMEOUT,
+                IRIS_ERROR_NEED_TO_RETRY, IRIS_ERROR_IDENTIFY_FAILURE_SENSOR_CHANGED ->
+                    BiometricPrompt.ERROR_TIMEOUT
+                IRIS_ERROR_LOCKOUT -> BiometricPrompt.ERROR_LOCKOUT
+                IRIS_ERROR_CANCELED -> BiometricPrompt.ERROR_CANCELED
+                else -> BiometricPrompt.ERROR_VENDOR
             }
-            if (attempt.handleRetry(
-                    failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId),
-                    restartPredicate, skipTimeout.toLong(),
-                    stop = {
-                        selfCanceled = true
-                        cancellationSignal?.cancel()
-                    },
-                    restart = { authenticateInternal(biometricCryptoObject, listener, restartPredicate) }
-                )) return
-
-            if (failureReason == AuthenticationFailureReason.SENSOR_FAILED ||
-                failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED
-            ) {
-                if (!isAuthenticationCurrent(listener)) return
-                lockout()
-                failureReason = AuthenticationFailureReason.LOCKED_OUT
-            }
-            listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-            if (!isAuthenticationCurrent(listener)) return
-            postCancelTask(listener) {
-
-                if (cancellationSignal?.isCanceled == false) {
-                    selfCanceled = true
-                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                    cancelAuthentication(listener)
-                }
+            attempt.handleManagerError(errMsgId, errString, restartPredicate, code) {
+                authenticateInternal(biometricCryptoObject, listener, restartPredicate)
             }
         }
 

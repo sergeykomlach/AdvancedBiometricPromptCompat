@@ -1979,7 +1979,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
     }
 
     private fun mapPreparationError(errMsgId: Int): AuthenticationFailureReason {
-        return when (if (errMsgId < 1000) errMsgId else errMsgId % 1000) {
+        return when (errMsgId) {
             AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS ->
                 AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR
 

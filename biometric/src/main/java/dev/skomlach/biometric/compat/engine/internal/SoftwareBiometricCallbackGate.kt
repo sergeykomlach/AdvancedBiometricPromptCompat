@@ -3,6 +3,7 @@ package dev.skomlach.biometric.compat.engine.internal
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricSessionGuard
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricSessionToken
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricTerminalState
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Shared by software providers; hints are advisory and never suppress terminal results. */
 internal class SoftwareBiometricCallbackGate(
@@ -14,6 +15,12 @@ internal class SoftwareBiometricCallbackGate(
     private var lastMessage: String? = null
     private var lastHelpAt: Long? = null
 
+    // A provider result may need an asynchronous lockout read before the session can finish.
+    private val resultClaimed = AtomicBoolean()
+
+    @JvmSynthetic
+    internal fun claimResult(): Boolean = canDispatch() && resultClaimed.compareAndSet(false, true)
+
     fun canDispatch(): Boolean = sessions.isActive(token) && !canceled()
 
     fun terminate(state: SoftwareBiometricTerminalState, action: () -> Unit): Boolean {
@@ -24,14 +31,14 @@ internal class SoftwareBiometricCallbackGate(
 
     /** Check at execution time, not when a callback or delayed retry was queued. */
     fun dispatch(action: () -> Unit): Boolean {
-        if (!canDispatch()) return false
+        if (resultClaimed.get() || !canDispatch()) return false
         action()
         return true
     }
 
     @Synchronized
     fun tryHelp(message: CharSequence?, stepChanged: Boolean = false): Boolean {
-        if (!canDispatch()) return false
+        if (resultClaimed.get() || !canDispatch()) return false
         val text = message?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         val now = elapsedRealtime()
         lastHelpAt?.let {

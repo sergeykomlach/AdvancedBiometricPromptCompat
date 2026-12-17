@@ -41,7 +41,7 @@ internal fun awaitNativePromptLockout(
 
 /** All non-cancellation errors close the native branch through the normal completion policy. */
 internal fun nativePromptFailureReason(code: Int): AuthenticationFailureReason =
-    when (if (code < 1000) code else code % 1000) {
+    when (code) {
         BiometricPrompt.ERROR_NO_BIOMETRICS -> AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED
         BiometricPrompt.ERROR_HW_NOT_PRESENT -> AuthenticationFailureReason.NO_HARDWARE
         BiometricPrompt.ERROR_HW_UNAVAILABLE, BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,

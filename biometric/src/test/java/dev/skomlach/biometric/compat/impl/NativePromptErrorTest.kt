@@ -32,7 +32,7 @@ class NativePromptErrorTest {
     }
 
     @Test fun vendorAndUnknownErrorsTerminateOnlyTheNativeBranchForAny() {
-        for (code in listOf(BiometricPrompt.ERROR_VENDOR, 999, 1999)) {
+        for (code in listOf(BiometricPrompt.ERROR_VENDOR, 999, 1005, 1007, 1009, 1010, 1013, 1999, 2009)) {
             assertEquals(AuthenticationFailureReason.UNKNOWN, nativePromptFailureReason(code))
             val finger = BiometricType.BIOMETRIC_FINGERPRINT
             val voice = BiometricType.BIOMETRIC_VOICE

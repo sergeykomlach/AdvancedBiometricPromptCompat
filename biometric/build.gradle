@@ -49,6 +49,7 @@ dependencies {
     implementation libs.androidx.palette.ktx
     //noinspection GradleDependency
     implementation libs.gson
+    testImplementation project(":" + libArtifactId_biometric_api)
     testImplementation libs.junit
     testImplementation libs.robolectric
 }

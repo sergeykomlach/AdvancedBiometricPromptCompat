@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.hardware.camera2.CameraManager
 import android.hardware.fingerprint.FingerprintManager
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -41,6 +42,7 @@ import dev.skomlach.biometric.compat.engine.BiometricModuleKey
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.biometric.compat.engine.core.RestartPredicatesImpl
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
+import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.engine.core.interfaces.TerminalAuthenticationListener
 import dev.skomlach.biometric.compat.engine.internal.fingerprint.API23FingerprintModule
 import dev.skomlach.biometric.compat.utils.RecordingOps
@@ -56,6 +58,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBuild
 import org.robolectric.shadows.ShadowCameraCharacteristics
 import org.robolectric.util.ReflectionHelpers
 
@@ -64,6 +67,8 @@ import org.robolectric.util.ReflectionHelpers
 @Config(sdk = [29])
 class ProviderAttemptTest {
     private val events = mutableListOf<String>()
+    private var cancellationReason: AuthenticationFailureReason? = null
+    private var cancellationDescription: CharSequence? = null
     private val listener = object : TerminalAuthenticationListener {
         override fun onHelp(msg: CharSequence?) { events += "help" }
         override fun onSuccess(moduleTag: Int, biometricCryptoObject: BiometricCryptoObject?) {
@@ -76,6 +81,8 @@ class ProviderAttemptTest {
             events += "terminal:$reason"
         }
         override fun onCanceled(moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?) {
+            cancellationReason = reason
+            cancellationDescription = description
             events += "cancel"
         }
     }
@@ -115,6 +122,68 @@ class ProviderAttemptTest {
         callback.onAuthenticationFailed()
         callback.onAuthenticationError(FingerprintManager.FINGERPRINT_ERROR_TIMEOUT, "late")
         assertEquals(listOf("success"), events)
+    }
+
+    private fun API23FingerprintModule.AuthCallback.reportError(
+        code: Int,
+        device: String = "lynx",
+        manufacturer: String = "Google",
+        sdk: Int = 37
+    ) {
+        val originalSdk = Build.VERSION.SDK_INT
+        val originalManufacturer = Build.MANUFACTURER
+        val originalDevice = Build.DEVICE
+        try {
+            ShadowBuild.setManufacturer(manufacturer)
+            ShadowBuild.setDevice(device)
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+            onAuthenticationError(code, "vendor message")
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", originalSdk)
+            ShadowBuild.setDevice(originalDevice)
+            ShadowBuild.setManufacturer(originalManufacturer)
+        }
+    }
+
+    @Test fun pixel7aFingerprintBackIsAUserCancellationAndSettlesOnce() {
+        val module = API23FingerprintModule(null)
+        val parent = CancellationSignal()
+        var retryCalls = 0
+        val retry = object : RestartPredicate {
+            override fun invoke(reason: AuthenticationFailureReason?): Boolean {
+                retryCalls++
+                return true
+            }
+        }
+        val callback = module.AuthCallback(null, retry, CancellationSignal(),
+            module.ownAuthenticationRequest(listener, parent))
+        callback.reportError(1010)
+        callback.onAuthenticationError(FingerprintManager.FINGERPRINT_ERROR_CANCELED, "late")
+        callback.onAuthenticationSucceeded(null)
+        assertEquals(0, retryCalls)
+        assertEquals(listOf("cancel"), events)
+        assertEquals(AuthenticationFailureReason.CANCELED_BY_USER, cancellationReason)
+        assertNull(cancellationDescription)
+        assertTrue(parent.isCanceled)
+        assertFalse(module.isLockOut)
+    }
+
+    @Test fun fingerprintVendorErrorsStayOpaqueOutsideTheVerifiedCancellation() {
+        val module = API23FingerprintModule(null)
+        fun attempt() = module.AuthCallback(null, null, CancellationSignal(),
+            module.ownAuthenticationRequest(listener, CancellationSignal()))
+
+        attempt().reportError(1010, device = "other")
+        attempt().reportError(1010, manufacturer = "Other")
+        attempt().reportError(1010, sdk = 36)
+        for (code in listOf(8, 1005, 1007, 2010)) attempt().reportError(code)
+        assertEquals(List(7) { "terminal:UNKNOWN" }, events)
+        assertFalse(module.isLockOut)
+
+        attempt().reportError(FingerprintManager.FINGERPRINT_ERROR_USER_CANCELED)
+        assertEquals("cancel", events.last())
+        assertEquals(AuthenticationFailureReason.CANCELED_BY_USER, cancellationReason)
+        assertEquals("vendor message", cancellationDescription)
     }
 
     @Test fun fingerprintProcessingAndStorageErrorsAreTerminalWithoutLockingTheSensor() {

@@ -510,7 +510,7 @@ internal fun normalizeBiometricErrorDescription(
 ): CharSequence? = description?.takeIf { it.isNotBlank() }
 
 internal fun isSkippablePreparationError(errMsgId: Int): Boolean {
-    return when (if (errMsgId < 1000) errMsgId else errMsgId % 1000) {
+    return when (errMsgId) {
         dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS,
         dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_NOT_PRESENT,
         dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE -> true

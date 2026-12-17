@@ -115,6 +115,17 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
         }
     }
 
+    @JvmSynthetic
+    internal fun shouldRetry(reason: AuthenticationFailureReason, predicate: RestartPredicate?): Boolean {
+        if (predicate == null) return false
+        return when (reason) {
+            AuthenticationFailureReason.TIMEOUT, AuthenticationFailureReason.SENSOR_FAILED,
+            AuthenticationFailureReason.AUTHENTICATION_FAILED ->
+                runCatching { predicate.invoke(reason) }.onFailure { e(it) }.getOrDefault(false)
+            else -> false
+        }
+    }
+
     /** A new callback owns each SDK invocation, including retries of the same Core request. */
     internal inner class NativeAttempt(
         private val listener: AuthenticationListener?,
@@ -181,16 +192,11 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
                 }
                 return
             }
-            val retryable = reason == AuthenticationFailureReason.TIMEOUT ||
-                reason == AuthenticationFailureReason.SENSOR_FAILED ||
-                reason == AuthenticationFailureReason.AUTHENTICATION_FAILED
-            if (retryable && predicate?.invoke(reason) == true) {
-                val delay = context.resources.getInteger(android.R.integer.config_shortAnimTime).toLong()
-                scheduleRetry(reason, description, delay, { signal?.cancel() }, restart)
-            } else finish()
+            val delay = context.resources.getInteger(android.R.integer.config_shortAnimTime).toLong()
+            if (!handleRetry(reason, description, predicate, delay, { signal?.cancel() }, restart)) finish()
         }
 
-        /** A final timeout ends only this provider, without generating an extra cancellation. */
+        /** Both SDK and bound-service attempts retry only a recoverable failure. */
         fun handleRetry(
             reason: AuthenticationFailureReason,
             message: CharSequence?,
@@ -199,16 +205,7 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
             stop: () -> Unit,
             restart: () -> Unit
         ): Boolean {
-            if (!isActive()) return true
-            if (predicate?.invoke(reason) != true) {
-                if (reason != AuthenticationFailureReason.TIMEOUT) return false
-                try {
-                    listener?.onTerminalFailure(tag(), reason, message)
-                } finally {
-                    cancelAuthentication(listener)
-                }
-                return true
-            }
+            if (!isActive() || !shouldRetry(reason, predicate)) return false
             scheduleRetry(reason, message, delayMs, stop, restart)
             return true
         }

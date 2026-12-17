@@ -22,6 +22,7 @@ package dev.skomlach.biometric.compat.engine.internal.face.samsung
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.SurfaceView
+import androidx.biometric.BiometricPrompt
 import androidx.core.os.CancellationSignal
 import com.samsung.android.bio.face.SemBioFaceManager
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
@@ -155,11 +156,7 @@ class SamsungFaceUnlockModule @SuppressLint("WrongConstant") constructor(listene
                 e(e, "$name: authenticate failed unexpectedly")
             }
         }
-        requestListener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        finishManagerRequest(requestListener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
         return
     }
 
@@ -209,11 +206,7 @@ class SamsungFaceUnlockModule @SuppressLint("WrongConstant") constructor(listene
                     isActive = { isAuthenticationActive(listener) },
                     onDeferredFailure = { error ->
                         e(error, "$name: authenticate failed unexpectedly")
-                        listener?.onFailure(
-                            tag(),
-                            AuthenticationFailureReason.INTERNAL_ERROR,
-                            startAuthenticationFailureDescription()
-                        )
+                        finishManagerRequest(listener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
                     }
                 ) { view ->
                     synchronized(this@SamsungFaceUnlockModule) {
@@ -246,105 +239,33 @@ class SamsungFaceUnlockModule @SuppressLint("WrongConstant") constructor(listene
                 e(e, "$name: authenticate failed unexpectedly")
             }
         }
-        listener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        finishManagerRequest(listener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
         return
     }
 
     internal inner class AuthCallback(
         private val biometricCryptoObject: BiometricCryptoObject?,
         private val restartPredicate: RestartPredicate?,
-        private val cancellationSignal: CancellationSignal?,
+        cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
     ) : SemBioFaceManager.AuthenticationCallback() {
-        private val attempt = NativeAttempt(listener, cancellationSignal)
-        private val skipTimeout =
-            context.resources.getInteger(android.R.integer.config_shortAnimTime)
-        private var selfCanceled = false
+        private val attempt = managerAttempt(listener, cancellationSignal)
+
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
-            if (!isAuthenticationCurrent(listener)) return
-            d("$name.onAuthenticationError: $errMsgId-$errString")
-            if (!attempt.claimError()) return
-            var failureReason = AuthenticationFailureReason.UNKNOWN
-            when (if (errMsgId < 1000) errMsgId else errMsgId % 1000) {
-                FACE_ERROR_HW_UNAVAILABLE, FACE_ERROR_CAMERA_UNAVAILABLE, FACE_ERROR_IDENTIFY_FAILURE_BROKEN_DATABASE, FACE_ERROR_CAMERA_FAILURE -> failureReason =
-                    AuthenticationFailureReason.HARDWARE_UNAVAILABLE
-
-                FACE_ERROR_UNABLE_TO_PROCESS -> failureReason =
-                    AuthenticationFailureReason.AUTHENTICATION_FAILED
-
-                FACE_ERROR_NO_SPACE -> failureReason =
-                    AuthenticationFailureReason.SENSOR_FAILED
-
-                FACE_ERROR_TIMEOUT -> failureReason =
-                    AuthenticationFailureReason.TIMEOUT
-
-                FACE_ERROR_LOCKOUT -> {
-                    if (!isAuthenticationCurrent(listener)) return
-                    lockout()
-                    failureReason = AuthenticationFailureReason.LOCKED_OUT
-                }
-
-                FACE_ERROR_CANCELED -> {
-                    if (!selfCanceled) {
-                        listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, errString)
-                        cancelAuthentication(listener)
-                    }
-                    return
-                }
-
-                FACE_ERROR_FACE_NOT_RECOGNIZED -> {
-                    failureReason =
-                        AuthenticationFailureReason.AUTHENTICATION_FAILED
-                }
-
-                else -> {
-                    if (!selfCanceled) {
-                        listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-                        if (!isAuthenticationCurrent(listener)) return
-                        postCancelTask(listener) {
-                            if (cancellationSignal?.isCanceled == false) {
-                                selfCanceled = true
-                                listener?.onCanceled(
-                                    tag(),
-                                    AuthenticationFailureReason.CANCELED,
-                                    null
-                                )
-                                cancelAuthentication(listener)
-                            }
-                        }
-                    }
-                    return
-                }
+            val code = when (errMsgId) {
+                FACE_ERROR_HW_UNAVAILABLE, FACE_ERROR_CAMERA_UNAVAILABLE,
+                FACE_ERROR_IDENTIFY_FAILURE_BROKEN_DATABASE, FACE_ERROR_CAMERA_FAILURE ->
+                    BiometricPrompt.ERROR_HW_UNAVAILABLE
+                FACE_ERROR_UNABLE_TO_PROCESS, FACE_ERROR_FACE_NOT_RECOGNIZED ->
+                    BiometricPrompt.ERROR_UNABLE_TO_PROCESS
+                FACE_ERROR_NO_SPACE -> BiometricPrompt.ERROR_NO_SPACE
+                FACE_ERROR_TIMEOUT -> BiometricPrompt.ERROR_TIMEOUT
+                FACE_ERROR_LOCKOUT -> BiometricPrompt.ERROR_LOCKOUT
+                FACE_ERROR_CANCELED -> BiometricPrompt.ERROR_CANCELED
+                else -> BiometricPrompt.ERROR_VENDOR
             }
-            if (attempt.handleRetry(
-                    failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId),
-                    restartPredicate, skipTimeout.toLong(),
-                    stop = {
-                        selfCanceled = true
-                        cancellationSignal?.cancel()
-                    },
-                    restart = { authenticateInternal(biometricCryptoObject, listener, restartPredicate) }
-                )) return
-
-            if (failureReason == AuthenticationFailureReason.SENSOR_FAILED ||
-                failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED
-            ) {
-                if (!isAuthenticationCurrent(listener)) return
-                lockout()
-                failureReason = AuthenticationFailureReason.LOCKED_OUT
-            }
-            listener?.onFailure(tag(), failureReason, errString ?: authenticationErrorWithCodeDescription(errMsgId))
-            if (!isAuthenticationCurrent(listener)) return
-            postCancelTask(listener) {
-                if (cancellationSignal?.isCanceled == false) {
-                    selfCanceled = true
-                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                    cancelAuthentication(listener)
-                }
+            attempt.handleManagerError(errMsgId, errString, restartPredicate, code) {
+                authenticateInternal(biometricCryptoObject, listener, restartPredicate)
             }
         }
 

@@ -33,13 +33,8 @@ internal fun startWithLegacyCameraPreview(
     }
     // The module keeps its last request signal. Do not keep the dialog alive through it.
     val pendingRef = WeakReference(pending)
-    requestSignal?.setOnCancelListener {
-        try {
-            captureSignal.cancel()
-        } finally {
-            pendingRef.get()?.cancel()
-        }
-    }
+    // managerAttempt owns the request listener and cancels this capture on cancellation or retry.
+    captureSignal.setOnCancelListener { pendingRef.get()?.cancel() }
     if (pending != null) pending.start()
     else if (canStart()) authenticate(null)
 }

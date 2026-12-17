@@ -20,6 +20,7 @@
 package dev.skomlach.biometric.compat.engine.internal.face.hihonor
 
 import android.view.SurfaceView
+import androidx.biometric.BiometricPrompt
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricCryptoObject
@@ -36,7 +37,6 @@ import dev.skomlach.biometric.compat.engine.internal.face.hihonor.impl.HihonorFa
 import dev.skomlach.biometric.compat.engine.internal.face.hihonor.impl.HihonorFaceRecognizeManager
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
-import dev.skomlach.common.misc.ExecutorHelper
 import java.lang.ref.WeakReference
 
 
@@ -125,11 +125,7 @@ class HihonorFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                 e(e, "$name: authenticate failed unexpectedly")
             }
         }
-        requestListener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        finishManagerRequest(requestListener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
         return
     }
 
@@ -167,11 +163,7 @@ class HihonorFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                     isActive = { isAuthenticationActive(listener) },
                     onDeferredFailure = { error ->
                         e(error, "$name: authenticate failed unexpectedly")
-                        listener?.onFailure(
-                            tag(),
-                            AuthenticationFailureReason.INTERNAL_ERROR,
-                            startAuthenticationFailureDescription()
-                        )
+                        finishManagerRequest(listener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
                     }
                 ) { view ->
                     synchronized(this@HihonorFaceUnlockModule) {
@@ -186,97 +178,29 @@ class HihonorFaceUnlockModule(listener: LegacyBiometricInitListener?) :
                 e(e, "$name: authenticate failed unexpectedly")
             }
         }
-        listener?.onFailure(
-            tag(),
-            AuthenticationFailureReason.INTERNAL_ERROR,
-            startAuthenticationFailureDescription()
-        )
+        finishManagerRequest(listener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
     }
 
     private inner class AuthCallbackLegacy(
         private val biometricCryptoObject: BiometricCryptoObject?,
         private val restartPredicate: RestartPredicate?,
-        private val cancellationSignal: CancellationSignal?,
+        cancellationSignal: CancellationSignal?,
         private val listener: AuthenticationListener?
     ) : HihonorFaceManager.AuthenticatorCallback() {
-        private val attempt = NativeAttempt(listener, cancellationSignal)
-        private val skipTimeout =
-            context.resources.getInteger(android.R.integer.config_shortAnimTime)
-        private var selfCanceled = false
+        private val attempt = managerAttempt(listener, cancellationSignal)
+
         override fun onAuthenticationError(errMsgId: Int) {
-            if (!isAuthenticationCurrent(listener)) return
-            d("$name.onAuthenticationError: $errMsgId")
-            if (!attempt.claimError()) return
-            var failureReason = AuthenticationFailureReason.UNKNOWN
-            when (errMsgId) {
-                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_CANCEL -> {
-                    try {
-                        listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                    } finally {
-                        cancelAuthentication(listener)
-                    }
-                    return
-                }
-
-                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTHENTICATOR_FAIL -> failureReason =
-                    AuthenticationFailureReason.AUTHENTICATION_FAILED
-
-                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_HW_UNAVAILABLE -> failureReason =
-                    AuthenticationFailureReason.HARDWARE_UNAVAILABLE
-
-                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_TIMEOUT -> failureReason =
-                    AuthenticationFailureReason.TIMEOUT
-
-                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_LOCKED -> {
-                    if (!isAuthenticationCurrent(listener)) return
-                    lockout()
-                    failureReason = AuthenticationFailureReason.LOCKED_OUT
-                }
-
-                else -> {
-                    if (!selfCanceled) {
-                        listener?.onFailure(tag(), failureReason, authenticationErrorWithCodeDescription(errMsgId))
-                        if (!isAuthenticationCurrent(listener)) return
-                        postCancelTask(listener) {
-                            if (cancellationSignal?.isCanceled == false) {
-                                selfCanceled = true
-                                listener?.onCanceled(
-                                    tag(),
-                                    AuthenticationFailureReason.CANCELED,
-                                    null
-                                )
-                                cancelAuthentication(listener)
-                            }
-                        }
-                    }
-                    return
-                }
+            val code = when (errMsgId) {
+                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_CANCEL -> BiometricPrompt.ERROR_CANCELED
+                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTHENTICATOR_FAIL -> BiometricPrompt.ERROR_UNABLE_TO_PROCESS
+                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_HW_UNAVAILABLE -> BiometricPrompt.ERROR_HW_UNAVAILABLE
+                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_TIMEOUT -> BiometricPrompt.ERROR_TIMEOUT
+                HihonorFaceRecognizeManager.HIHONOR_FACE_AUTH_ERROR_LOCKED -> BiometricPrompt.ERROR_LOCKOUT
+                BiometricPrompt.ERROR_NO_BIOMETRICS -> BiometricPrompt.ERROR_NO_BIOMETRICS
+                else -> BiometricPrompt.ERROR_VENDOR
             }
-            if (attempt.handleRetry(
-                    failureReason, null,
-                    restartPredicate, skipTimeout.toLong(),
-                    stop = {
-                        selfCanceled = true
-                        cancellationSignal?.cancel()
-                    },
-                    restart = { authenticateInternal(biometricCryptoObject, listener, restartPredicate) }
-                )) return
-
-            if (failureReason == AuthenticationFailureReason.SENSOR_FAILED ||
-                failureReason == AuthenticationFailureReason.AUTHENTICATION_FAILED
-            ) {
-                if (!isAuthenticationCurrent(listener)) return
-                lockout()
-                failureReason = AuthenticationFailureReason.LOCKED_OUT
-            }
-            listener?.onFailure(tag(), failureReason, null)
-            if (!isAuthenticationCurrent(listener)) return
-            postCancelTask(listener) {
-                if (cancellationSignal?.isCanceled == false) {
-                    selfCanceled = true
-                    listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
-                    cancelAuthentication(listener)
-                }
+            attempt.handleManagerError(errMsgId, null, restartPredicate, code) {
+                authenticateInternal(biometricCryptoObject, listener, restartPredicate)
             }
         }
 

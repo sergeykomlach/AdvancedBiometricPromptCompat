@@ -97,13 +97,15 @@ class FaceunlockLavaModule(private var listener: LegacyBiometricInitListener?) :
         restartPredicate: RestartPredicate?
     ) {
         if (!isAuthenticationActive(listener)) return
-        val requestListener = ownAuthenticationRequest(listener, cancellationSignal)
-        if (!isAuthenticationActive(requestListener) || cancellationSignal?.isCanceled == true) return
+        // Direct callers can omit cancellation. The service still needs a request-owned teardown.
+        val signal = cancellationSignal ?: CancellationSignal()
+        val requestListener = ownAuthenticationRequest(listener, signal)
+        if (!isAuthenticationActive(requestListener) || signal.isCanceled) return
         d("$name.authenticate - $biometricMethod; Crypto=$biometricCryptoObject")
         try {
             d("$name: Facelock call authorize")
-            val proxy = ProxyListener(biometricCryptoObject, restartPredicate, cancellationSignal, requestListener)
-            cancellationSignal?.setOnCancelListener { stopAuth(proxy) }
+            val proxy = ProxyListener(biometricCryptoObject, restartPredicate, signal, requestListener)
+            signal.setOnCancelListener { stopAuth(proxy) }
             authorize(proxy)
             return
         } catch (e: Throwable) {
@@ -111,11 +113,7 @@ class FaceunlockLavaModule(private var listener: LegacyBiometricInitListener?) :
         }
         ExecutorHelper.post {
             if (isAuthenticationActive(requestListener)) {
-                requestListener.onFailure(
-                    tag(),
-                    AuthenticationFailureReason.INTERNAL_ERROR,
-                    startAuthenticationFailureDescription()
-                )
+                finishManagerRequest(requestListener, AuthenticationFailureReason.INTERNAL_ERROR, startAuthenticationFailureDescription())
             }
         }
     }
@@ -148,36 +146,16 @@ class FaceunlockLavaModule(private var listener: LegacyBiometricInitListener?) :
         private val attempt = NativeAttempt(listener, cancellationSignal)
         internal fun isActive(): Boolean = isAuthenticationActive(listener) && cancellationSignal?.isCanceled != true
         fun onAuthenticationError(): Void? {
-            if (!isActive()) return null
-            d("$name.onAuthenticationError")
-            if (!attempt.claimError()) return null
-            ExecutorHelper.startOnBackground {
-                if (facelockProxyListener !== this || !isActive()) return@startOnBackground
-                val failed = AuthenticationFailureReason.AUTHENTICATION_FAILED
-                val retry = runCatching { restartPredicate?.invoke(failed) == true }
-                    .onFailure { e(it) }.getOrDefault(false)
-                if (!retry && facelockProxyListener === this && isActive()) {
-                    runCatching { lockout() }.onFailure { e(it) }
-                }
-                ExecutorHelper.post {
-                    if (facelockProxyListener !== this || !isActive()) return@post
-                    stopAuth(this)
-                    listener?.onFailure(tag(), if (retry) failed else AuthenticationFailureReason.LOCKED_OUT, null)
-                    if (retry && isActive()) {
-                        ExecutorHelper.postDelayed({
-                            authenticate(biometricCryptoObject, cancellationSignal, listener, restartPredicate)
-                        }, 1000)
-                    } else if (isAuthenticationCurrent(listener)) {
-                        cancelAuthentication(listener)
-                    }
-                }
+            // Only success is identified by this service contract. Other codes cannot establish a lockout.
+            if (isActive() && attempt.claimError()) {
+                finishManagerRequest(listener, AuthenticationFailureReason.UNKNOWN)
             }
             return null
         }
 
         internal fun onServiceUnavailable() {
             if (isActive() && attempt.claimError()) {
-                listener?.onFailure(tag(), AuthenticationFailureReason.HARDWARE_UNAVAILABLE, null)
+                finishManagerRequest(listener, AuthenticationFailureReason.HARDWARE_UNAVAILABLE)
             }
         }
 

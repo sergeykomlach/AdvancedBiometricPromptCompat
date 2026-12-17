@@ -431,7 +431,7 @@ class SherpaOnnxBiometricManager(
             } else {
                 finishWithError(
                     callback,
-                    CUSTOM_BIOMETRIC_ERROR_VENDOR,
+                    CUSTOM_BIOMETRIC_ERROR_NOT_MATCHED,
                     localized(R.string.biometriccompat_voice_help_not_matched)
                 )
             }

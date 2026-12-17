@@ -35,6 +35,7 @@ import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentCommits
 import dev.skomlach.biometric.compat.custom.requireReadable
 import dev.skomlach.common.storage.SharedPreferenceProvider
 import dev.skomlach.common.storage.editProtected
+import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_CANCELED
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_HW_NOT_PRESENT
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_LOCKOUT
@@ -67,7 +68,8 @@ import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.biometric.compat.readOwnedAuthStatus
 
 internal fun allowsSoftwareRetry(type: BiometricType, code: Int): Boolean =
-    type != BiometricType.BIOMETRIC_BEHAVIOR && code != ERROR_LIVENESS_REJECTED
+    type != BiometricType.BIOMETRIC_BEHAVIOR && code != ERROR_LIVENESS_REJECTED &&
+        !(type == BiometricType.BIOMETRIC_VOICE && code == CUSTOM_BIOMETRIC_ERROR_NOT_MATCHED)
 
 internal fun resolveSoftwareFailureReason(
     baseReason: AuthenticationFailureReason,
@@ -537,81 +539,39 @@ class SoftwareBiometricModule internal constructor(
         }
     ) {
         private val trustContextSnapshot = requestTrustContext
-        private var errorTs = 0L
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)
+
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
-            callbackGate.dispatch { handleAuthenticationError(errMsgId, errString) }
-        }
-
-        private fun handleAuthenticationError(errMsgId: Int, errString: CharSequence?) {
-            if (!isAuthenticationCurrent(listener)) return
-            d("$name.onAuthenticationError: $errMsgId-$errString")
-            val tmp = System.currentTimeMillis()
-            if (tmp - errorTs <= skipTimeout)
-                return
-            errorTs = tmp
-            val code = if (errMsgId < 1000) errMsgId else errMsgId % 1000
-            processAuthenticationError(code, errString)
-        }
-
-        private fun processAuthenticationError(code: Int, errString: CharSequence?) {
-            var failureReason = AuthenticationFailureReason.UNKNOWN
-            when (code) {
-                CUSTOM_BIOMETRIC_ERROR_NO_BIOMETRIC -> failureReason =
-                    AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED
-
-                CUSTOM_BIOMETRIC_ERROR_HW_NOT_PRESENT -> failureReason =
-                    AuthenticationFailureReason.NO_HARDWARE
-
-                CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE -> failureReason =
+            if (!isAuthenticationCurrent(listener) || !callbackGate.claimResult()) return
+            val failureReason = when (errMsgId) {
+                CUSTOM_BIOMETRIC_ERROR_NO_BIOMETRIC -> AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED
+                CUSTOM_BIOMETRIC_ERROR_HW_NOT_PRESENT -> AuthenticationFailureReason.NO_HARDWARE
+                CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT ->
                     AuthenticationFailureReason.HARDWARE_UNAVAILABLE
-
-                CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS -> failureReason =
-                    AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR
-
-                CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT -> {
-                    failureReason = AuthenticationFailureReason.HARDWARE_UNAVAILABLE
-                }
-
-                CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS -> failureReason =
+                CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS -> AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR
+                CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS ->
                     if (biometricMethod.biometricType == BiometricType.BIOMETRIC_BEHAVIOR)
                         AuthenticationFailureReason.SENSOR_FAILED else AuthenticationFailureReason.AUTHENTICATION_FAILED
-
-                ERROR_LIVENESS_REJECTED,
-                CUSTOM_BIOMETRIC_ERROR_NOT_MATCHED -> failureReason =
+                ERROR_LIVENESS_REJECTED, CUSTOM_BIOMETRIC_ERROR_NOT_MATCHED ->
                     AuthenticationFailureReason.AUTHENTICATION_FAILED
-
-                CUSTOM_BIOMETRIC_ERROR_NO_SPACE -> failureReason =
-                    AuthenticationFailureReason.SENSOR_FAILED
-
-                CUSTOM_BIOMETRIC_ERROR_TIMEOUT -> failureReason =
-                    AuthenticationFailureReason.TIMEOUT
-
-                CUSTOM_BIOMETRIC_ERROR_LOCKOUT -> {
-                    failureReason = AuthenticationFailureReason.LOCKED_OUT
-                }
-
-                CUSTOM_BIOMETRIC_ERROR_USER_CANCELED -> {
+                CUSTOM_BIOMETRIC_ERROR_NO_SPACE -> AuthenticationFailureReason.SENSOR_FAILED
+                CUSTOM_BIOMETRIC_ERROR_TIMEOUT -> AuthenticationFailureReason.TIMEOUT
+                CUSTOM_BIOMETRIC_ERROR_LOCKOUT -> AuthenticationFailureReason.LOCKED_OUT
+                CUSTOM_BIOMETRIC_ERROR_CANCELED, CUSTOM_BIOMETRIC_ERROR_USER_CANCELED -> {
+                    val reason = if (errMsgId == CUSTOM_BIOMETRIC_ERROR_USER_CANCELED)
+                        AuthenticationFailureReason.CANCELED_BY_USER else AuthenticationFailureReason.CANCELED
                     callbackGate.terminate(SoftwareBiometricTerminalState.CANCELLED) {
                         timeoutHandler.removeCallbacks(sessionTimeout)
-                        try {
-                            listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED_BY_USER, errString)
-                        } finally {
-                            cancelAuthentication(listener)
-                        }
+                        finishManagerRequest(listener, reason, errString)
                     }
                     return
                 }
-
-                else -> {
-                    finishFailure(failureReason, errString)
-                    return
-                }
+                else -> AuthenticationFailureReason.UNKNOWN
             }
-            // A second attempt needs a fresh microphone recording.
-            val canRetry = recording == null && allowsSoftwareRetry(biometricMethod.biometricType, code)
-            if (canRetry && restartPredicate?.invoke(failureReason) == true) {
+            // Only fresh samples can be scored again. Never retry a mismatch with the same PCM.
+            val canRetry = recording == null && allowsSoftwareRetry(biometricMethod.biometricType, errMsgId)
+            if (canRetry && shouldRetry(failureReason, restartPredicate)) {
                 if (failureReason != AuthenticationFailureReason.TIMEOUT) {
                     listener?.onFailure(tag(), failureReason, errString)
                 }
@@ -643,11 +603,7 @@ class SoftwareBiometricModule internal constructor(
         private fun finishFailure(failureReason: AuthenticationFailureReason, errString: CharSequence?) {
             callbackGate.terminate(SoftwareBiometricTerminalState.FAILED) {
                 timeoutHandler.removeCallbacks(sessionTimeout)
-                try {
-                    listener?.onTerminalFailure(tag(), failureReason, errString)
-                } finally {
-                    cancelAuthentication(listener)
-                }
+                finishManagerRequest(listener, failureReason, errString)
             }
         }
 
@@ -660,7 +616,7 @@ class SoftwareBiometricModule internal constructor(
         }
 
         override fun onAuthenticationSucceeded(result: AbstractSoftwareBiometricManager.AuthenticationResult?) {
-            if (!callbackGate.canDispatch()) return
+            if (!callbackGate.claimResult()) return
             d("$name.onAuthenticationSucceeded: $result; Crypto=${result?.cryptoObject}")
             try {
                 val permitted = runCatching {

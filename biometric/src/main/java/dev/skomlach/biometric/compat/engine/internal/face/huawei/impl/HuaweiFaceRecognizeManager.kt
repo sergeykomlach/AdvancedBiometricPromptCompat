@@ -19,6 +19,7 @@
 
 package dev.skomlach.biometric.compat.engine.internal.face.huawei.impl
 
+import androidx.biometric.BiometricPrompt
 import com.huawei.facerecognition.FaceRecognizeManager
 import com.huawei.facerecognition.FaceRecognizeManager.FaceRecognizeCallback
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
@@ -97,24 +98,17 @@ class HuaweiFaceRecognizeManager {
             stringBuilder.append(hwErrorCode)
             e(str, stringBuilder.toString())
             return when (hwErrorCode) {
-                FaceRecognizeManager.FaceErrorCode.CAMERA_FAIL -> {
-                    return HUAWEI_FACE_AUTH_ERROR_HW_UNAVAILABLE
-                }
-
+                FaceRecognizeManager.FaceErrorCode.CAMERA_FAIL,
+                FaceRecognizeManager.FaceErrorCode.BUSY -> HUAWEI_FACE_AUTH_ERROR_HW_UNAVAILABLE
+                FaceRecognizeManager.FaceErrorCode.NO_FACE_DATA -> BiometricPrompt.ERROR_NO_BIOMETRICS
                 FaceRecognizeManager.FaceErrorCode.SUCCESS -> HUAWEI_FACE_AUTHENTICATOR_SUCCESS
                 FaceRecognizeManager.FaceErrorCode.CANCELED -> HUAWEI_FACE_AUTH_ERROR_CANCEL
                 FaceRecognizeManager.FaceErrorCode.TIMEOUT -> HUAWEI_FACE_AUTH_ERROR_TIMEOUT
                 FaceRecognizeManager.FaceErrorCode.IN_LOCKOUT_MODE -> HUAWEI_FACE_AUTH_ERROR_LOCKED
-
-                FaceRecognizeManager.FaceErrorCode.HAL_INVALIDE,
-                FaceRecognizeManager.FaceErrorCode.INVALID_PARAMETERS,
-                FaceRecognizeManager.FaceErrorCode.ALGORITHM_NOT_INIT -> HUAWEI_FACE_AUTH_ERROR_VENDOR
-
-//                FaceRecognizeManager.FaceErrorCode.COMPARE_FAIL,
-//                FaceRecognizeManager.FaceErrorCode.NO_FACE_DATA,
-//                FaceRecognizeManager.FaceErrorCode.OVER_MAX_FACES,
-//                FaceRecognizeManager.FaceErrorCode.FAILED-> HUAWEI_FACE_AUTHENTICATOR_FAIL
-                else -> HUAWEI_FACE_AUTHENTICATOR_FAIL
+                FaceRecognizeManager.FaceErrorCode.COMPARE_FAIL,
+                FaceRecognizeManager.FaceErrorCode.ERRCODE_NOT_GAZE,
+                FaceRecognizeManager.FaceErrorCode.FAILED -> HUAWEI_FACE_AUTHENTICATOR_FAIL
+                else -> HUAWEI_FACE_AUTH_ERROR_VENDOR
             }
         }
 
@@ -240,6 +234,9 @@ class HuaweiFaceRecognizeManager {
                 }
                 CODE_CALLBACK_CANCEL -> requests.dispatch(reqId, terminal = true) {
                     it.onAuthenticationError(HUAWEI_FACE_AUTH_ERROR_CANCEL)
+                }
+                CODE_CALLBACK_BUSY, CODE_CALLBACK_OUT_OF_MEM -> requests.dispatch(reqId, terminal = true) {
+                    it.onAuthenticationError(HUAWEI_FACE_AUTH_ERROR_HW_UNAVAILABLE)
                 }
                 CODE_CALLBACK_RESULT -> {
                     val result = converHwErrorCodeToHuawei(errorCode)

@@ -250,8 +250,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                             builder.nativeErrorReceivedAt = null
                         }
                     }
-                    val code = if (errorCode < 1000) errorCode else errorCode % 1000
-                    val lockedTypes = nativePromptLockoutTypes(code, nativePrimaryTypes)
+                    val lockedTypes = nativePromptLockoutTypes(errorCode, nativePrimaryTypes)
                     if (lockedTypes.isNotEmpty()) {
                         awaitNativePromptLockout(
                             keepHandoffOpen = { builder.waitingForAuthWithoutPromptFragment = true },
@@ -259,7 +258,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                             record = { canRecord ->
                                 for (type in lockedTypes) {
                                     if (!canRecord()) break
-                                    if (code == BiometricPrompt.ERROR_LOCKOUT) {
+                                    if (errorCode == BiometricPrompt.ERROR_LOCKOUT) {
                                         if (!BiometricLockoutFix.isLockOut(type)) {
                                             BiometricLockoutFix.lockout(type, canRecord)
                                         }

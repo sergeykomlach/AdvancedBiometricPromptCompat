@@ -9,6 +9,7 @@ internal abstract class SoftwareBiometricSessionCallback(
     private val onProviderCanceled: () -> Unit
 ) : AbstractSoftwareBiometricManager.AuthenticationCallback() {
     final override fun onAuthenticationCancelled() {
+        if (!callbackGate.claimResult()) return
         callbackGate.terminate(SoftwareBiometricTerminalState.CANCELLED, onProviderCanceled)
     }
 }

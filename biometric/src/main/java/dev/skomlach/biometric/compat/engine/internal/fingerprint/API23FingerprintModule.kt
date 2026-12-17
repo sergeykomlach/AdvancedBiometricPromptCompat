@@ -23,6 +23,7 @@ import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.hardware.fingerprint.FingerprintManager
 import android.os.Build
+import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
@@ -39,7 +40,6 @@ import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.misc.ExecutorHelper
 
 @TargetApi(Build.VERSION_CODES.M)
-
 class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener: LegacyBiometricInitListener?) :
     AbstractBiometricModule(BiometricMethod.FINGERPRINT_API23) {
     private var manager: FingerprintManager? = null
@@ -191,7 +191,17 @@ class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener
 
         @Deprecated("Deprecated in Java")
         override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) {
-            attempt.handleManagerError(errMsgId, errString, restartPredicate) {
+            // On Pixel 7a / Android 17, Back in the system prompt reaches FingerprintManager
+            // as VENDOR_BASE (1000) + USER_CANCELED, with an unrelated vendor error message.
+            val userCanceled = BiometricPrompt.ERROR_USER_CANCELED
+            val wrappedUserCancel = errMsgId == 1000 + userCanceled && Build.VERSION.SDK_INT == 37 &&
+                Build.DEVICE == "lynx" && Build.MANUFACTURER.equals("Google", ignoreCase = true)
+            attempt.handleManagerError(
+                errMsgId,
+                if (wrappedUserCancel) null else errString,
+                restartPredicate,
+                frameworkCode = if (wrappedUserCancel) userCanceled else errMsgId
+            ) {
                 authenticateInternal(biometricCryptoObject, listener, restartPredicate)
             }
         }
