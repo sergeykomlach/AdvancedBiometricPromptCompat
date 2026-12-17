@@ -121,6 +121,10 @@ android {
     }
 
 }
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    // Avoid inflating the demo's DEX files on every cold start, especially on older ART.
+    if (variant.debuggable) variant.packaging.dex.useLegacyPackaging.set(false)
+}
 kotlin {
     // Chucker's Java 21 classes require javac 21. The app still targets JVM 17 above.
     jvmToolchain(21)

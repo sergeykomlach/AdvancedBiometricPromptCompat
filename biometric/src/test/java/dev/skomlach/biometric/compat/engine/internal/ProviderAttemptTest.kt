@@ -44,6 +44,8 @@ import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.TerminalAuthenticationListener
 import dev.skomlach.biometric.compat.engine.internal.fingerprint.API23FingerprintModule
 import dev.skomlach.biometric.compat.utils.RecordingOps
+import dev.skomlach.biometric.compat.utils.hardware.LegacyHardware
+import dev.skomlach.biometric.compat.utils.hardware.withBiometricDiscovery
 import dev.skomlach.common.contextprovider.AndroidContext
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
@@ -164,10 +166,12 @@ class ProviderAttemptTest {
         finish: (() -> Unit) -> Unit = { it() },
         permissions: List<String> = emptyList(),
         detected: () -> Boolean = { true },
+        managerPriority: Int = BiometricModule.PRIORITY_BELOW_SYSTEM_HARDWARE,
         checkInput: (Bundle?) -> Unit = {}
     ) =
         object : AbstractSoftwareBiometricManager() {
             override val biometricType = type
+            override val priority = managerPriority
             override val securityProfile = profile
             override val trustedCaptureForAuthentication = profile.requiresTrustedCapture
             override fun getTimeoutMessage(): CharSequence? = null
@@ -199,6 +203,41 @@ class ProviderAttemptTest {
         assertFalse(sensors.blocksInitialPreparation(runtime, hasVoiceInput = true))
         val other = SoftwareBiometricRuntime(556, sdk, null, 0)
         assertTrue(sensors.blocksInitialPreparation(other, hasVoiceInput = true))
+    }
+
+    @Test fun singleExternalReaderIsProbedOncePerStateAndCanDisconnectWithinDiscovery() {
+        val type = BiometricType.BIOMETRIC_FINGERPRINT
+        val key = BiometricModuleKey.software(567, type)
+        var connected = true
+        var reads = 0
+        val sdk = manager(
+            type,
+            detected = {
+                reads++
+                connected
+            },
+            managerPriority = BiometricModule.PRIORITY_ABOVE_SYSTEM_HARDWARE
+        )
+        val runtime = SoftwareBiometricRuntime(key.id, sdk, null, 0)
+        val modules = ReflectionHelpers.getStaticField<MutableMap<BiometricModuleKey, BiometricModule>>(
+            LegacyBiometric::class.java, "moduleHashMap"
+        )
+        val original = modules.toMap()
+        try {
+            modules.clear()
+            modules[key] = SoftwareBiometricModule(key.method, runtime, null, Runnable::run, Runnable::run)
+            val hardware = LegacyHardware(BiometricAuthRequest.default().withType(type))
+            withBiometricDiscovery {
+                assertTrue(hardware.getAuthState().hardwareDetected)
+                assertEquals(1, reads)
+                connected = false
+                assertFalse(hardware.getAuthState().hardwareDetected)
+                assertEquals(2, reads)
+            }
+        } finally {
+            modules.clear()
+            modules.putAll(original)
+        }
     }
 
     @Test fun cachedRequestsFollowSensorPolicyAndKeepIndependentFingerprint() {

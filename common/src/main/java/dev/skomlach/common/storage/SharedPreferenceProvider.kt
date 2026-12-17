@@ -64,6 +64,7 @@ object SharedPreferenceProvider {
         }
     }
 
+    /** Prepare the same lazy keys used by protected reads, without reading or migrating any values. */
     fun warmUpProtectedStorage(vararg names: String) {
         val normalizedNames = names
             .asSequence()
@@ -73,7 +74,7 @@ object SharedPreferenceProvider {
             .toList()
         ExecutorHelper.startOnBackground {
             runCatching {
-                EncryptionConfig.keystoreOnlyInstance
+                EncryptedSharedPreferences.warmUpKeystoreKeys()
                 normalizedNames.forEach { getProtectedPreferences(it) }
             }.onFailure {
                 LogCat.logException(it, "SharedPreferenceProvider.warmUpProtectedStorage")

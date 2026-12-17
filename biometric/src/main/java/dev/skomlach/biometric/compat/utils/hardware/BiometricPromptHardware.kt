@@ -36,7 +36,10 @@ import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.BiometricProviderType
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.isSamsungDeviceModel
+import dev.skomlach.biometric.compat.engine.BiometricMethod
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
+import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
+import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
 import dev.skomlach.biometric.compat.utils.BiometricLockoutFix
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
@@ -58,11 +61,13 @@ import java.util.concurrent.locks.ReentrantLock
 import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.text.Normalizer
+import java.util.IdentityHashMap
 import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import kotlin.concurrent.withLock
+import kotlin.reflect.KProperty
 
 internal enum class PlatformFaceSupport { SUPPORTED, UNSUPPORTED, UNKNOWN }
 
@@ -187,8 +192,113 @@ internal inline fun isPlatformIrisHardwareAvailable(
             hasLegacySamsungFaceAndIris()
 }
 
-@TargetApi(Build.VERSION_CODES.P)
+// Discovery crosses the legacy and platform routes synchronously on the calling thread.
+// Keep only platform observations here. Provider selection, sensor policy and lockout stay live.
+private class Discovery {
+    val platforms = IdentityHashMap<Context, PlatformQueries>()
+    val sensors = IdentityHashMap<AbstractBiometricModule, Pair<Boolean, Boolean>>()
+}
 
+private val discovery = ThreadLocal<Discovery>()
+
+@JvmSynthetic
+internal fun <T> withBiometricDiscovery(block: () -> T): T {
+    val previous = discovery.get()
+    discovery.set(Discovery())
+    return try {
+        block()
+    } finally {
+        if (previous == null) discovery.remove() else discovery.set(previous)
+    }
+}
+
+private fun platformQueries(context: Context): PlatformQueries =
+    discovery.get()?.platforms?.getOrPut(context) { PlatformQueries(context) } ?: PlatformQueries(context)
+
+/** Only built-in sensors. FaceLock and Lava include current camera policy in their hardware check. */
+@JvmSynthetic
+internal fun discoveryHardwareAndEnrollment(
+    module: BiometricModule,
+    managerAccessible: Boolean
+): Pair<Boolean, Boolean>? {
+    val sensors = discovery.get()?.sensors ?: return null
+    if (module !is AbstractBiometricModule) return null
+    if (!managerAccessible) {
+        sensors.remove(module)
+        return null
+    }
+    when (module.biometricMethod) {
+        BiometricMethod.FINGERPRINT_API23, BiometricMethod.FINGERPRINT_SOTERAPI,
+        BiometricMethod.FACE_ANDROIDAPI, BiometricMethod.FACE_SAMSUNG, BiometricMethod.FACE_OPPO,
+        BiometricMethod.FACE_HUAWEI, BiometricMethod.FACE_HUAWEI3D, BiometricMethod.FACE_HIHONOR,
+        BiometricMethod.FACE_HIHONOR3D, BiometricMethod.FACE_SOTERAPI, BiometricMethod.FACE_MIUI,
+        BiometricMethod.IRIS_ANDROIDAPI, BiometricMethod.IRIS_SAMSUNG -> Unit
+        else -> return null
+    }
+    return sensors.getOrPut(module) {
+        val present = module.isHardwarePresent
+        present to (present && module.hasEnrolled)
+    }
+}
+
+@JvmSynthetic
+internal fun hasBiometricSystemFeature(name: String): Boolean =
+    if (discovery.get() == null) appContext.packageManager.hasSystemFeature(name)
+    else platformQueries(appContext).hasFeature(name)
+
+// A failing getter must stay a failure for each caller's own fallback, including UNKNOWN.
+// AndroidX Strings getters can each perform a separate Binder or Keystore call.
+private class PlatformRead<T>(read: () -> T) {
+    private val result by lazy(LazyThreadSafetyMode.NONE) { runCatching(read) }
+    operator fun getValue(owner: Any, property: KProperty<*>): T = result.getOrThrow()
+}
+
+private class PlatformQueries(private val context: Context) {
+    val modalities = mutableMapOf<BiometricType, BiometricPromptHardware.BiometricModalityDetector.Result>()
+    private val features = mutableMapOf<String, Result<Boolean>>()
+    val featureNames by PlatformRead {
+        context.packageManager.systemAvailableFeatures?.mapNotNull(FeatureInfo::name).orEmpty()
+    }
+
+    fun hasFeature(name: String): Boolean = features.getOrPut(name) {
+        runCatching { context.packageManager.hasSystemFeature(name) }
+    }.getOrThrow()
+
+    private val manager by PlatformRead { BiometricManager.from(context) }
+    val weak = Strength(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+    val strong = Strength(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+
+    inner class Strength(authenticators: Int) {
+        private val strings by PlatformRead { manager.getStrings(authenticators) }
+        val buttonLabel by PlatformRead { strings?.buttonLabel?.toString() }
+        val promptMessage by PlatformRead { strings?.promptMessage?.toString() }
+        val settingName by PlatformRead { strings?.settingName?.toString() }
+        val status by PlatformRead { manager.canAuthenticate(authenticators) }
+    }
+
+    val labels by lazy(LazyThreadSafetyMode.NONE) {
+        try {
+            biometricStrings()
+        } catch (t: Throwable) {
+            BiometricLoggerImpl.e(t)
+            emptyList()
+        }
+    }
+
+    private fun biometricStrings(): List<String> = listOf(
+        weak.buttonLabel, weak.promptMessage, weak.settingName,
+        strong.buttonLabel, strong.promptMessage, strong.settingName
+    ).filterNotNull().filter(String::isNotBlank).distinct()
+
+    private fun frameworkLabel(name: String) = context.resources.getIdentifier(name, "string", "android")
+        .takeIf { it != 0 }?.let(context::getText)?.toString()
+
+    val faceLabel by PlatformRead { frameworkLabel("face_app_setting_name") }
+    val fingerprintLabel by PlatformRead { frameworkLabel("fingerprint_app_setting_name") }
+    val biometricLabel by PlatformRead { frameworkLabel("biometric_app_setting_name") }
+}
+
+@TargetApi(Build.VERSION_CODES.P)
 class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
     AbstractHardware(authRequest) {
     companion object {
@@ -200,6 +310,8 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
         ConcurrentHashMap<BiometricType, Pair<Long, BiometricModalityDetector.Result>>()
 
     private fun modalityResult(type: BiometricType): BiometricModalityDetector.Result {
+        // Different requests own different TTL caches. A discovery must see one fresh set.
+        if (discovery.get() != null) return BiometricModalityDetector.detect(appContext, type)
         val now = SystemClock.elapsedRealtime()
         val cached = modalityCache[type]
         if (cached != null && now - cached.first < 1500L) {
@@ -213,6 +325,7 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
 
     private val canAuthenticate: Int
         get() {
+            if (discovery.get() != null) return getStatusCode()
             val cached = canAuthenticatePair
             if (cached != null && SystemClock.elapsedRealtime() - cached.first < 1000L) return cached.second
             try {
@@ -228,20 +341,10 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
     private fun getStatusCode(): Int {
         var code = BiometricManager.BIOMETRIC_STATUS_UNKNOWN
         try {
-            val biometricManager: BiometricManager = BiometricManager.from(appContext)
-            val authenticators = arrayOf(
-                BiometricManager.Authenticators.BIOMETRIC_WEAK
-                        or BiometricManager.Authenticators.BIOMETRIC_STRONG,
-                BiometricManager.Authenticators.BIOMETRIC_WEAK,
-                BiometricManager.Authenticators.BIOMETRIC_STRONG
-            )
-            for (authenticator in authenticators) {
-                code = biometricManager.canAuthenticate(authenticator)
-                if (code == BiometricManager.BIOMETRIC_SUCCESS) {
-                    break
-                }
-            }
-
+            val queries = platformQueries(appContext)
+            // BIOMETRIC_WEAK already includes BIOMETRIC_STRONG.
+            code = queries.weak.status
+            if (code != BiometricManager.BIOMETRIC_SUCCESS) code = queries.strong.status
         } catch (e: Throwable) {
             e(e)
         } finally {
@@ -714,26 +817,31 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
         )
 
         fun detect(context: Context, type: BiometricType): Result {
+            val queries = platformQueries(context)
+            return queries.modalities.getOrPut(type) { detect(queries, type) }
+        }
+
+        private fun detect(queries: PlatformQueries, type: BiometricType): Result {
             return when (type) {
-                BiometricType.BIOMETRIC_FACE -> detectFace(context)
-                BiometricType.BIOMETRIC_IRIS -> detectIris(context)
-                BiometricType.BIOMETRIC_FINGERPRINT -> detectFingerprint(context)
+                BiometricType.BIOMETRIC_FACE -> detectFace(queries)
+                BiometricType.BIOMETRIC_IRIS -> detectIris(queries)
+                BiometricType.BIOMETRIC_FINGERPRINT -> detectFingerprint(queries)
                 BiometricType.BIOMETRIC_VOICE -> detectHeuristicOnly(
-                    context,
+                    queries,
                     type,
                     "voice",
                     emptyList()
                 )
 
                 BiometricType.BIOMETRIC_HEARTRATE -> detectHeuristicOnly(
-                    context,
+                    queries,
                     type,
                     "heartrate",
                     emptyList()
                 )
 
                 BiometricType.BIOMETRIC_PALMPRINT -> detectHeuristicOnly(
-                    context,
+                    queries,
                     type,
                     "palm",
                     emptyList()
@@ -748,14 +856,13 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             }
         }
 
-        private fun detectFingerprint(context: Context): Result {
-            val pm = context.packageManager
+        private fun detectFingerprint(queries: PlatformQueries): Result {
             val reasons = mutableListOf<String>()
 
-            val officialFeature = pm.safeHasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+            val officialFeature = queries.safeHasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
             if (officialFeature) reasons += "feature:${PackageManager.FEATURE_FINGERPRINT}"
 
-            val auth = authState(context)
+            val auth = authState(queries)
             val enrolledLikely = when {
                 auth.strongSuccess || auth.weakSuccess -> true
                 auth.noneEnrolled -> false
@@ -794,18 +901,17 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             return totalScore to matched
         }
 
-        private fun detectFace(context: Context): Result {
-            val pm = context.packageManager
+        private fun detectFace(queries: PlatformQueries): Result {
             val reasons = mutableListOf<String>()
 
             val officialFeature = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                pm.safeHasSystemFeature(PackageManager.FEATURE_FACE)
+                queries.safeHasSystemFeature(PackageManager.FEATURE_FACE)
             } else {
-                pm.safeHasSystemFeature("android.hardware.biometrics.face")
+                queries.safeHasSystemFeature("android.hardware.biometrics.face")
             }
             if (officialFeature) reasons += "feature:android.hardware.biometrics.face"
 
-            val strings = biometricStrings(context)
+            val strings = queries.labels
             val (faceScore, faceTokens) = scoreLocalizedStrings(
                 strings = strings,
                 type = BiometricType.BIOMETRIC_FACE
@@ -815,7 +921,7 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
                 reasons += "strings:face(score=$faceScore,tokens=${faceTokens.joinToString()})"
             }
             val vendorFaceFeature = findRelatedSystemFeatures(
-                pm, "face", listOf(
+                queries, "face", listOf(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         PackageManager.FEATURE_FACE
                     } else {
@@ -830,9 +936,9 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             val hardwarePresent = officialFeature || vendorFaceFeature.isNotEmpty()
 
             // Settings labels describe supported hardware even with no face enrolled.
-            val enrolledLikely = hasFaceAuthenticationButton(context)
+            val enrolledLikely = hasFaceAuthenticationButton(queries)
             val faceSupport = if (enrolledLikely) PlatformFaceSupport.SUPPORTED
-                else readFaceSupport(context, officialFeature)
+                else readFaceSupport(queries, officialFeature)
 
             val confidence = when {
                 officialFeature && faceScore >= 3 -> Confidence.CONFIRMED
@@ -852,54 +958,39 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             )
         }
 
-        private fun readFaceSupport(context: Context, officialFaceFeature: Boolean): PlatformFaceSupport =
+        private fun readFaceSupport(queries: PlatformQueries, officialFaceFeature: Boolean): PlatformFaceSupport =
             runCatching {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@runCatching PlatformFaceSupport.UNKNOWN
-                val manager = BiometricManager.from(context)
-                val weak = BiometricManager.Authenticators.BIOMETRIC_WEAK
-                val settingName = manager.getStrings(weak)?.settingName?.toString()
-
                 // AOSP uses a generic setting name for iris or for multiple modalities.
-                val pm = context.packageManager
                 val faceIsOnlyPossibleOtherModality = officialFaceFeature &&
-                        pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) &&
-                        !pm.hasSystemFeature(PackageManager.FEATURE_IRIS) &&
-                        !pm.hasSystemFeature(FEATURE_SAMSUNG_IRIS) &&
-                        findRelatedSystemFeatures(pm, "iris", emptyList()).isEmpty()
+                        queries.hasFeature(PackageManager.FEATURE_FINGERPRINT) &&
+                        !queries.hasFeature(PackageManager.FEATURE_IRIS) &&
+                        !queries.hasFeature(FEATURE_SAMSUNG_IRIS) &&
+                        findRelatedSystemFeatures(queries, "iris", emptyList()).isEmpty()
                 resolvePlatformFaceSupport(
-                    settingName,
-                    frameworkBiometricLabel(context, "face_app_setting_name"),
-                    frameworkBiometricLabel(context, "fingerprint_app_setting_name"),
-                    frameworkBiometricLabel(context, "biometric_app_setting_name"),
+                    queries.weak.settingName,
+                    queries.faceLabel,
+                    queries.fingerprintLabel,
+                    queries.biometricLabel,
                     faceIsOnlyPossibleOtherModality,
-                    strongSettingName = {
-                        manager.getStrings(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                            ?.settingName?.toString()
-                    },
-                    weakAuthStatus = { manager.canAuthenticate(weak) }
+                    strongSettingName = { queries.strong.settingName },
+                    weakAuthStatus = { queries.weak.status }
                 )
             }.getOrDefault(PlatformFaceSupport.UNKNOWN)
 
-        private fun hasFaceAuthenticationButton(context: Context): Boolean = runCatching {
+        private fun hasFaceAuthenticationButton(queries: PlatformQueries): Boolean = runCatching {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@runCatching false
-            val manager = BiometricManager.from(context)
-            val faceLabel = frameworkBiometricLabel(context, "face_app_setting_name")
-            listOf(BiometricManager.Authenticators.BIOMETRIC_WEAK,
-                BiometricManager.Authenticators.BIOMETRIC_STRONG).any { authenticators ->
-                val label = manager.getStrings(authenticators)?.buttonLabel?.toString()
-                    ?: return@any false
+            val faceLabel = queries.faceLabel
+            listOf(queries.weak, queries.strong).any { strength ->
+                val label = strength.buttonLabel ?: return@any false
                 val faceOnly = label == faceLabel || (
                     scoreLocalizedStrings(listOf(label), BiometricType.BIOMETRIC_FACE).first >= 3 &&
                         scoreLocalizedStrings(listOf(label), BiometricType.BIOMETRIC_FINGERPRINT).first == 0 &&
                         scoreLocalizedStrings(listOf(label), BiometricType.BIOMETRIC_IRIS).first == 0
                 )
-                faceOnly && manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+                faceOnly && strength.status == BiometricManager.BIOMETRIC_SUCCESS
             }
         }.getOrDefault(false)
-
-        private fun frameworkBiometricLabel(context: Context, name: String): String? =
-            context.resources.getIdentifier(name, "string", "android")
-                .takeIf { it != 0 }?.let(context::getText)?.toString()
 
         private data class IrisPromptEvidence(
             val support: PlatformIrisSupport = PlatformIrisSupport.UNKNOWN,
@@ -907,26 +998,18 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
         )
 
         private fun readIrisPromptEvidence(
-            context: Context,
+            queries: PlatformQueries,
             hasIrisSensor: Boolean
         ): IrisPromptEvidence = runCatching {
-            val manager = BiometricManager.from(context)
-            val weak = BiometricManager.Authenticators.BIOMETRIC_WEAK
-            val strong = BiometricManager.Authenticators.BIOMETRIC_STRONG
-            val weakStrings = manager.getStrings(weak)
-            val strongStrings by lazy(LazyThreadSafetyMode.NONE) { manager.getStrings(strong) }
-            val weakSettingName = weakStrings?.settingName?.toString()
-            val strongSettingName by lazy(LazyThreadSafetyMode.NONE) { strongStrings?.settingName?.toString() }
-            val weakAuthStatus by lazy(LazyThreadSafetyMode.NONE) { manager.canAuthenticate(weak) }
-            val biometricLabel = frameworkBiometricLabel(context, "biometric_app_setting_name")
-            val faceLabel = frameworkBiometricLabel(context, "face_app_setting_name")
-            val fingerprintLabel = frameworkBiometricLabel(context, "fingerprint_app_setting_name")
-            val pm = context.packageManager
+            val weakSettingName = queries.weak.settingName
+            val biometricLabel = queries.biometricLabel
+            val faceLabel = queries.faceLabel
+            val fingerprintLabel = queries.fingerprintLabel
             val hasFaceAndFingerprint = hasIrisSensor &&
-                    (pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) ||
-                        findRelatedSystemFeatures(pm, "fingerprint", emptyList()).isNotEmpty()) &&
-                    (pm.hasSystemFeature(PackageManager.FEATURE_FACE) ||
-                        findRelatedSystemFeatures(pm, "face", emptyList()).isNotEmpty())
+                    (queries.hasFeature(PackageManager.FEATURE_FINGERPRINT) ||
+                        findRelatedSystemFeatures(queries, "fingerprint", emptyList()).isNotEmpty()) &&
+                    (queries.hasFeature(PackageManager.FEATURE_FACE) ||
+                        findRelatedSystemFeatures(queries, "face", emptyList()).isNotEmpty())
             val support = resolvePlatformIrisSupport(
                 settingName = weakSettingName,
                 faceLabel = faceLabel,
@@ -934,8 +1017,8 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
                 biometricLabel = biometricLabel,
                 hasIrisSensor = hasIrisSensor,
                 hasFaceAndFingerprint = hasFaceAndFingerprint,
-                strongSettingName = { strongSettingName },
-                weakAuthStatus = { weakAuthStatus }
+                strongSettingName = { queries.strong.settingName },
+                weakAuthStatus = { queries.weak.status }
             )
             val genericIrisLabel = biometricLabel.takeIf {
                 // Other modalities can also explain a generic button. Require Iris evidence at the same strength.
@@ -943,12 +1026,12 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             }
             val enrollmentAdvertised = hasIrisSensor && runCatching {
                 isIrisEnrollmentAdvertised(
-                    support, weakStrings?.buttonLabel?.toString(),
+                    support, queries.weak.buttonLabel,
                     genericIrisLabel.takeIf { it == weakSettingName }, hasIrisSensor
-                ) { weakAuthStatus } || isIrisEnrollmentAdvertised(
-                    support, strongStrings?.buttonLabel?.toString(),
-                    genericIrisLabel.takeIf { it == strongSettingName }, hasIrisSensor
-                ) { manager.canAuthenticate(strong) }
+                ) { queries.weak.status } || isIrisEnrollmentAdvertised(
+                    support, queries.strong.buttonLabel,
+                    genericIrisLabel.takeIf { it == queries.strong.settingName }, hasIrisSensor
+                ) { queries.strong.status }
             }.getOrDefault(false)
             IrisPromptEvidence(
                 if (enrollmentAdvertised) PlatformIrisSupport.SUPPORTED else support,
@@ -956,42 +1039,41 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             )
         }.getOrDefault(IrisPromptEvidence())
 
-        private fun detectIris(context: Context): Result {
-            val pm = context.packageManager
+        private fun detectIris(queries: PlatformQueries): Result {
             val reasons = mutableListOf<String>()
 
             val officialFeature = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                pm.safeHasSystemFeature(PackageManager.FEATURE_IRIS)
+                queries.safeHasSystemFeature(PackageManager.FEATURE_IRIS)
             } else {
-                pm.safeHasSystemFeature("android.hardware.biometrics.iris")
+                queries.safeHasSystemFeature("android.hardware.biometrics.iris")
             }
             if (officialFeature) reasons += "feature:android.hardware.biometrics.iris"
 
             val vendorIrisFeature = findRelatedSystemFeatures(
-                pm, "iris", listOf(
+                queries, "iris", listOf(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         PackageManager.FEATURE_IRIS
                     } else {
                         "android.hardware.biometrics.iris"
                     }
                 )
-            ) + listOfNotNull(FEATURE_SAMSUNG_IRIS.takeIf { pm.safeHasSystemFeature(it) })
+            ) + listOfNotNull(FEATURE_SAMSUNG_IRIS.takeIf { queries.safeHasSystemFeature(it) })
             if (vendorIrisFeature.isNotEmpty()) {
                 reasons += vendorIrisFeature.map { "vendorFeature:$it" }
             }
 
             val hardwarePresent = officialFeature || vendorIrisFeature.isNotEmpty()
             val evidence = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                readIrisPromptEvidence(context, hardwarePresent)
+                readIrisPromptEvidence(queries, hardwarePresent)
             } else {
                 val (irisScore, irisTokens) =
-                    scoreLocalizedStrings(biometricStrings(context), BiometricType.BIOMETRIC_IRIS)
+                    scoreLocalizedStrings(queries.labels, BiometricType.BIOMETRIC_IRIS)
                 if (irisScore >= 3) {
                     reasons += "strings:iris(score=$irisScore,tokens=${irisTokens.joinToString()})"
                 }
                 IrisPromptEvidence(
                     enrollmentAdvertised = irisScore >= 3 &&
-                        authState(context).let { it.weakSuccess || it.strongSuccess }
+                        authState(queries).let { it.weakSuccess || it.strongSuccess }
                 )
             }
 
@@ -1013,14 +1095,13 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
         }
 
         private fun detectHeuristicOnly(
-            context: Context,
+            queries: PlatformQueries,
             type: BiometricType,
             alias: String,
             systemFeatures: List<String>
         ): Result {
-            val pm = context.packageManager
             val reasons = mutableListOf<String>()
-            val matched = findRelatedSystemFeatures(pm, alias, systemFeatures)
+            val matched = findRelatedSystemFeatures(queries, alias, systemFeatures)
             if (matched.isNotEmpty()) {
                 reasons += matched.map { "vendorFeature:$it" }
             }
@@ -1043,15 +1124,14 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
         )
 
         private fun findRelatedSystemFeatures(
-            pm: PackageManager,
+            queries: PlatformQueries,
             alias: String,
             systemFeatures: List<String>
         ): List<String> {
             val ignoredFeatures = systemFeatures.map { it.lowercase(Locale.ROOT) }
             val a = alias.lowercase(Locale.ROOT)
-            return pm.systemAvailableFeatures
-                ?.mapNotNull(FeatureInfo::name)
-                ?.filter { name ->
+            return queries.featureNames
+                .filter { name ->
                     val s = name.lowercase(Locale.ROOT)
                     if (s in ignoredFeatures) return@filter false
                     if (a == "face") {
@@ -1065,32 +1145,8 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
                                     "auth" in s
                             )
                 }
-                ?.distinct()
-                ?.sorted()
-                .orEmpty()
-        }
-
-        private fun biometricStrings(context: Context): List<String> {
-            return try {
-                val bm = BiometricManager.from(context)
-                buildList {
-                    bm.getStrings(BiometricManager.Authenticators.BIOMETRIC_WEAK)?.let { strings ->
-                        strings.buttonLabel?.toString()?.takeIf { it.isNotBlank() }?.let(::add)
-                        strings.promptMessage?.toString()?.takeIf { it.isNotBlank() }?.let(::add)
-                        strings.settingName?.toString()?.takeIf { it.isNotBlank() }?.let(::add)
-                    }
-                    bm.getStrings(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                        ?.let { strings ->
-                            strings.buttonLabel?.toString()?.takeIf { it.isNotBlank() }?.let(::add)
-                            strings.promptMessage?.toString()?.takeIf { it.isNotBlank() }
-                                ?.let(::add)
-                            strings.settingName?.toString()?.takeIf { it.isNotBlank() }?.let(::add)
-                        }
-                }.distinct()
-            } catch (t: Throwable) {
-                BiometricLoggerImpl.e(t)
-                emptyList()
-            }
+                .distinct()
+                .sorted()
         }
 
         private data class AuthState(
@@ -1100,11 +1156,10 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             val noHardware: Boolean
         )
 
-        private fun authState(context: Context): AuthState {
+        private fun authState(queries: PlatformQueries): AuthState {
             return try {
-                val bm = BiometricManager.from(context)
-                val weak = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-                val strong = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                val weak = queries.weak.status
+                val strong = queries.strong.status
                 AuthState(
                     weakSuccess = weak == BiometricManager.BIOMETRIC_SUCCESS,
                     strongSuccess = strong == BiometricManager.BIOMETRIC_SUCCESS,
@@ -1124,9 +1179,9 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             }
         }
 
-        private fun PackageManager.safeHasSystemFeature(name: String): Boolean {
+        private fun PlatformQueries.safeHasSystemFeature(name: String): Boolean {
             return try {
-                hasSystemFeature(name)
+                hasFeature(name)
             } catch (_: Throwable) {
                 false
             }

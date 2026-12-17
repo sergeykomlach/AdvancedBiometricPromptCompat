@@ -68,6 +68,7 @@ import dev.skomlach.biometric.compat.engine.internal.iris.samsung.SamsungIrisUnl
 import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
 import dev.skomlach.biometric.compat.utils.hardware.PlatformFaceSupport
 import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
+import dev.skomlach.biometric.compat.utils.hardware.hasBiometricSystemFeature
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -831,8 +832,8 @@ object LegacyBiometric {
                 .filter { isSelectedRuntime(it.value) }
                 .filter { providerMatches(it.value, provider) }
                 .sortedWith(
-                    compareBy<Map.Entry<BiometricModuleKey, BiometricModule>> {
-                        -it.value.priority
+                    compareByDescending<Map.Entry<BiometricModuleKey, BiometricModule>> {
+                        it.value.priority
                     }.thenBy {
                         it.value is SoftwareBiometricModule
                     }.thenBy { it.key.id }
@@ -910,10 +911,17 @@ object LegacyBiometric {
         excludedModuleTags: Set<Int> = emptySet()
     ): BiometricModule? {
         val modules = getAvailableBiometricModules(biometricType, provider)
-            .filterNot { excludedModuleTags.contains(it.tag()) || isUnavailablePlatformFace(it) }
-            .map { it to it.getModuleState() }
-            .filter { (_, state) -> state.managerAccessible && state.hardwarePresent && !state.permanentlyLocked }
-        return selectPreferredBiometricModule(modules, enroll)?.takeUnless { selected ->
+        val candidates = buildList {
+            for (module in modules) {
+                if (module.tag() in excludedModuleTags || isUnavailablePlatformFace(module)) continue
+                val state = module.getModuleState()
+                if (!state.managerAccessible || !state.hardwarePresent || state.permanentlyLocked) continue
+                add(module to state)
+                // Already sorted by priority. No later provider can displace a ready match.
+                if (enroll || (state.enrolled && !state.lockedOut)) break
+            }
+        }
+        return selectPreferredBiometricModule(candidates, enroll)?.takeUnless { selected ->
             selected is SoftwareBiometricModule &&
                     shouldSuppressSoftwareFaceFallback(biometricType, provider, selected.priority, ::systemFaceEnrollment)
         }
@@ -947,9 +955,7 @@ object LegacyBiometric {
         val platform = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             HardwareAccessImpl.getInstance(platformFaceRequest).readPlatformFaceEnrollment()
         } else SystemFaceEnrollment.NOT_ENROLLED
-        return resolveSystemFaceEnrollment(platform, hasLegacyHardware) { feature ->
-            AndroidContext.appContext.packageManager.hasSystemFeature(feature)
-        }
+        return resolveSystemFaceEnrollment(platform, hasLegacyHardware, ::hasBiometricSystemFeature)
     }
 
     private fun providerMatches(

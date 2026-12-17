@@ -24,6 +24,7 @@ import dev.skomlach.biometric.app.devtools.AppMonitoringDevTools
 import dev.skomlach.biometric.app.devtools.LogCat
 import dev.skomlach.biometric.app.utils.MailTo
 import dev.skomlach.biometric.compat.BiometricPromptCompat
+import dev.skomlach.common.storage.SharedPreferenceProvider
 import org.conscrypt.Conscrypt
 import java.security.Security
 
@@ -32,6 +33,8 @@ class App : MultiDexApplication() {
         super.onCreate()
         MailTo.resumeArchiveCleanup(this)
         Security.insertProviderAt(Conscrypt.newProvider(), 1)
+        // The demo always loads the behavior provider. Overlap its key derivation with UI startup.
+        SharedPreferenceProvider.warmUpProtectedStorage()
         BiometricPromptCompat.logging(BuildConfig.DEBUG)
         if (BuildConfig.DEBUG) {
             AppMonitoringDevTools(this).enableMonitoringTools(true)

@@ -127,6 +127,11 @@ class EncryptedSharedPreferences private constructor(
         // remain per store. Kotlin lazy serializes derivation and retries after an exception.
         private val keystoreKeys = lazy { derive(SharedPreferenceProvider.EncryptionConfig.keystoreOnlyInstance) }
 
+        @JvmSynthetic
+        internal fun warmUpKeystoreKeys() {
+            keystoreKeys.value
+        }
+
         private fun derive(config: SharedPreferenceProvider.EncryptionConfig) = DerivedConfig(
             derivePreferenceKeys(String(config.password.reversedArray())) { password ->
                 AesCbcWithIntegrity.generateKeyFromPassword(password, config.salt.reversedArray())

@@ -112,7 +112,8 @@ class LegacyHardware(authRequest: BiometricAuthRequest) : AbstractHardware(authR
         }
 
     override fun getAuthState(): BiometricAuthState {
-        preferredSelectedModuleState()?.let { state ->
+        val modules = biometricModules()
+        preferredSelectedModuleState(modules)?.let { state ->
             return BiometricAuthState(
                 hardwareDetected = state.hardwarePresent,
                 enrolled = state.hardwarePresent && state.enrolled,
@@ -124,7 +125,7 @@ class LegacyHardware(authRequest: BiometricAuthRequest) : AbstractHardware(authR
         }
 
         return aggregateLegacyAuthState(
-            biometricModules().map { module -> { module.getModuleState() } }
+            modules.map { module -> { module.getModuleState() } }
         ).also {
             e("LegacyHardware - getAuthState=$it $biometricAuthRequest")
         }
@@ -182,9 +183,11 @@ class LegacyHardware(authRequest: BiometricAuthRequest) : AbstractHardware(authR
             )
         }
 
-    private fun preferredSelectedModuleState(): BiometricModuleState? {
-        if (biometricAuthRequest.type == BiometricType.BIOMETRIC_ANY ||
-            biometricAuthRequest.provider == BiometricProviderType.HARDWARE
+    private fun preferredSelectedModuleState(modules: List<BiometricModule>): BiometricModuleState? {
+        if (modules.size < 2 ||
+            biometricAuthRequest.type == BiometricType.BIOMETRIC_ANY ||
+            biometricAuthRequest.provider == BiometricProviderType.HARDWARE ||
+            modules.none { it is SoftwareBiometricModule && it.priority > BiometricModule.PRIORITY_SYSTEM_HARDWARE }
         ) {
             return null
         }

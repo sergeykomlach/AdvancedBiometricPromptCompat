@@ -395,8 +395,10 @@ object BiometricManagerCompat {
         legacyState: BiometricAuthState,
         biometricPromptState: BiometricAuthState
     ): Boolean {
+        // The preference only changes the aggregate when the system alone reports enrollment.
         if (api.provider == BiometricProviderType.HARDWARE ||
-            !legacyState.hardwareDetected
+            !legacyState.hardwareDetected || legacyState.enrolled ||
+            !biometricPromptState.hardwareDetected || !biometricPromptState.enrolled
         ) {
             return false
         }
@@ -410,8 +412,7 @@ object BiometricManagerCompat {
             return false
         }
 
-        return !biometricPromptState.hardwareDetected ||
-                module.priority > dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule.PRIORITY_SYSTEM_HARDWARE
+        return module.priority > BiometricModule.PRIORITY_SYSTEM_HARDWARE
     }
 
     private fun BiometricAuthState.withEnvironmentState(

@@ -22,6 +22,7 @@ package dev.skomlach.biometric.compat.engine.core.interfaces
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.engine.core.Core
+import dev.skomlach.biometric.compat.utils.hardware.discoveryHardwareAndEnrollment
 
 /**
  * A reprint module handles communication with a specific fingerprint api.
@@ -46,11 +47,12 @@ interface BiometricModule {
 
     fun getModuleState(): BiometricModuleState {
         val managerAccessible = isManagerAccessible
-        val hardwarePresent = managerAccessible && isHardwarePresent
+        val observed = discoveryHardwareAndEnrollment(this, managerAccessible)
+        val hardwarePresent = managerAccessible && (observed?.first ?: isHardwarePresent)
         return BiometricModuleState(
             managerAccessible = managerAccessible,
             hardwarePresent = hardwarePresent,
-            enrolled = hardwarePresent && hasEnrolled,
+            enrolled = hardwarePresent && (observed?.second ?: hasEnrolled),
             lockedOut = hardwarePresent && isLockOut,
             permanentlyLocked = false
         )

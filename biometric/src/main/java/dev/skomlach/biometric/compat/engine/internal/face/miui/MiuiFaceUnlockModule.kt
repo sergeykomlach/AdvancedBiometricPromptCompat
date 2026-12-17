@@ -55,11 +55,9 @@ class MiuiFaceUnlockModule @SuppressLint("WrongConstant") constructor(listener: 
     init {
 
         try {
+            // TYPE_DEFAULT returns the manager whose support was just checked by the factory.
             manager = MiuiFaceFactory.getFaceManager(MiuiFaceFactory.TYPE_DEFAULT)
-            if (manager?.isFaceFeatureSupport != true) {
-                throw RuntimeException("Miui Face not supported")
-            }
-            d("Miui Face supported -> " + MiuiFaceFactory.sCurrentAuthType)
+            if (manager != null) d("Miui Face supported -> " + MiuiFaceFactory.sCurrentAuthType)
         } catch (e: Throwable) {
             if (DEBUG_MANAGERS)
                 e(e, name)

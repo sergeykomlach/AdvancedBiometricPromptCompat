@@ -96,6 +96,7 @@ import dev.skomlach.biometric.compat.custom.captureTrust
 import dev.skomlach.biometric.compat.utils.activityView.IconStateHelper
 import dev.skomlach.biometric.compat.utils.appstate.AppBackgroundDetector
 import dev.skomlach.biometric.compat.utils.hardware.PlatformFaceSupport
+import dev.skomlach.biometric.compat.utils.hardware.withBiometricDiscovery
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.biometric.compat.utils.notification.BiometricNotificationManager
 import dev.skomlach.biometric.compat.utils.themes.DarkLightThemes
@@ -110,7 +111,6 @@ import dev.skomlach.common.permissionui.PermissionsFragment
 import dev.skomlach.common.permissionui.notification.NotificationPermissionsHelper
 import dev.skomlach.common.protection.A11yDetection
 import dev.skomlach.common.protection.HookDetection
-import dev.skomlach.common.storage.SharedPreferenceProvider
 import dev.skomlach.common.statusbar.StatusBarTools
 import dev.skomlach.common.translate.LocalizationHelper
 import kotlinx.coroutines.launch
@@ -174,8 +174,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
          * to authenticate or enroll.
          */
         @JvmStatic
-        fun getAvailableAuthRequests(): List<BiometricAuthRequest> {
-            if (!API_ENABLED) return emptyList()
+        fun getAvailableAuthRequests(): List<BiometricAuthRequest> = withBiometricDiscovery {
+            if (!API_ENABLED) return@withBiometricDiscovery emptyList()
             val cached = synchronized(availableAuthRequestsLock) {
                 val initialized = isInitialized
                 availableAuthRequests ?: BiometricManagerCompat.discoverAvailableAuthRequests().also {
@@ -220,8 +220,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             // A system prompt may be available even when no typed request can be advertised.
             if (available.singleOrNull() == any &&
                 !BiometricManagerCompat.isHardwareDetected(any.withProvider(BiometricProviderType.HARDWARE))
-            ) return emptyList()
-            return available.sortedBy { it.toString() }
+            ) return@withBiometricDiscovery emptyList()
+            available.sortedBy { it.toString() }
         }
 
         private val automaticSystemEnrollment = ThreadLocal<Boolean>()
@@ -284,7 +284,6 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     ExecutorHelper.startOnBackground {
                         DeviceUnlockedReceiver.registerDeviceUnlockListener()
                     }
-                    SharedPreferenceProvider.warmUpProtectedStorage()
                     prefetchLocalizationStrings()
                 }
             }

@@ -25,39 +25,28 @@ object MiuiFaceFactory {
     const val TYPE_3D = 2
     const val TYPE_DEFAULT = 0
     var sCurrentAuthType = 0
+
     fun getFaceManager(authType: Int): IMiuiFaceManager? {
-        sCurrentAuthType = if (authType != TYPE_DEFAULT) {
-            authType
-        } else {
-            getCurrentAuthType()
-        }
-        return when (sCurrentAuthType) {
-            TYPE_3D -> {
-                Miui3DFaceManagerImpl.getInstance()
-            }
-
-            TYPE_2D -> {
-                MiuiFaceManagerImpl.getInstance()
-            }
-
+        if (authType == TYPE_DEFAULT) return selectSupportedManager().second
+        sCurrentAuthType = authType
+        return when (authType) {
+            TYPE_3D -> Miui3DFaceManagerImpl.getInstance()
+            TYPE_2D -> MiuiFaceManagerImpl.getInstance()
             else -> null
         }
     }
 
-    fun getCurrentAuthType(): Int {
-        sCurrentAuthType = when {
-            Miui3DFaceManagerImpl.getInstance()?.isFaceFeatureSupport == true -> {
-                TYPE_3D
-            }
+    fun getCurrentAuthType(): Int = selectSupportedManager().first
 
-            MiuiFaceManagerImpl.getInstance()?.isFaceFeatureSupport == true -> {
-                TYPE_2D
-            }
-
-            else -> {
-                TYPE_DEFAULT
-            }
+    private fun selectSupportedManager(): Pair<Int, IMiuiFaceManager?> {
+        val face3d = Miui3DFaceManagerImpl.getInstance()
+        val selected = if (face3d?.isFaceFeatureSupport == true) {
+            TYPE_3D to face3d
+        } else {
+            val face2d = MiuiFaceManagerImpl.getInstance()
+            if (face2d?.isFaceFeatureSupport == true) TYPE_2D to face2d else TYPE_DEFAULT to null
         }
-        return sCurrentAuthType
+        sCurrentAuthType = selected.first
+        return selected
     }
 }
