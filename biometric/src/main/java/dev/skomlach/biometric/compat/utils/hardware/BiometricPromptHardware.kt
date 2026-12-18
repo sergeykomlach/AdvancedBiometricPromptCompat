@@ -23,6 +23,7 @@ import android.annotation.TargetApi
 import android.content.Context
 import android.content.pm.FeatureInfo
 import android.content.pm.PackageManager
+import android.hardware.fingerprint.FingerprintManager
 import android.os.Build
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
@@ -245,6 +246,22 @@ internal fun discoveryHardwareAndEnrollment(
 internal fun hasBiometricSystemFeature(name: String): Boolean =
     if (discovery.get() == null) appContext.packageManager.hasSystemFeature(name)
     else platformQueries(appContext).hasFeature(name)
+
+// Before Q, AndroidX delegates to FingerprintManager itself. On Q+ the aggregate
+// status needs independent fingerprint evidence because it can describe another sensor.
+@Suppress("DEPRECATION")
+@JvmSynthetic
+internal fun isPlatformFingerprintUnavailable(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+    return try {
+        val queries = platformQueries(appContext)
+        queries.hasFeature(PackageManager.FEATURE_FINGERPRINT) &&
+            queries.weak.status == BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE &&
+            appContext.getSystemService(FingerprintManager::class.java)?.isHardwareDetected == false
+    } catch (_: Exception) {
+        false
+    }
+}
 
 // A failing getter must stay a failure for each caller's own fallback, including UNKNOWN.
 // AndroidX Strings getters can each perform a separate Binder or Keystore call.

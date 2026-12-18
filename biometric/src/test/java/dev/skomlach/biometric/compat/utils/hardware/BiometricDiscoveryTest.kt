@@ -4,10 +4,15 @@ import android.app.Application
 import android.content.pm.FeatureInfo
 import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
+import android.hardware.fingerprint.FingerprintManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+import dev.skomlach.biometric.compat.AuthenticationFailureReason
+import dev.skomlach.biometric.compat.BiometricApi
 import dev.skomlach.biometric.compat.BiometricAuthRequest
+import dev.skomlach.biometric.compat.BiometricManagerCompat
 import dev.skomlach.biometric.compat.BiometricPromptCompat
+import dev.skomlach.biometric.compat.BiometricProviderType
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.utils.hardware.BiometricPromptHardware.BiometricModalityDetector
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -31,6 +36,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowApplicationPackageManager
+import org.robolectric.shadows.ShadowFingerprintManager
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -71,6 +77,8 @@ class BiometricDiscoveryTest {
         CountingPackageManager.featureReads = 0
         CountingBiometricManager.labels.clear()
         CountingBiometricManager.statuses.clear()
+        CountingBiometricManager.status = BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+        CountingBiometricManager.denyStatus = false
         CountingStrings.buttons = 0
         CountingStrings.settings = 0
         CountingStrings.prompts = 0
@@ -126,7 +134,12 @@ class BiometricDiscoveryTest {
         companion object {
             val labels = mutableListOf<Int>()
             val statuses = mutableListOf<Int>()
+            var status = BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+            var denyStatus = false
         }
+
+        @Implementation
+        fun canAuthenticate(): Int = canAuthenticate(BIOMETRIC_WEAK)
 
         @Implementation
         fun getStrings(authenticators: Int): BiometricManager.Strings {
@@ -137,8 +150,78 @@ class BiometricDiscoveryTest {
         @Implementation
         fun canAuthenticate(authenticators: Int): Int {
             statuses += authenticators
-            return BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+            if (denyStatus) throw SecurityException()
+            return status
         }
+    }
+
+    @Test
+    @Config(sdk = [29], shadows = [CountingBiometricManager::class])
+    fun unavailableFingerprintCorrectsBothMissingRouteErrorsAndRecoversOnNextRead() {
+        val context = AndroidContext.appContext
+        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_FINGERPRINT, true)
+        val fingerprint = Shadow.extract<ShadowFingerprintManager>(context.getSystemService(FingerprintManager::class.java))
+        fingerprint.setIsHardwareDetected(false)
+        CountingBiometricManager.status = BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE
+        val any = BiometricAuthRequest.default()
+        val fp = any.withType(BiometricType.BIOMETRIC_FINGERPRINT)
+        val missing = AuthenticationFailureReason.NO_HARDWARE
+        val empty = AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED
+        val unavailable = AuthenticationFailureReason.HARDWARE_UNAVAILABLE
+        withBiometricDiscovery {
+            assertEquals(unavailable, BiometricManagerCompat.resolveHardwareFailure(any, empty))
+            for (api in BiometricApi.entries) {
+                assertEquals(unavailable, BiometricManagerCompat.resolveHardwareFailure(fp.withApi(api), missing))
+            }
+        }
+        assertEquals(listOf(BIOMETRIC_WEAK), CountingBiometricManager.statuses)
+
+        fingerprint.setIsHardwareDetected(true)
+        fingerprint.setHasEnrolledFingerprints(false)
+        // An aggregate error may refer to a different sensor.
+        assertEquals(empty, BiometricManagerCompat.resolveHardwareFailure(fp, empty))
+        CountingBiometricManager.status = BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+        assertEquals(empty, BiometricManagerCompat.resolveHardwareFailure(any, empty))
+    }
+
+    @Test
+    @Config(sdk = [29], shadows = [CountingBiometricManager::class])
+    fun ambiguousFingerprintSignalsDoNotOverrideTheReportedFailure() {
+        val context = AndroidContext.appContext
+        val pm = shadowOf(context.packageManager)
+        val request = BiometricAuthRequest.default()
+        val missing = AuthenticationFailureReason.NO_HARDWARE
+        val empty = AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED
+        pm.setSystemFeature(PackageManager.FEATURE_FINGERPRINT, false)
+        CountingBiometricManager.status = BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE
+        assertEquals(missing, BiometricManagerCompat.resolveHardwareFailure(request, missing))
+        pm.setSystemFeature(PackageManager.FEATURE_FINGERPRINT, true)
+        Shadow.extract<ShadowFingerprintManager>(context.getSystemService(FingerprintManager::class.java))
+            .setIsHardwareDetected(false)
+        val unrelatedRequests = listOf(
+            request.withProvider(BiometricProviderType.SOFTWARE),
+            request.withType(BiometricType.BIOMETRIC_FACE),
+            request.withType(BiometricType.BIOMETRIC_VOICE)
+        )
+        for (unrelated in unrelatedRequests) {
+            assertEquals(empty, BiometricManagerCompat.resolveHardwareFailure(unrelated, empty))
+        }
+        for (reason in listOf(AuthenticationFailureReason.LOCKED_OUT, AuthenticationFailureReason.MISSING_PERMISSIONS_ERROR)) {
+            assertEquals(reason, BiometricManagerCompat.resolveHardwareFailure(request, reason))
+        }
+        assertTrue(CountingBiometricManager.statuses.isEmpty())
+        val otherStatuses = listOf(
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED,
+            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE,
+            BiometricManager.BIOMETRIC_SUCCESS,
+            1001
+        )
+        for (code in otherStatuses) {
+            CountingBiometricManager.status = code
+            assertEquals(empty, BiometricManagerCompat.resolveHardwareFailure(request, empty))
+        }
+        CountingBiometricManager.denyStatus = true
+        assertEquals(missing, BiometricManagerCompat.resolveHardwareFailure(request, missing))
     }
 
     @Implements(BiometricManager.Strings::class)

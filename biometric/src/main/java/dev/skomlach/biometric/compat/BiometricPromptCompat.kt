@@ -985,9 +985,14 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     !LegacyBiometric.hasEnrolledLegacyFace() &&
                     !LegacyBiometric.systemFaceEnrollment().allowsSoftwareFallback ->
                     AuthenticationFailureReason.UNSUPPORTED_AUTHENTICATION_TYPE
-                types.isEmpty() -> checkHardware().takeUnless {
-                    it == AuthenticationFailureReason.UNKNOWN ||
-                        (it == AuthenticationFailureReason.HARDWARE_UNAVAILABLE && builder.forceDeviceCredential())
+                types.isEmpty() -> withBiometricDiscovery {
+                    val failure = checkHardware()
+                    when {
+                        failure == AuthenticationFailureReason.UNKNOWN -> null
+                        failure == AuthenticationFailureReason.HARDWARE_UNAVAILABLE && builder.forceDeviceCredential() -> null
+                        timeout || builder.enroll -> failure
+                        else -> BiometricManagerCompat.resolveHardwareFailure(request, failure)
+                    }
                 }
                 else -> null
             }

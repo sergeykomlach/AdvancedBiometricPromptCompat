@@ -40,6 +40,7 @@ import dev.skomlach.biometric.compat.utils.CheckBiometricUI
 import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
+import dev.skomlach.biometric.compat.utils.hardware.isPlatformFingerprintUnavailable
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.storage.SharedPreferenceProvider
@@ -267,6 +268,22 @@ object BiometricManagerCompat {
 
         persistAuthState(api, baseSnapshot.state)
         return baseSnapshot.withEnvironmentState(ignoreCameraCheck)
+    }
+
+    // Refine a terminal diagnostic only. Do not change route eligibility or credential fallback.
+    @JvmSynthetic
+    internal fun resolveHardwareFailure(
+        request: BiometricAuthRequest,
+        failure: AuthenticationFailureReason
+    ): AuthenticationFailureReason {
+        if (failure != AuthenticationFailureReason.NO_HARDWARE &&
+            failure != AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED
+        ) return failure
+        if (request.provider == BiometricProviderType.SOFTWARE ||
+            (request.type != BiometricType.BIOMETRIC_ANY && request.type != BiometricType.BIOMETRIC_FINGERPRINT) ||
+            biometricAppSetting.enabled(AndroidContext.appContext) == false
+        ) return failure
+        return if (isPlatformFingerprintUnavailable()) AuthenticationFailureReason.HARDWARE_UNAVAILABLE else failure
     }
 
     @JvmSynthetic
