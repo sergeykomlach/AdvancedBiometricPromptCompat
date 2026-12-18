@@ -1,6 +1,7 @@
 package dev.skomlach.biometric.compat.impl.dialogs
 
 import android.app.Application
+import android.app.Dialog
 import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
@@ -14,10 +15,13 @@ import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.R
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptDelegate
 import dev.skomlach.biometric.compat.custom.SoftwarePromptStatus
+import dev.skomlach.biometric.compat.utils.activityView.ActiveWindow
+import dev.skomlach.biometric.compat.utils.activityView.ActivityViewWatcher
 import dev.skomlach.biometric.compat.utils.activityView.ForegroundFeedbackSession
 import dev.skomlach.biometric.compat.utils.activityView.ForegroundFeedbackView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -192,6 +196,76 @@ class CompatDialogMotionTest {
             assertTrue(window.decorView.hasWindowFocus())
             assertEquals(0.5f, window.attributes.dimAmount, 0f)
             assertEquals(0f, panel.translationY, 0f)
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 35])
+    fun immediateRestartIgnoresTheExitingPromptAndKeepsWatchingTheActivity() {
+        verifyImmediateRestart(fromDialog = false)
+    }
+
+    @Test
+    @Config(sdk = [24, 29, 35])
+    fun immediateRestartKeepsWatchingTheCallingAppsDialog() {
+        verifyImmediateRestart(fromDialog = true)
+    }
+
+    private fun verifyImmediateRestart(fromDialog: Boolean) {
+        val host = Robolectric.buildActivity(CompatFallbackHostActivity::class.java).setup()
+        val activity = host.get()
+        val manager = activity.supportFragmentManager
+        val caller = if (fromDialog) Dialog(activity) else null
+        ShadowChoreographer.setPaused(true)
+        try {
+            caller?.apply {
+                setContentView(FrameLayout(activity))
+                show()
+            }
+            val previous = BiometricPromptCompatDialog.getFragment(false)
+            assertTrue(previous.showReplacingPrevious(manager))
+            advanceFrames(30)
+            previous.requestDismiss()
+            assertTrue(previous.isShowing)
+
+            // Robolectric needs explicit visibility and focus for the overlapping windows.
+            val exiting = requireNotNull(previous.requireDialog().window).decorView
+            for (view in listOfNotNull(activity.window.decorView, caller?.window?.decorView, exiting)) {
+                val info = ReflectionHelpers.getField<Any>(view, "mAttachInfo")
+                ReflectionHelpers.setField(info, "mWindowVisibility", View.VISIBLE)
+                ReflectionHelpers.setField(info, "mHasWindowFocus", view === exiting)
+            }
+            val windows = ActiveWindow.getActiveWindows(activity)
+            assertTrue((caller?.window?.decorView ?: activity.window.decorView) in windows)
+            assertSame(exiting, ActiveWindow.getActiveWindow(windows))
+
+            // onCanceled can start the next flow before the old exit animation completes.
+            var closed = 0
+            val watcher = ActivityViewWatcher(
+                BiometricPromptCompat.Builder(BiometricAuthRequest.default(), activity),
+                object : ActivityViewWatcher.ForceToCloseCallback {
+                    override fun onCloseBiometric() { closed++ }
+                }
+            )
+            try {
+                watcher.setupListeners()
+                val replacement = BiometricPromptCompatDialog.getFragment(false)
+                assertTrue(replacement.showReplacingPrevious(manager))
+                advanceFrames(30)
+                assertFalse(previous.isAdded)
+                assertTrue(replacement.isShowing)
+                assertEquals(0, closed)
+
+                if (caller != null) caller.dismiss() else host.pause().stop().destroy()
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(1, closed)
+            } finally {
+                watcher.resetListeners()
+            }
+        } finally {
+            ShadowChoreographer.setPaused(false)
+            caller?.dismiss()
+            if (!activity.isDestroyed) host.pause().stop().destroy()
         }
     }
 

@@ -23,6 +23,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import dev.skomlach.biometric.compat.BiometricPromptCompat
+import dev.skomlach.biometric.compat.impl.dialogs.BiometricPromptCompatDialog
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 
 class ActivityViewWatcher internal constructor(
@@ -38,8 +39,18 @@ class ActivityViewWatcher internal constructor(
     private fun contentRoot(view: View): ViewGroup? =
         view.findViewById<View>(Window.ID_ANDROID_CONTENT) as? ViewGroup ?: view as? ViewGroup
 
-    private val views = (hostWindow?.let(::listOf) ?: ActiveWindow.getActiveWindows(compatBuilder.getActivity()))
-        .filter { contentRoot(it) != null }.toMutableList()
+    private val views = run {
+        if (hostWindow != null) return@run mutableListOf(hostWindow)
+        val activity = compatBuilder.getActivity()
+        // onCanceled can start another request while the previous prompt is still animating
+        // out. Its removal must not look like the caller closing the new request's host.
+        val previous = activity?.supportFragmentManager
+            ?.findFragmentByTag(BiometricPromptCompatDialog.TAG) as? BiometricPromptCompatDialog
+        val promptWindow = previous?.dialog?.window?.peekDecorView()
+        ActiveWindow.getActiveWindows(activity).filterTo(mutableListOf()) {
+            it !== promptWindow && contentRoot(it) != null
+        }
+    }
     private val activeView = hostWindow ?: ActiveWindow.getActiveWindow(views)
     private val windowForegroundBlurring: WindowForegroundBlurring? =
         if (activeView == null) null else
