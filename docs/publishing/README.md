@@ -19,8 +19,9 @@ staging state for operator inspection; there is no automatic cleanup or rollback
 - `biometric-custom-voice` is part of the standard release module set.
 - Do not run concurrent releases for the same Sonatype namespace. The staging API operates on
   remote namespace state, not a transaction isolated by this local task graph.
-- A successful transfer request is not proof that Central validation/publication has completed.
-  Confirm the deployment status and resulting artifacts in Central separately.
+- `:common:postRelease` has a three-minute read timeout. If it times out, check the
+  deployment status in Central before retrying. Sonatype may have accepted the transfer.
+  Confirm publication and verify the resulting artifacts even after a successful request.
 
 Once the full Maven candidate has passed consumer QA, use its exact path for the release:
 
@@ -55,6 +56,8 @@ The Sonatype upload tasks check signing and Portal token inputs before uploading
 | `ossrTokenPassword` | `OSSRTOKEN_PASSWORD` |
 
 An SDK-only `local.properties` can coexist with credentials supplied by the build runner.
+Gradle resolves relative paths in `signing.secretKeyRingFile` against the repository root.
+For a key file in that directory, use just the filename.
 
 ## Demo APK
 

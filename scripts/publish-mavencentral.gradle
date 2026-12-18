@@ -168,7 +168,7 @@ def callSonatypeApi(String method, String url) {
     try {
         connection = new URL("https://ossrh-staging-api.central.sonatype.com" + url).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
-        connection.readTimeout = 30_000
+        connection.readTimeout = 180_000
         connection.instanceFollowRedirects = false
         connection.requestMethod = method
         connection.setRequestProperty("Authorization", getSonatypeCredentials())
