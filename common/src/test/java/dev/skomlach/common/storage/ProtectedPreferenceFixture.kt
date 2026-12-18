@@ -3,12 +3,14 @@ package dev.skomlach.common.storage
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
-import com.tozny.crypto.android.AesCbcWithIntegrity
 import org.robolectric.RuntimeEnvironment
 import java.nio.ByteBuffer
 import java.util.UUID
 import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 internal class MemoryPreferenceFence : PreferenceMigrationFence {
@@ -47,8 +49,17 @@ internal class ProtectedPreferenceFixture {
             cipher.updateAAD("FNv2".toByteArray())
             "e2_" + Base64.encodeToString(iv + cipher.doFinal((key ?: "__NULL__").toByteArray(Charsets.UTF_8)), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         }
-        val keys = AesCbcWithIntegrity.generateKeyFromPassword(String(source.password.reversedArray()), source.salt.reversedArray())
-        raw.edit().putString(encoded, AesCbcWithIntegrity.encrypt(bytes, keys).toString()).commit()
+        // Independent test writer for variable payloads. Released vectors cover interoperability.
+        val spec = PBEKeySpec(String(source.password.reversedArray()).toCharArray(), source.salt.reversedArray(), 10_000, 384)
+        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded
+        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, 0, 16, "AES"))
+        val ciphertext = cipher.doFinal(bytes)
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, 16, 32, "HmacSHA256"))
+        val packet = listOf(cipher.iv, mac.doFinal(cipher.iv + ciphertext), ciphertext)
+            .joinToString(":") { Base64.encodeToString(it, Base64.NO_WRAP) }
+        raw.edit().putString(encoded, packet).commit()
     }
 
     fun legacyString(key: String?, value: String, useOldKey: Boolean = false) {

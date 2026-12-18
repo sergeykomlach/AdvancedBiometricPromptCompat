@@ -18,10 +18,6 @@ dependencyResolutionManagement {
             filter { includeGroup 'dev.skomlach' }
         }
         google(); mavenCentral()
-        exclusiveContent {
-            forRepository { maven { url = uri('https://jitpack.io') } }
-            filter { includeModule 'com.github.tozny', 'java-aes-crypto' }
-        }
     }
     versionCatalogs { libs { from(files('../../../gradle/libs.versions.toml')) } }
 }

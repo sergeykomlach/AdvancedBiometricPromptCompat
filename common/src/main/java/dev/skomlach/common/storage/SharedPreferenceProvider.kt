@@ -53,14 +53,15 @@ object SharedPreferenceProvider {
 
     fun getProtectedPreferences(name: String): SharedPreferences {
         return protectedPreferencesCache.getOrPut(name) {
-            val targetContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
-                && !appContext.isDeviceProtectedStorage
-            ) {
-                appContext.createDeviceProtectedStorageContext()
-            } else {
-                appContext
+            val context = appContext
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || context.isDeviceProtectedStorage) {
+                return@getOrPut EncryptedSharedPreferences(context, name)
             }
-            EncryptedSharedPreferences(targetContext, name)
+            EncryptedSharedPreferences(context.createDeviceProtectedStorageContext(), name).withCredentialSource {
+                val filename = name.ifEmpty { "${context.packageName}_preferences" }
+                context.getSharedPreferences(filename, Context.MODE_PRIVATE) to
+                    KeyStorePreferenceMigrationFence(EncryptedSharedPreferences.fileIdentity(context, filename))
+            }
         }
     }
 

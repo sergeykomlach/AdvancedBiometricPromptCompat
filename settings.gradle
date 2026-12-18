@@ -33,7 +33,6 @@ dependencyResolutionManagement {
                 maven { url 'https://jitpack.io' }
             }
             filter {
-                includeGroup "com.github.tozny"
                 includeGroup "com.github.anrwatchdog"
                 includeGroup "com.github.chuckerteam.chucker"
             }

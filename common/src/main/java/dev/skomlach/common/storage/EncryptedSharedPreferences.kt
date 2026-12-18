@@ -27,14 +27,19 @@ import android.preference.PreferenceManager
 import android.util.Base64
 import androidx.collection.ArraySet
 import androidx.core.content.ContextCompat
-import com.tozny.crypto.android.AesCbcWithIntegrity
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import java.security.GeneralSecurityException
+import java.security.MessageDigest
 import java.security.spec.InvalidKeySpecException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.WeakHashMap
 import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.text.Charsets.UTF_8
 
@@ -58,30 +63,86 @@ internal inline fun <T> derivePreferenceKeys(password: String, derive: (String) 
     }
 }
 
-private class KeyNameCipher(
-    private val aesKey32: ByteArray
-) {
+// The original 48-byte derivation also supplies the root of the v3 key hierarchy.
+private class PreferenceKeys(config: SharedPreferenceProvider.EncryptionConfig) {
+    val integrityKey: SecretKeySpec
+    val legacyKey: SecretKeySpec
+    val nameKey = SecretKeySpec((config.password + config.salt).copyOf(32).reversedArray(), "AES")
+    val fn1Nonce = (config.password.reversedArray() + config.salt.reversedArray()).copyOf(12).reversedArray()
 
-    private val aad = "FNv2".toByteArray(UTF_8)
+    init {
+        val material = derivePreferenceKeys(String(config.password.reversedArray(), UTF_8)) { password ->
+            val chars = password.toCharArray()
+            val spec = PBEKeySpec(chars, config.salt.reversedArray(), 10_000, 384)
+            chars.fill('\u0000')
+            try {
+                SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded
+            } finally {
+                spec.clearPassword()
+            }
+        }
+        try {
+            require(material.size == 48)
+            legacyKey = SecretKeySpec(material, 0, 16, "AES")
+            integrityKey = SecretKeySpec(material, 16, 32, "HmacSHA256")
+        } finally {
+            material.fill(0)
+        }
+    }
+}
 
-    fun decryptName(encName: String): String? {
-        if (!encName.startsWith("e2_")) return null
-        val packed = Base64.decode(encName.substring(3), Base64.URL_SAFE)
-        if (packed.size < 12 + 16) return null
+// Android's Base64 decoder silently skips non-alphabet characters. Only accept writer output.
+private fun String.decodeLegacyBase64(flags: Int): ByteArray =
+    Base64.decode(this, flags).also { require(Base64.encodeToString(it, flags) == this) }
 
-        val nonce = packed.copyOfRange(0, 12)
-        val ct = packed.copyOfRange(12, packed.size)
+private class LegacyName(physical: String) {
+    val fn1 = physical.startsWith("e_")
+    private val packed: ByteArray
 
+    init {
+        require(fn1 || physical.startsWith("e2_"))
+        packed = physical.substring(if (fn1) 2 else 3)
+            .decodeLegacyBase64(Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        require(packed.size > 12 + 16) // Empty names were stored as the empty string.
+    }
+
+    fun open(keys: PreferenceKeys): String? {
+        // FNv1 reused a deterministic IV. Recognize it only on input, never use it to write.
+        if (fn1 && !MessageDigest.isEqual(keys.fn1Nonce, packed.copyOfRange(0, 12))) return null
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            SecretKeySpec(aesKey32, "AES"),
-            GCMParameterSpec(128, nonce)
-        )
-        cipher.updateAAD(aad)
+        val bytes = try {
+            cipher.init(Cipher.DECRYPT_MODE, keys.nameKey, GCMParameterSpec(128, packed, 0, 12))
+            cipher.updateAAD((if (fn1) "FNv1" else "FNv2").toByteArray(UTF_8))
+            cipher.doFinal(packed, 12, packed.size - 12)
+        } catch (_: GeneralSecurityException) {
+            return null
+        }
+        return UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+    }
+}
 
-        val pt = cipher.doFinal(ct)
-        return String(pt, UTF_8)
+private class LegacyValue(encoded: String) {
+    private val iv: ByteArray
+    private val tag: ByteArray
+    private val ciphertext: ByteArray
+
+    init {
+        val fields = encoded.split(':', limit = 4)
+        require(fields.size == 3)
+        iv = fields[0].decodeLegacyBase64(Base64.NO_WRAP)
+        tag = fields[1].decodeLegacyBase64(Base64.NO_WRAP)
+        ciphertext = fields[2].decodeLegacyBase64(Base64.NO_WRAP)
+        require(iv.size == 16 && tag.size == 32 && ciphertext.isNotEmpty() && ciphertext.size % 16 == 0)
+    }
+
+    fun open(keys: PreferenceKeys): ByteArray? {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(keys.integrityKey)
+        mac.update(iv)
+        if (!MessageDigest.isEqual(mac.doFinal(ciphertext), tag)) return null
+        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(Cipher.DECRYPT_MODE, keys.legacyKey, IvParameterSpec(iv))
+        return cipher.doFinal(ciphertext)
     }
 }
 
@@ -90,7 +151,7 @@ class EncryptedSharedPreferences private constructor(
     private val storageIdentity: String,
     private val migrationFence: PreferenceMigrationFence,
     legacyEncryptionConfigs: List<() -> SharedPreferenceProvider.EncryptionConfig?>,
-    primaryKeys: Lazy<DerivedConfig>
+    primaryKeys: Lazy<PreferenceKeys>
 ) : SharedPreferences {
     internal constructor(
         mSharedPreferences: SharedPreferences,
@@ -99,7 +160,7 @@ class EncryptedSharedPreferences private constructor(
         legacyEncryptionConfigs: List<() -> SharedPreferenceProvider.EncryptionConfig?>,
         encryptionConfig: () -> SharedPreferenceProvider.EncryptionConfig?
     ) : this(mSharedPreferences, storageIdentity, migrationFence, legacyEncryptionConfigs, lazy {
-        derive(encryptionConfig()
+        PreferenceKeys(encryptionConfig()
             ?: throw ProtectedStorageUnavailableException("Protected preference primary key is unavailable"))
     })
 
@@ -125,19 +186,12 @@ class EncryptedSharedPreferences private constructor(
 
         // Only the process-wide Keystore config is shared. File binding, migration and failures
         // remain per store. Kotlin lazy serializes derivation and retries after an exception.
-        private val keystoreKeys = lazy { derive(SharedPreferenceProvider.EncryptionConfig.keystoreOnlyInstance) }
+        private val keystoreKeys = lazy { PreferenceKeys(SharedPreferenceProvider.EncryptionConfig.keystoreOnlyInstance) }
 
         @JvmSynthetic
         internal fun warmUpKeystoreKeys() {
             keystoreKeys.value
         }
-
-        private fun derive(config: SharedPreferenceProvider.EncryptionConfig) = DerivedConfig(
-            derivePreferenceKeys(String(config.password.reversedArray())) { password ->
-                AesCbcWithIntegrity.generateKeyFromPassword(password, config.salt.reversedArray())
-            },
-            KeyNameCipher((config.password + config.salt).copyOf(32).reversedArray())
-        )
 
         internal fun fileIdentity(context: Context, filename: String?): String {
             val directory = ContextCompat.getDataDir(context)
@@ -149,11 +203,18 @@ class EncryptedSharedPreferences private constructor(
 
     private val state = states.getOrPut(storageIdentity) { StoreState() }
     private val listeners = WeakHashMap<SharedPreferences.OnSharedPreferenceChangeListener, Unit>()
-    private data class DerivedConfig(val valueKeys: AesCbcWithIntegrity.SecretKeys, val names: KeyNameCipher)
     private val primary by primaryKeys
-    private val cipher by lazy { BoundPreferenceCipher(primary.valueKeys.integrityKey, storageIdentity) }
+    private val cipher by lazy { BoundPreferenceCipher(primary.integrityKey, storageIdentity) }
     private var authenticatedNames: Map<String?, String>? = null
-    private val legacy = legacyEncryptionConfigs.map { provider -> lazy { provider()?.let(::derive) } }
+    private var credentialSource: (() -> Pair<SharedPreferences, PreferenceMigrationFence>)? = null
+
+    // Only the provider changed storage directories. Explicit context constructors stay isolated.
+    @JvmSynthetic
+    internal fun withCredentialSource(source: () -> Pair<SharedPreferences, PreferenceMigrationFence>) = apply {
+        credentialSource = source
+    }
+
+    private val legacy = legacyEncryptionConfigs.map { provider -> lazy { provider()?.let(::PreferenceKeys) } }
     private val configs get() = sequence {
         yield(primary)
         legacy.forEach { config -> config.value?.let { yield(it) } }
@@ -184,67 +245,110 @@ class EncryptedSharedPreferences private constructor(
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 
-    private fun checkFormat(snapshot: Map<String, *>): Boolean {
+    private class Snapshot(
+        val data: Map<String, *>,
+        val versioned: Boolean,
+        val credentialStore: SharedPreferences? = null
+    )
+
+    private fun snapshot(clear: Boolean = false): Snapshot {
+        val snapshot = mSharedPreferences.all
         val fence = fenceState()
+        // A reset may discard a damaged target. Before the very first write, however,
+        // the provider can still own a credential-protected file that must be authenticated.
+        if (clear && (snapshot.isNotEmpty() || fence == PreferenceMigrationFence.COMMITTED))
+            return Snapshot(snapshot, false)
         if (snapshot.containsKey(HEADER)) {
             cipher.verifyHeader(snapshot[HEADER] as? String
                 ?: throw ProtectedStorageUnavailableException("Invalid protected preference header"))
             if (fence != PreferenceMigrationFence.COMMITTED) {
                 // Recover only a fully authenticated v3 snapshot after a process interruption.
-                names(snapshot, true).forEach { (key, physical) ->
+                names(snapshot).forEach { (key, physical) ->
                     decodeObject(cipher.decryptValue(key, storedValue(snapshot, physical)))
                 }
                 if (fence == null) migrationFence.begin(snapshotDigest(snapshot))
                 migrationFence.complete()
             }
             state.committed = true
-            return true
+            return Snapshot(snapshot, true)
         }
         if (fence == PreferenceMigrationFence.COMMITTED)
             throw ProtectedStorageUnavailableException("Protected preference downgrade rejected")
-        if (fence != null && fence != snapshotDigest(snapshot))
+        // rc-23 used credential-protected preferences. Never merge two stores or retry a
+        // different snapshot, and never fall back to that directory after a v3 commit.
+        val source = if (snapshot.isEmpty()) credentialSource?.invoke() else null
+        val previous = source?.first?.all
+        val legacy = if (previous != null && previous.any { (name, value) ->
+                // A short, unrelated key such as "e_mail" is not sufficient to claim a CE file.
+                (name.startsWith("e_") && name.length >= 41) ||
+                    (value is String && value.length >= 94 && value[24] == ':' && value[69] == ':')
+            }) {
+            check(source.second.state() == null) { "Credential preferences already migrated" }
+            check(previous.keys.all { it.isEmpty() || it.startsWith("e_") }) { "Mixed credential preferences" }
+            Snapshot(previous, false, source.first)
+        } else Snapshot(snapshot, false)
+        if (fence != null && (!clear || legacy.credentialStore != null) && fence != snapshotDigest(legacy.data))
             throw ProtectedStorageUnavailableException("Interrupted preference migration source changed")
-        return false
+        return legacy
     }
 
-    private fun names(snapshot: Map<String, *>, versioned: Boolean): Map<String?, String> {
-        if (versioned) {
-            authenticatedNames?.let { cached ->
-                if (cached.size == snapshot.size - 1 && cached.values.all(snapshot::containsKey)) return cached
-            }
+    private fun names(snapshot: Map<String, *>): Map<String?, String> {
+        authenticatedNames?.let { cached ->
+            if (cached.size == snapshot.size - 1 && cached.values.all(snapshot::containsKey)) return cached
         }
         val result = LinkedHashMap<String?, String>()
         for (physical in snapshot.keys) {
             if (physical == HEADER) continue
-            val key = if (versioned) cipher.decryptName(physical) else {
-                val decoded = if (physical.isEmpty()) "" else configs.firstNotNullOfOrNull {
-                    try { it.names.decryptName(physical) } catch (_: Exception) { null }
-                } ?: throw ProtectedStorageUnavailableException("Cannot decrypt legacy preference name")
-                decoded.takeUnless { it == NULL_VALUE }
-            }
+            val key = cipher.decryptName(physical)
             if (result.containsKey(key)) throw ProtectedStorageUnavailableException("Ambiguous protected preference name")
             result[key] = physical
         }
-        if (versioned) authenticatedNames = result
+        authenticatedNames = result
+        return result
+    }
+
+    private class LegacyEntry(val physical: String, val fn1Keys: PreferenceKeys?)
+
+    private fun legacyNames(snapshot: Map<String, *>): Map<String?, LegacyEntry> {
+        val result = LinkedHashMap<String?, LegacyEntry>()
+        for (physical in snapshot.keys) {
+            val (decoded, keys) = if (physical.isEmpty()) "" to null else {
+                val name = LegacyName(physical)
+                configs.firstNotNullOfOrNull { config ->
+                    name.open(config)?.let { it to config.takeIf { name.fn1 } }
+                } ?: throw ProtectedStorageUnavailableException("Cannot decrypt legacy preference name")
+            }
+            val key = decoded.takeUnless { it == NULL_VALUE }
+            if (result.put(key, LegacyEntry(physical, keys)) != null)
+                throw ProtectedStorageUnavailableException("Ambiguous protected preference name")
+        }
         return result
     }
 
     private fun storedValue(snapshot: Map<String, *>, physical: String): String = snapshot[physical] as? String
         ?: throw ProtectedStorageUnavailableException("Invalid protected preference value")
 
-    private fun legacyValue(snapshot: Map<String, *>, physical: String): ByteArray {
-        val value = storedValue(snapshot, physical)
-        return configs.firstNotNullOfOrNull {
-            try { AesCbcWithIntegrity.decrypt(AesCbcWithIntegrity.CipherTextIvMac(value), it.valueKeys) }
-            catch (_: Exception) { null }
-        }?.also(::decodeObject) ?: throw ProtectedStorageUnavailableException("Cannot decrypt legacy preference value")
+    private fun legacyValue(snapshot: Map<String, *>, entry: LegacyEntry): ByteArray {
+        val value = LegacyValue(storedValue(snapshot, entry.physical))
+        // FNv1 always wrote a pair with one key set. FNv2 could update an existing alias
+        // with a new primary value key while retaining its older encrypted name.
+        val candidates = if (entry.fn1Keys != null) sequenceOf(entry.fn1Keys) else configs
+        return candidates.firstNotNullOfOrNull(value::open)?.also(::decodeObject)
+            ?: throw ProtectedStorageUnavailableException("Cannot decrypt legacy preference value")
     }
 
     /** One durable replacement, then an irreversible Keystore fence; no legacy plaintext escapes first. */
-    private fun migrate(snapshot: Map<String, *>, updates: Map<String?, ByteArray?> = emptyMap(), clear: Boolean = false) {
+    private fun migrate(source: Snapshot, updates: Map<String?, ByteArray?> = emptyMap(), clear: Boolean = false) {
+        val snapshot = source.data
         val values = LinkedHashMap<String?, ByteArray>()
-        if (!clear) names(snapshot, false).forEach { (key, physical) ->
-            if (!updates.containsKey(key)) values[key] = legacyValue(snapshot, physical)
+        if (!clear || source.credentialStore != null) {
+            for ((key, entry) in legacyNames(snapshot)) {
+                val retain = !clear && key !in updates
+                // Authenticate every record before retiring a file in the other directory.
+                if (!retain && source.credentialStore == null) continue
+                val bytes = legacyValue(snapshot, entry)
+                if (retain) values[key] = bytes
+            }
         }
         updates.forEach { (key, bytes) -> if (bytes != null) values[key] = bytes }
         val replacement = values.entries.associate { cipher.encryptName(it.key) to cipher.encryptValue(it.key, it.value) } +
@@ -258,6 +362,14 @@ class EncryptedSharedPreferences private constructor(
         }
         migrationFence.complete()
         state.committed = true
+        // Retire only the exact encrypted source, after both durable operations succeeded.
+        source.credentialStore?.let { store ->
+            if (store.all == snapshot) {
+                val editor = store.edit()
+                snapshot.keys.forEach(editor::remove)
+                check(editor.commit()) { "Cannot remove migrated credential preferences" }
+            }
+        }
     }
 
     private fun persist(action: SharedPreferences.Editor.() -> Unit) {
@@ -273,32 +385,30 @@ class EncryptedSharedPreferences private constructor(
         }
     }
 
+    private fun migratedSnapshot(): Map<String, *> {
+        val source = snapshot()
+        if (source.versioned) return source.data
+        migrate(source)
+        return mSharedPreferences.all
+    }
+
     private fun getDecryptedObject(key: String?): Any? = locked {
-        var snapshot = mSharedPreferences.all
-        if (!checkFormat(snapshot)) {
-            migrate(snapshot)
-            snapshot = mSharedPreferences.all
-        }
-        val physical = names(snapshot, true)[key] ?: return@locked null
+        val snapshot = migratedSnapshot()
+        val physical = names(snapshot)[key] ?: return@locked null
         decodeObject(cipher.decryptValue(key, storedValue(snapshot, physical)))
     }
 
     override fun getAll(): MutableMap<String?, in Any?> = locked {
-        var snapshot = mSharedPreferences.all
-        if (!checkFormat(snapshot)) { migrate(snapshot); snapshot = mSharedPreferences.all }
-        names(snapshot, true).mapValuesTo(LinkedHashMap()) { (key, physical) ->
+        val snapshot = migratedSnapshot()
+        names(snapshot).mapValuesTo(LinkedHashMap()) { (key, physical) ->
             decodeObject(cipher.decryptValue(key, storedValue(snapshot, physical)))
         }
     }
 
     internal fun visitStrings(prefix: String, visit: (String, String?) -> Boolean) {
         val (snapshot, index) = locked {
-            var snapshot = mSharedPreferences.all
-            if (!checkFormat(snapshot)) {
-                migrate(snapshot)
-                snapshot = mSharedPreferences.all
-            }
-            snapshot to names(snapshot, true)
+            val snapshot = migratedSnapshot()
+            snapshot to names(snapshot)
         }
         for (name in index.keys.filterNotNull().filter { it.startsWith(prefix) }.sorted()) {
             val value = locked {
@@ -310,8 +420,8 @@ class EncryptedSharedPreferences private constructor(
 
     /** Names remain available for explicit removal of corrupt values; no read-side migration here. */
     fun keySet(): Set<String?> = locked {
-        val snapshot = mSharedPreferences.all
-        names(snapshot, checkFormat(snapshot)).keys.toSet()
+        val source = snapshot()
+        if (source.versioned) names(source.data).keys.toSet() else legacyNames(source.data).keys.toSet()
     }
 
     override fun getString(key: String?, defValue: String?): String? {
@@ -441,12 +551,10 @@ class EncryptedSharedPreferences private constructor(
 
         override fun commit(): Boolean {
             val changed = locked {
-                val snapshot = mSharedPreferences.all
-                // An explicit clear may recover a damaged header/name without trusting its values.
-                val versioned = if (clearRequested) false else checkFormat(snapshot)
-                if (!versioned) migrate(snapshot, updates, clearRequested)
+                val source = snapshot(clearRequested)
+                if (!source.versioned) migrate(source, updates, clearRequested)
                 else {
-                    val aliases = names(snapshot, true)
+                    val aliases = names(source.data)
                     val puts = updates.filterValues { it != null }.map { (key, bytes) ->
                         (aliases[key] ?: cipher.encryptName(key)) to cipher.encryptValue(key, bytes!!)
                     }

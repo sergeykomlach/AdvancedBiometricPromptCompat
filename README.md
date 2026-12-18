@@ -34,21 +34,32 @@ The library helps with biometric interaction. Your application must still make i
 
 Use the latest version shown on Maven Central. Keep every optional module on the same version.
 The current dependencies require `compileSdk` 36.1 or higher and Android Gradle Plugin 8.13.0 or higher.
-In `settings.gradle.kts`, add Google's repository, Maven Central and a JitPack route scoped to the
-transitive `java-aes-crypto` dependency.
+In `settings.gradle.kts`, add Google's repository and Maven Central.
 
 ```kotlin
 dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        exclusiveContent {
-            forRepository { maven { url = uri("https://jitpack.io") } }
-            filter { includeModule("com.github.tozny", "java-aes-crypto") }
-        }
     }
 }
 ```
+
+<details>
+<summary>Using 2.4.rc-53 or an earlier release that depends on Tozny</summary>
+
+Those published versions also need this block inside `repositories`. Remove it after upgrading
+if no other dependency requires JitPack. Applications importing Tozny directly should declare
+their own dependency.
+
+```kotlin
+exclusiveContent {
+    forRepository { maven { url = uri("https://jitpack.io") } }
+    filter { includeModule("com.github.tozny", "java-aes-crypto") }
+}
+```
+
+</details>
 
 <details open>
 <summary>Kotlin DSL</summary>

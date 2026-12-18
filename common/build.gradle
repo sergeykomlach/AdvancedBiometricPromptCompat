@@ -42,7 +42,6 @@ kotlin {
 }
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
-    implementation libs.java.aes.crypto
     implementation libs.androidx.lifecycle.process
     implementation libs.jsoup
     implementation libs.re2j

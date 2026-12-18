@@ -5,8 +5,7 @@ Its exclusive local repository prevents fallback to Maven Central/Maven Local; i
 project dependencies or dependency substitution. `verifyCommonMinified` uses R8 and the
 published consumer rules, without blanket keep rules. Both verification tasks reject
 OkHttp/Okio in the resolved dependency graph.
-The existing `java-aes-crypto` dependency is resolved from a JitPack repository restricted
-to `com.github.tozny:java-aes-crypto`, matching the library's supported Maven consumer setup.
+Third-party dependencies must resolve from Google's repository and Maven Central.
 
 From the library root, stage fresh unsigned release inputs:
 
