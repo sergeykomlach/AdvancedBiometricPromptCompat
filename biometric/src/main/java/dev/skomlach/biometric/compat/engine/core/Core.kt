@@ -24,6 +24,7 @@ import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.BiometricCryptographyPurpose
+import dev.skomlach.biometric.compat.BundleBuilder
 import dev.skomlach.biometric.compat.crypto.AppFlowDecryption
 import dev.skomlach.biometric.compat.crypto.BiometricCryptoObjectHelper
 import dev.skomlach.biometric.compat.crypto.requiresAppFlowDecryption
@@ -39,6 +40,7 @@ import dev.skomlach.biometric.compat.engine.core.interfaces.onTerminalFailure
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
+import dev.skomlach.biometric.compat.engine.internal.fingerprint.API23FingerprintModule
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.misc.ExecutorHelper
 import java.util.Collections
@@ -289,6 +291,9 @@ object Core {
                 isActive = { !signal.isCanceled && runtime?.isRetired != true && isActive() }
             )
             try {
+                if (selectedRoute && module is API23FingerprintModule) {
+                    requestListener.usesFingerprintPrompt = BundleBuilder.usesFingerprintPrompt(softwareExtras)
+                }
                 val providerCrypto = if (appFlow) null else prepared
                 if (selectedRoute && module is SoftwareBiometricModule) {
                     module.authenticateWithExtras(providerCrypto, signal, requestListener, restartPredicate, softwareExtras)

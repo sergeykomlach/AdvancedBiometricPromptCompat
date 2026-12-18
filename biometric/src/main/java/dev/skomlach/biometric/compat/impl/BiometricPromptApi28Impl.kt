@@ -810,7 +810,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             val owner = legacySessionOwner
             val fingerprint = fingerprintUi?.takeIf { BiometricType.BIOMETRIC_FINGERPRINT in types }
             fingerprint?.let(fingerprintUiStage::start)
-            val bundle = BundleBuilder.create(builder, extras)
+            val bundle = BundleBuilder.forLegacyPrompt(builder, extras, fingerprint)
             ExecutorHelper.postDelayed({
                 if (!authSessionState.owns(sessionToken) || legacySessionOwner !== owner) return@postDelayed
                 types.forEach(builder::trackSoftwareEnrollment)

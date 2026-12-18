@@ -7,7 +7,6 @@ import android.content.ComponentName
 import android.hardware.camera2.CameraManager
 import android.hardware.fingerprint.FingerprintManager
 import android.media.AudioManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +14,7 @@ import androidx.core.os.CancellationSignal
 import androidx.fragment.app.FragmentActivity
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
+import dev.skomlach.biometric.compat.AuthenticationUiOwner
 import dev.skomlach.biometric.compat.BiometricApi
 import dev.skomlach.biometric.compat.BiometricAuthRequest
 import dev.skomlach.biometric.compat.BiometricSensorAccess
@@ -40,11 +40,17 @@ import dev.skomlach.biometric.compat.custom.VoicePcmInput
 import dev.skomlach.biometric.compat.engine.BiometricMethod
 import dev.skomlach.biometric.compat.engine.BiometricModuleKey
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
+import dev.skomlach.biometric.compat.engine.core.Core
+import dev.skomlach.biometric.compat.engine.core.ModuleFeedbackListener
 import dev.skomlach.biometric.compat.engine.core.RestartPredicatesImpl
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.RestartPredicate
 import dev.skomlach.biometric.compat.engine.core.interfaces.TerminalAuthenticationListener
 import dev.skomlach.biometric.compat.engine.internal.fingerprint.API23FingerprintModule
+import dev.skomlach.biometric.compat.impl.resolveLegacyFingerprintUi
+import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
+import dev.skomlach.biometric.compat.utils.FingerprintSensorEvidence
+import dev.skomlach.biometric.compat.utils.FingerprintSensorPlacement
 import dev.skomlach.biometric.compat.utils.RecordingOps
 import dev.skomlach.biometric.compat.utils.hardware.LegacyHardware
 import dev.skomlach.biometric.compat.utils.hardware.withBiometricDiscovery
@@ -58,8 +64,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowBuild
 import org.robolectric.shadows.ShadowCameraCharacteristics
+import org.robolectric.shadows.ShadowFingerprintManager
 import org.robolectric.util.ReflectionHelpers
 
 @Suppress("DEPRECATION")
@@ -98,6 +104,34 @@ class ProviderAttemptTest {
         assertFalse(module.isAuthenticationCurrent(request))
     }
 
+    @Test fun fingerprintCancellationReleasesRequestEvenIfThePlatformRetainsItsCallback() {
+        val module = API23FingerprintModule(null)
+        val signal = CancellationSignal()
+        module.authenticate(null, signal, listener, null)
+        val stale = ReflectionHelpers.getStaticField<FingerprintManager.AuthenticationCallback>(
+            ShadowFingerprintManager::class.java, "pendingCallback"
+        )
+        signal.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(ReflectionHelpers.getStaticField<Any?>(ShadowFingerprintManager::class.java, "pendingCallback"))
+        assertNull(ReflectionHelpers.getField<Any?>(module, "originalCancellationSignal"))
+        val target = ReflectionHelpers.getField<java.util.concurrent.atomic.AtomicReference<*>>(stale, "target")
+        assertNull(target.get())
+        val next = CancellationSignal()
+        module.authenticate(null, next, listener, null)
+        stale.onAuthenticationError(1010, "late")
+        stale.onAuthenticationSucceeded(null)
+        stale.onAuthenticationFailed()
+        assertEquals(listOf("cancel"), events)
+        assertEquals(AuthenticationFailureReason.CANCELED, cancellationReason)
+        assertFalse(next.isCanceled)
+        ReflectionHelpers.getStaticField<FingerprintManager.AuthenticationCallback>(
+            ShadowFingerprintManager::class.java, "pendingCallback"
+        ).onAuthenticationSucceeded(null)
+        assertEquals(listOf("cancel", "success"), events)
+        next.cancel()
+    }
+
     @Test fun pendingFingerprintCancellationCannotSettleAReplacementRequest() {
         val module = API23FingerprintModule(null)
         val first = CancellationSignal()
@@ -124,28 +158,38 @@ class ProviderAttemptTest {
         assertEquals(listOf("success"), events)
     }
 
-    private fun API23FingerprintModule.AuthCallback.reportError(
-        code: Int,
-        device: String = "lynx",
-        manufacturer: String = "Google",
-        sdk: Int = 37
-    ) {
-        val originalSdk = Build.VERSION.SDK_INT
-        val originalManufacturer = Build.MANUFACTURER
-        val originalDevice = Build.DEVICE
-        try {
-            ShadowBuild.setManufacturer(manufacturer)
-            ShadowBuild.setDevice(device)
-            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
-            onAuthenticationError(code, "vendor message")
-        } finally {
-            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", originalSdk)
-            ShadowBuild.setDevice(originalDevice)
-            ShadowBuild.setManufacturer(originalManufacturer)
-        }
+    @Test fun promptBridgeUsesSdkSensorAndUiEvidenceForThisRequest() {
+        val module = API23FingerprintModule(null)
+        fun bridge(
+            sdk: Int,
+            placement: FingerprintSensorPlacement,
+            verified: AuthenticationUiOwner = AuthenticationUiOwner.UNKNOWN,
+            conflicting: Boolean = false,
+            missing: Boolean = false
+        ) = resolveLegacyFingerprintUi(module, missing, verifiedFrameworkOwner = verified) {
+            FingerprintSensorEvidence(placement, "test", conflicting)
+        }.usesFingerprintPromptBridge(sdk)
+
+        val underDisplay = FingerprintSensorPlacement.UNDER_DISPLAY
+        val side = FingerprintSensorPlacement.SIDE
+        val unknown = FingerprintSensorPlacement.UNKNOWN
+        assertFalse(bridge(30, underDisplay))
+        assertTrue(bridge(31, underDisplay))
+        assertFalse(bridge(33, side))
+        assertTrue(bridge(33, side, AuthenticationUiOwner.SYSTEM))
+        assertTrue(bridge(34, side))
+        assertTrue(bridge(37, underDisplay))
+        assertFalse(bridge(37, FingerprintSensorPlacement.OTHER))
+        assertFalse(bridge(37, unknown))
+        assertTrue(bridge(37, unknown, AuthenticationUiOwner.SYSTEM))
+        assertFalse(bridge(37, unknown, AuthenticationUiOwner.SYSTEM, conflicting = true))
+        assertFalse(bridge(37, side, AuthenticationUiOwner.COMPAT))
+        assertFalse(bridge(37, underDisplay, missing = true))
+        assertFalse(resolveLegacyFingerprintUi(module, false, AuthenticationUiOwner.SYSTEM) { null }
+            .usesFingerprintPromptBridge(37))
     }
 
-    @Test fun pixel7aFingerprintBackIsAUserCancellationAndSettlesOnce() {
+    @Test fun fingerprintPromptBackIsAUserCancellationAndSettlesOnce() {
         val module = API23FingerprintModule(null)
         val parent = CancellationSignal()
         var retryCalls = 0
@@ -155,9 +199,10 @@ class ProviderAttemptTest {
                 return true
             }
         }
-        val callback = module.AuthCallback(null, retry, CancellationSignal(),
-            module.ownAuthenticationRequest(listener, parent))
-        callback.reportError(1010)
+        val request = module.ownAuthenticationRequest(listener, parent) as ModuleFeedbackListener
+        request.usesFingerprintPrompt = true
+        val callback = module.AuthCallback(null, retry, CancellationSignal(), request)
+        callback.onAuthenticationError(1010, "unrelated vendor message")
         callback.onAuthenticationError(FingerprintManager.FINGERPRINT_ERROR_CANCELED, "late")
         callback.onAuthenticationSucceeded(null)
         assertEquals(0, retryCalls)
@@ -168,22 +213,61 @@ class ProviderAttemptTest {
         assertFalse(module.isLockOut)
     }
 
-    @Test fun fingerprintVendorErrorsStayOpaqueOutsideTheVerifiedCancellation() {
+    @Test fun frameworkOnlyUnwrapsTheExactErrorsOutsideTheHalRange() {
         val module = API23FingerprintModule(null)
-        fun attempt() = module.AuthCallback(null, null, CancellationSignal(),
-            module.ownAuthenticationRequest(listener, CancellationSignal()))
+        fun error(code: Int, prompt: Boolean = true) {
+            val request = module.ownAuthenticationRequest(listener, CancellationSignal()) as ModuleFeedbackListener
+            request.usesFingerprintPrompt = prompt
+            module.AuthCallback(null, null, CancellationSignal(), request)
+                .onAuthenticationError(code, "vendor message")
+        }
 
-        attempt().reportError(1010, device = "other")
-        attempt().reportError(1010, manufacturer = "Other")
-        attempt().reportError(1010, sdk = 36)
-        for (code in listOf(8, 1005, 1007, 2010)) attempt().reportError(code)
-        assertEquals(List(7) { "terminal:UNKNOWN" }, events)
+        for (code in 1009..1012) error(code, prompt = false)
+        val opaque = (1000..1008).toList() + listOf(8, 1013, 1015, 2009, 2010, 2011, 2012, Int.MIN_VALUE, Int.MAX_VALUE)
+        for (code in opaque) error(code)
+        assertEquals(List(4 + opaque.size) { "terminal:UNKNOWN" }, events)
+        events.clear()
+        error(1009)
+        error(1011)
+        error(1012)
+        assertEquals(listOf("terminal:HARDWARE_UNAVAILABLE", "terminal:NO_BIOMETRICS_REGISTERED",
+            "terminal:NO_HARDWARE"), events)
         assertFalse(module.isLockOut)
+        assertFalse(BiometricErrorLockoutPermanentFix.isBiometricSensorPermanentlyLocked(
+            BiometricType.BIOMETRIC_FINGERPRINT))
 
-        attempt().reportError(FingerprintManager.FINGERPRINT_ERROR_USER_CANCELED)
+        error(FingerprintManager.FINGERPRINT_ERROR_USER_CANCELED)
         assertEquals("cancel", events.last())
         assertEquals(AuthenticationFailureReason.CANCELED_BY_USER, cancellationReason)
         assertEquals("vendor message", cancellationDescription)
+    }
+
+    @Test @Config(sdk = [35])
+    fun promptEvidenceTravelsWithTheSelectedRouteAndCannotBeSuppliedByExtras() {
+        val module = API23FingerprintModule(null)
+        val ui = resolveLegacyFingerprintUi(module, false) {
+            FingerprintSensorEvidence(FingerprintSensorPlacement.SIDE, "test")
+        }
+        val host = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val builder = BiometricPromptCompat.Builder(
+            BiometricAuthRequest.default().withType(BiometricType.BIOMETRIC_FINGERPRINT), host.get()
+        )
+        val fromPrompt = BundleBuilder.forLegacyPrompt(builder, null, ui)
+        val fromCaller = BundleBuilder.create(builder, fromPrompt)
+        fun deliver(extras: Bundle) {
+            Core.authenticateSelected(null, listener, selectedModules = listOf(module), softwareExtras = extras)
+            ReflectionHelpers.getStaticField<FingerprintManager.AuthenticationCallback>(
+                ShadowFingerprintManager::class.java, "pendingCallback"
+            ).onAuthenticationError(1010, "vendor message")
+        }
+        try {
+            deliver(fromPrompt)
+            deliver(fromCaller)
+            assertEquals(listOf("cancel", "terminal:UNKNOWN"), events)
+        } finally {
+            Core.cancelAuthentication(module)
+            host.pause().stop().destroy()
+        }
     }
 
     @Test fun fingerprintProcessingAndStorageErrorsAreTerminalWithoutLockingTheSensor() {

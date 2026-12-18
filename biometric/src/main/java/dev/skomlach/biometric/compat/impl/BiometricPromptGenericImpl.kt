@@ -218,7 +218,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
                 dialog?.authPreview,
                 types,
                 legacyCallback,
-                BundleBuilder.create(builder, dialog?.preparedExtras),
+                BundleBuilder.forLegacyPrompt(builder, dialog?.preparedExtras, fingerprint),
                 builder.getBiometricAuthRequest().provider,
                 builder.getDisabledModuleTags(),
                 builder.isCryptoFallbackAllowed(),

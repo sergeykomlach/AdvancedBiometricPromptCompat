@@ -34,6 +34,11 @@ internal class ModuleAuthenticationRequests(private val source: Int) {
         previous?.cancelAuthentication()
         return next
     }
+
+    @JvmSynthetic
+    internal fun release(listener: AuthenticationListener?) = synchronized(this) {
+        if (current === listener) current = null
+    }
 }
 
 /** Ownership survives cancellation but ends before a replacement can start. */
@@ -55,6 +60,10 @@ internal class ModuleFeedbackListener(
     private val retainTerminalFeedback: Boolean = false,
     private val isActive: () -> Boolean
 ) : StatusAuthenticationListener, TerminalAuthenticationListener {
+    @get:JvmSynthetic
+    @set:JvmSynthetic
+    internal var usesFingerprintPrompt = false
+
     private val pendingCancel = PendingAuthStart(post, remove)
     fun isCurrentRequest(): Boolean = owner.isCurrent()
     fun isAuthenticationActive(): Boolean = isCurrentRequest() && isActive()

@@ -439,7 +439,8 @@ object LegacyBiometric {
         excludedModuleTags: Set<Int> = emptySet(),
         allowCryptoFallback: Boolean = false
     ) = authenticateInternal(biometricCryptographyPurpose, targetView, requestedMethods, listener,
-        bundle?.let(::Bundle), provider, excludedModuleTags, allowCryptoFallback, null)
+        bundle?.let(::Bundle)?.also(BundleBuilder::clearFingerprintPrompt),
+        provider, excludedModuleTags, allowCryptoFallback, null)
 
     internal fun authenticateOffMain(
         owner: Any?,

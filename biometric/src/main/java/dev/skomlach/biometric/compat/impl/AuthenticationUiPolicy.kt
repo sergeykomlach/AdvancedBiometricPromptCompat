@@ -12,6 +12,8 @@ import dev.skomlach.biometric.compat.utils.DevicesWithKnownBugs
 import dev.skomlach.biometric.compat.utils.FingerprintSensorEvidence
 import dev.skomlach.biometric.compat.utils.FingerprintSensorPlacement
 
+private const val VERIFIED_FRAMEWORK_PROFILE = "verified-local-runtime-profile"
+
 internal enum class AuthenticationUiBackend { SYSTEM_PROMPT, FRAMEWORK_FINGERPRINT, SOFTWARE, OTHER_LEGACY }
 
 internal data class AuthenticationUiDecision(
@@ -48,7 +50,7 @@ internal fun resolveAuthenticationUiOwner(
             return decision(frameworkOverride, "integration-framework-override")
         }
         if (verifiedFrameworkOwner != AuthenticationUiOwner.UNKNOWN) {
-            return decision(verifiedFrameworkOwner, "verified-local-runtime-profile")
+            return decision(verifiedFrameworkOwner, VERIFIED_FRAMEWORK_PROFILE)
         }
         if (placement == FingerprintSensorPlacement.UNDER_DISPLAY) {
             return decision(AuthenticationUiOwner.SYSTEM, "legacy-udfps-compatibility")
@@ -67,6 +69,18 @@ internal data class LegacyFingerprintUi(
 ) {
     val owner: AuthenticationUiOwner get() = decision.owner
     val usesUnderDisplayLayout: Boolean get() = sensor?.placement == FingerprintSensorPlacement.UNDER_DISPLAY
+
+    // FingerprintService bridges third-party FingerprintManager calls through BiometricPrompt
+    // for under-display sensors from S and side sensors from U. A UI override alone isn't proof.
+    @JvmSynthetic
+    internal fun usesFingerprintPromptBridge(sdk: Int): Boolean {
+        if (module !is API23FingerprintModule || sdk < Build.VERSION_CODES.S ||
+            owner == AuthenticationUiOwner.COMPAT || sensor?.conflicting == true
+        ) return false
+        if (decision.evidence == VERIFIED_FRAMEWORK_PROFILE && owner == AuthenticationUiOwner.SYSTEM) return true
+        return usesUnderDisplayLayout ||
+            (sensor?.placement == FingerprintSensorPlacement.SIDE && sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    }
 }
 
 /** A deferred backend can be considered without committing to its current window mode. */

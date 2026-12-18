@@ -64,8 +64,11 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
 
     private val tag: Int = biometricMethod.id
     private val preferences: SharedPreferences = getPreferences("BiometricCompat_AbstractModule")
-    protected var originalCancellationSignal: CancellationSignal? = null
     private val authenticationRequests by lazy { ModuleAuthenticationRequests(tag()) }
+    // Cancellation runs on Main. Never wait for a module monitor held across an OEM call.
+    @Volatile
+    protected var originalCancellationSignal: CancellationSignal? = null
+        set(value) = synchronized(authenticationRequests) { field = value }
 
     internal fun ownAuthenticationRequest(listener: AuthenticationListener?, signal: CancellationSignal?): AuthenticationListener =
         authenticationRequests.bind(listener, signal)
@@ -84,14 +87,28 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
     @JvmSynthetic
     internal fun managerAttempt(listener: AuthenticationListener?, signal: CancellationSignal?): NativeAttempt {
         val attempt = NativeAttempt(listener, signal)
-        originalCancellationSignal?.setOnCancelListener {
+        val parent = originalCancellationSignal ?: return attempt
+        // A caller can keep its canceled signal. Drop the link without replacing its
+        // listener from inside cancel(), which would wait for this same callback.
+        val cancel = AtomicReference(Runnable {
             try {
                 signal?.cancel()
             } finally {
-                // Do not notify a reentrant caller on the signal's cancellation stack.
-                ExecutorHelper.post { attempt.onCallerCanceled() }
+                ExecutorHelper.post {
+                    try {
+                        attempt.onCallerCanceled()
+                    } finally {
+                        synchronized(authenticationRequests) {
+                            if (originalCancellationSignal === parent) {
+                                originalCancellationSignal = null
+                                authenticationRequests.release(listener)
+                            }
+                        }
+                    }
+                }
             }
-        }
+        })
+        parent.setOnCancelListener { cancel.getAndSet(null)?.run() }
         return attempt
     }
 

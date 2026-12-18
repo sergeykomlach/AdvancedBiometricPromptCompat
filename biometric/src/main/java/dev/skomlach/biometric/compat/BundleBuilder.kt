@@ -19,14 +19,36 @@
 
 package dev.skomlach.biometric.compat
 
+import android.os.Build
 import android.os.Bundle
 import dev.skomlach.biometric.compat.custom.MicrophoneRecording
+import dev.skomlach.biometric.compat.impl.LegacyFingerprintUi
 
 object BundleBuilder {
     const val ENROLL = "isEnroll"
     const val TITLE = "prompt_title"
     const val SUBTITLE = "prompt_subtitle"
     const val DESCRIPTION = "prompt_description"
+    private const val FINGERPRINT_PROMPT = "dev.skomlach.biometric.internal.fingerprintPrompt"
+
+    @JvmSynthetic
+    internal fun forLegacyPrompt(
+        builder: BiometricPromptCompat.Builder,
+        extras: Bundle?,
+        fingerprint: LegacyFingerprintUi?
+    ): Bundle = create(builder, extras).apply {
+        if (fingerprint?.usesFingerprintPromptBridge(Build.VERSION.SDK_INT) == true) {
+            putBoolean(FINGERPRINT_PROMPT, true)
+        }
+    }
+
+    @JvmSynthetic
+    internal fun usesFingerprintPrompt(bundle: Bundle?): Boolean =
+        bundle?.getBoolean(FINGERPRINT_PROMPT, false) == true
+
+    @JvmSynthetic
+    internal fun clearFingerprintPrompt(bundle: Bundle) = bundle.remove(FINGERPRINT_PROMPT)
+
     fun create(
         biometricBuilderCompat: BiometricPromptCompat.Builder
     ): Bundle = create(biometricBuilderCompat, null)
@@ -42,6 +64,7 @@ object BundleBuilder {
             biometricBuilderCompat.getExtras()?.let { putAll(it) }
             remove(MicrophoneRecording.KEY)
             preparedExtras?.let { putAll(it) }
+            clearFingerprintPrompt(this)
             putBoolean(ENROLL, biometricBuilderCompat.enroll)
             title?.let { this.putString(TITLE, it) }
             subtitle?.let { this.putString(SUBTITLE, it) }
