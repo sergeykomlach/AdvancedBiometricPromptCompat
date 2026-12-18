@@ -321,9 +321,16 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             owner.lifecycle.removeObserver(this)
         }
 
-        private fun activeCallback(): BiometricPrompt.AuthenticationCallback? {
-            val activeOwner = owner ?: return null
-            if (activeOwner.systemAuthCallback !== this || !activeOwner.ownsActiveSession(expectedSessionToken)) return null
+        private fun activeCallback(terminal: Boolean = false): BiometricPrompt.AuthenticationCallback? {
+            val activeOwner = owner?.takeIf {
+                it.systemAuthCallback === this && it.ownsActiveSession(expectedSessionToken)
+            } ?: return null
+            val cancellation = activeOwner.systemPromptCancellation ?: return null
+            if (terminal) {
+                // Retire the native attempt before dispatch, even if other factors are still pending.
+                activeOwner.systemPromptCancellation = null
+                cancellation.finish()
+            }
             activeOwner.callbackDispatchSessionToken.set(expectedSessionToken)
             return activeOwner.authCallback
         }
@@ -333,11 +340,11 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         }
 
         override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-            activeCallback()?.onAuthenticationError(errorCode, errString)
+            activeCallback(terminal = true)?.onAuthenticationError(errorCode, errString)
         }
 
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-            activeCallback()?.onAuthenticationSucceeded(result)
+            activeCallback(terminal = true)?.onAuthenticationSucceeded(result)
         }
     }
 
@@ -951,12 +958,6 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 }.toSet())
                 return
             }
-            if (systemPromptCancellation == null) {
-                systemPromptCancellation = AndroidXPromptCancellation(
-                    activity.supportFragmentManager, biometricPrompt
-                ) { authSessionState.owns(sessionToken) }
-            }
-            systemPromptCancellation?.observe()
             val requestedPurpose = builder.getAuthenticationCryptographyPurpose()
             if (requestedPurpose?.requiresAppFlowDecryption(builder.getAppFlowDecryption()) == true) {
                 if (builder.allowsAuthenticationCryptoFallback()) {
@@ -971,8 +972,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             }
             if (requestedPurpose == null) {
                 pendingPromptCryptoObject.set(null)
-                biometricPrompt.authenticate(biometricPromptInfo)
-                updateSystemPromptStarted(true)
+                launchSystemPrompt(biometricPrompt, activity, sessionToken)
                 return
             }
 
@@ -993,8 +993,8 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 }
                 try {
                     pendingPromptCryptoObject.set(cryptoObject)
-                    biometricPrompt.authenticate(biometricPromptInfo, BiometricPrompt.CryptoObject(requireNotNull(cryptoObject.cipher)))
-                    updateSystemPromptStarted(true)
+                    launchSystemPrompt(biometricPrompt, activity, sessionToken,
+                        BiometricPrompt.CryptoObject(requireNotNull(cryptoObject.cipher)))
                     if (deferredPreparation?.isPending == false) startPreparedSoftware()
                 } catch (error: Throwable) {
                     e(error, "BiometricPromptApi28Impl.authenticate with CryptoObject failed")
@@ -1022,6 +1022,24 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         }
     }
 
+    private fun launchSystemPrompt(
+        prompt: BiometricPrompt,
+        host: FragmentActivity,
+        sessionToken: Long,
+        crypto: BiometricPrompt.CryptoObject? = null
+    ) {
+        val info = biometricPromptInfo
+        // Preparing crypto or constructing the prompt alone does not start a cancelable request.
+        if (systemPromptCancellation == null) {
+            systemPromptCancellation = AndroidXPromptCancellation(
+                host.supportFragmentManager, prompt
+            ) { authSessionState.owns(sessionToken) }
+        }
+        systemPromptCancellation?.observe()
+        if (crypto == null) prompt.authenticate(info) else prompt.authenticate(info, crypto)
+        updateSystemPromptStarted(true)
+    }
+
     private fun prepareAppFlowCrypto(
         prompt: BiometricPrompt,
         host: FragmentActivity,
@@ -1035,8 +1053,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         }) { prepared ->
             runCatching {
                 pendingPromptCryptoObject.set(prepared.getOrThrow())
-                prompt.authenticate(biometricPromptInfo)
-                updateSystemPromptStarted(true)
+                launchSystemPrompt(prompt, host, sessionToken)
                 if (deferredPreparation?.isPending == false) startPreparedSoftware()
             }.onFailure { error ->
                 pendingPromptCryptoObject.set(null)
@@ -1098,11 +1115,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         LegacyBiometric.cancelAuthentication()
         val cancellation = systemPromptCancellation
         systemPromptCancellation = null
-        if (cancellation != null) {
-            cancellation.cancel()
-        } else {
-            biometricPrompt?.cancelAuthentication()
-        }
+        cancellation?.cancel()
     }
 
     override fun pauseAuth() {

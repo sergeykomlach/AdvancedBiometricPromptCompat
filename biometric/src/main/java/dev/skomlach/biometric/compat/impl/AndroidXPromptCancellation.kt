@@ -46,13 +46,20 @@ internal class AndroidXPromptCancellation(
         // Do not clear on detach: the retained reference is the cancellation fallback.
     }
 
-    fun cancel() {
+    /** AndroidX dismisses its own fragment after a terminal result. */
+    @JvmSynthetic
+    fun finish() {
         if (closed) return
         closed = true
+        if (observing) fragmentManager.unregisterFragmentLifecycleCallbacks(observer)
+        observing = false
+    }
+
+    fun cancel() {
+        if (closed) return
         try {
-            if (observing) fragmentManager.unregisterFragmentLifecycleCallbacks(observer)
+            finish()
         } finally {
-            observing = false
             cancellation.cancel()
         }
     }
