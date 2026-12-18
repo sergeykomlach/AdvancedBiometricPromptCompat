@@ -25,8 +25,8 @@ buildscript {
 
 
     ext.libsMajorVersion = '2.4'
-    ext.libsMinorVersion = "rc-54"
-    ext.libsVersionCode = 291
+    ext.libsMinorVersion = "rc-55"
+    ext.libsVersionCode = 292
     ext.libsGroupId = "dev.skomlach"
     ext.libArtifactId_biometric = 'biometric'
     ext.libArtifactId_common = 'common'
