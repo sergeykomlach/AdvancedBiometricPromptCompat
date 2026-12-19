@@ -44,6 +44,28 @@ class TrustedTimeProviderTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class OfflineTimerTest {
+    @Test @Config(sdk = [30])
+    fun silentRenameFailureRetriesTheOriginalSample() {
+        val app = RuntimeEnvironment.getApplication()
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        val destination = File(app.noBackupFilesDir, "biometric-server-time-v1")
+        assertTrue(destination.mkdir())
+        val blocker = File(destination, "keep")
+        assertTrue(blocker.createNewFile())
+        val pending = ArrayDeque<Runnable>()
+        val writer = TrustedClock({ app }, { task, _ -> pending.add(task) }) {}
+        val utc = 1_900_000_000_000L
+        writer.accept(utc)
+        pending.removeFirst().run()
+        assertTrue(destination.isDirectory)
+        assertEquals(1, pending.size)
+        assertTrue(blocker.delete() && destination.delete())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        pending.removeFirst().run()
+        assertTrue(pending.isEmpty())
+        assertEquals(utc + 2_000, TrustedClock({ app }) {}.nowMillis())
+    }
+
     @Test fun failedWriteRetriesOfflineAndSurvivesRestart() {
         val app = RuntimeEnvironment.getApplication()
         val parent = File.createTempFile("blocked", ".tmp", app.cacheDir)

@@ -144,15 +144,15 @@ internal class TrustedClock(
         val context = runCatching { context() }.getOrNull() ?: return
         boot = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT) }
             .getOrDefault(-1)
-        val saved = runCatching {
-            DataInputStream(storage.openRead()).use {
-                ServerTime(it.readLong(), it.readLong(), it.readInt(), it.readLong())
-            }
-        }.getOrNull()
+        val saved = runCatching { readSample() }.getOrNull()
         if (saved != null && saved.utc in VALID_UTC && saved.elapsed >= 0) {
             anchor = saved.restore(boot, SystemClock.elapsedRealtime(), System.currentTimeMillis())
         }
         initialized = true
+    }
+
+    private fun readSample() = DataInputStream(storage.openRead()).use {
+        ServerTime(it.readLong(), it.readLong(), it.readInt(), it.readLong())
     }
 
     internal fun needsSample() = SystemClock.elapsedRealtime() >= nextSample
@@ -188,6 +188,8 @@ internal class TrustedClock(
                 storage.failWrite(stream)
                 throw error
             }
+            // AtomicFile may only log a failed rename. Verify the committed file, outside rollback.
+            check(readSample() == sample) { "Server time was not persisted" }
         } catch (error: Exception) {
             if (attempt >= 3) {
                 nextSample = 0L

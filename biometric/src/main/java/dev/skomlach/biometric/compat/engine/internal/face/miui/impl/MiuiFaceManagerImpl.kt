@@ -165,7 +165,7 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
     private val authenticationCallbacks = MiuiAuthenticationCallbacks()
     private val authenticationWorker = newSoftwareBiometricWorker("MiuiFaceAuthentication")
     private var runningAuthentication: MiuiAuthenticationCallbacks.Attempt? = null
-    private var mEnrollmentCallback: IMiuiFaceManager.EnrollmentCallback? = null
+    private val enrollment = AtomicReference<Enrollment?>()
     private val mFaceUnlockModel = 0
     private lateinit var mHandler: Handler
     @Volatile private var mHasFaceData: Boolean? = null
@@ -193,32 +193,6 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
                 true
             } else if (i != 301) {
                 when (i) {
-                    201 -> {
-                        data.enforceInterface(RECEIVER_DESCRIPTOR)
-                        val devId = data.readLong()
-                        i = data.readInt()
-                        mHandler.obtainMessage(
-                            201,
-                            data.readInt(),
-                            0,
-                            Miuiface(null, data.readInt(), i, devId)
-                        ).sendToTarget()
-                        reply?.writeNoException()
-                        true
-                    }
-
-                    202 -> {
-                        data.enforceInterface(RECEIVER_DESCRIPTOR)
-                        mHandler.obtainMessage(
-                            202,
-                            data.readInt(),
-                            data.readInt(),
-                            data.readLong()
-                        ).sendToTarget()
-                        reply?.writeNoException()
-                        true
-                    }
-
                     205 -> {
                         data.enforceInterface(RECEIVER_DESCRIPTOR)
                         mHandler.obtainMessage(
@@ -270,6 +244,11 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         try {
             lock.runCatching { this.lock() }
             e(TAG, "mMiuiFaceService Service Died.")
+            enrollment.get()?.takeIf { it.service === mMiuiFaceService }?.let { attempt ->
+                dispatchEnrollment(attempt.token, terminal = true) {
+                    it.onEnrollmentError(ERROR_BINDER_CALL, getMessageInfo(ERROR_BINDER_CALL))
+                }
+            }
             mMiuiFaceService = null
         } finally {
             lock.runCatching {
@@ -431,17 +410,84 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         }
     }
 
-    private fun cancelEnrollment() {
-        if (DEBUG) {
-            d(TAG, "cancelEnrollment ")
-        }
-        try {
-            initService()
-            if (mMiuiFaceService != null) {
-                binderCallCancelEnrollment(mMiuiFaceService, mToken)
+    private class Enrollment(
+        val service: IBinder,
+        val signal: CancellationSignal,
+        val callback: IMiuiFaceManager.EnrollmentCallback
+    ) {
+        val token = Binder()
+    }
+
+    // Invalidate before calling the service. A synchronous callback must not revive this attempt.
+    private fun cancelEnrollment(token: IBinder? = null, onWorker: Boolean = false) {
+        val attempt = enrollment.get() ?: return
+        if (token != null && attempt.token !== token) return
+        if (!enrollment.compareAndSet(attempt, null)) return
+        // CancellationSignal waits for its current listener when replacing it.
+        if (token == null) attempt.signal.setOnCancelListener(null)
+        val cancel = Runnable {
+            try {
+                binderCallCancelEnrollment(attempt.service, attempt.token)
+            } catch (error: Exception) {
+                e(error)
             }
-        } catch (e: RemoteException) {
-            e(e)
+        }
+        if (onWorker) authenticationWorker.execute(cancel) else cancel.run()
+    }
+
+    private fun dispatchEnrollment(
+        token: IBinder,
+        terminal: Boolean,
+        deliver: (IMiuiFaceManager.EnrollmentCallback) -> Unit
+    ) {
+        if (enrollment.get()?.token !== token) return
+        mHandler.post {
+            val callback = synchronized(enrollment) {
+                val attempt = enrollment.get() ?: return@post
+                if (attempt.token !== token || attempt.signal.isCanceled) return@post
+                if (terminal) {
+                    if (!enrollment.compareAndSet(attempt, null)) return@post
+                    attempt.signal.setOnCancelListener(null)
+                }
+                attempt.callback
+            }
+            deliver(callback)
+        }
+    }
+
+    private fun enrollmentReceiver(token: IBinder): IBinder = object : Binder() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            when (code) {
+                RECEIVER_ON_ENROLL_RESULT -> {
+                    data.enforceInterface(RECEIVER_DESCRIPTOR)
+                    data.readLong() // device
+                    data.readInt() // group
+                    val remaining = data.readInt()
+                    val faceId = data.readInt()
+                    dispatchEnrollment(token, terminal = remaining == 0) {
+                        it.onEnrollmentProgress(remaining, faceId)
+                    }
+                }
+                RECEIVER_ON_ON_ACQUIRED, RECEIVER_ON_ERROR -> {
+                    data.enforceInterface(RECEIVER_DESCRIPTOR)
+                    val info = data.readInt()
+                    val vendor = data.readInt()
+                    data.readLong()
+                    if (code == RECEIVER_ON_ERROR) {
+                        dispatchEnrollment(token, terminal = true) {
+                            it.onEnrollmentError(info, MiuiCodeToString.getErrorString(info, vendor))
+                        }
+                    } else {
+                        dispatchEnrollment(token, terminal = false) {
+                            val message = MiuiCodeToString.getAcquiredString(info, vendor)
+                            if (!message.isNullOrBlank()) it.onEnrollmentHelp(info, message)
+                        }
+                    }
+                }
+                else -> return super.onTransact(code, data, reply, flags)
+            }
+            reply?.writeNoException()
+            return true
         }
     }
 
@@ -497,6 +543,7 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
                     return
                 }
             }
+            cancelEnrollment(onWorker = true)
             val resultHandler = Handler(handler?.looper ?: context.mainLooper)
             val attempt = authenticationCallbacks.begin(callback) { action ->
                 resultHandler.post { action() }
@@ -508,7 +555,6 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
                 if (!attempt.isActive) return@execute
                 cancelRunningAuthentication()
                 if (!attempt.isActive) return@execute
-                mEnrollmentCallback = null
                 try {
                     initService()
                     if (!attempt.isActive) return@execute
@@ -567,20 +613,31 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         requireNotNull(enrollCallback) { "Must supply an enrollment callback" }
         if (cancel.isCanceled) return
         authenticationCallbacks.cancel()
-        cancel.setOnCancelListener(OnEnrollCancelListener())
+        cancelEnrollment()
+        var started: Enrollment? = null
         try {
             initService()
             val service = mMiuiFaceService ?: throw RemoteException("MIUI face service unavailable")
-            mEnrollmentCallback = enrollCallback
+            if (cancel.isCanceled) return
+            val attempt = Enrollment(service, cancel, enrollCallback)
+            started = attempt
+            enrollment.set(attempt)
+            val token = attempt.token
             binderCallEnroll(
-                service, mToken, cryptoToken, 0, mServiceReceiver, flags,
+                service, token, cryptoToken, 0, enrollmentReceiver(token), flags,
                 context.packageName, surface, enrollArea, timeout
             )
+            // An already cancelled signal will immediately cancel the accepted transaction.
+            synchronized(enrollment) {
+                if (enrollment.get() === attempt) {
+                    cancel.setOnCancelListener { cancelEnrollment(token) }
+                }
+            }
         } catch (error: Exception) {
-            if (mEnrollmentCallback === enrollCallback) mEnrollmentCallback = null
-            cancel.setOnCancelListener(null)
             e(TAG, "exception in enroll: ", error)
-            enrollCallback.onEnrollmentError(2100, getMessageInfo(2100))
+            if (started != null && !enrollment.compareAndSet(started, null)) return
+            if (cancel.isCanceled) return
+            enrollCallback.onEnrollmentError(ERROR_BINDER_CALL, getMessageInfo(ERROR_BINDER_CALL))
         }
     }
 
@@ -620,6 +677,7 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
     @Synchronized
     override fun remove(face: Miuiface, callback: IMiuiFaceManager.RemovalCallback) {
         authenticationCallbacks.cancel()
+        cancelEnrollment()
         if (DEBUG) {
             val stringBuilder = StringBuilder()
             stringBuilder.append("remove  faceId:")
@@ -633,7 +691,6 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
             if (mMiuiFaceService != null) {
                 mRemovalMiuiface = face
                 mRemovalCallback = callback
-                mEnrollmentCallback = null
                 binderCallRemove(
                     mMiuiFaceService,
                     mToken,
@@ -794,7 +851,10 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
     override val isReleased: Boolean
         get() = false
 
-    override fun release() {}
+    @Synchronized
+    override fun release() {
+        cancelEnrollment(onWorker = true)
+    }
 
     private inline fun <T> withParcels(block: (Parcel, Parcel) -> T): T {
         val request = Parcel.obtain()
@@ -1114,34 +1174,12 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
     private fun sendErrorResult(deviceId: Long, errMsgId: Int, vendorCode: Int) {
         val errorMsg =
             MiuiCodeToString.getErrorString(errMsgId, vendorCode) //getMessageInfo(errMsgId);
-        val enrollmentCallback = mEnrollmentCallback
-        if (enrollmentCallback != null) {
-            enrollmentCallback.onEnrollmentError(errMsgId, errorMsg)
-            return
-        }
-        val removalCallback = mRemovalCallback
-        removalCallback?.onRemovalError(mRemovalMiuiface, errMsgId, errorMsg)
-    }
-
-    private fun sendEnrollResult(face: Miuiface, remaining: Int) {
-        val enrollmentCallback = mEnrollmentCallback
-        enrollmentCallback?.onEnrollmentProgress(remaining, face.miuifaceId)
+        mRemovalCallback?.onRemovalError(mRemovalMiuiface, errMsgId, errorMsg)
     }
 
     private fun sendLockoutReset() {
         val lockoutResetCallback = mLockoutResetCallback
         lockoutResetCallback?.onLockoutReset()
-    }
-
-    private fun sendAcquiredResult(deviceId: Long, clientInfo: Int, vendorCode: Int) {
-        val msg =
-            MiuiCodeToString.getAcquiredString(clientInfo, vendorCode) //getMessageInfo(clientInfo);
-        if (msg.isNullOrBlank()) return
-        val enrollmentCallback = mEnrollmentCallback
-        if (enrollmentCallback != null) {
-            enrollmentCallback.onEnrollmentHelp(clientInfo, msg)
-            return
-        }
     }
 
     private fun getMessageInfo(msgId: Int): String {
@@ -1220,16 +1258,6 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
                 sendLockoutReset()
             } else if (i != 301) {
                 when (i) {
-                    201 -> {
-                        sendEnrollResult(msg.obj as Miuiface, msg.arg1)
-                        return
-                    }
-
-                    202 -> {
-                        sendAcquiredResult(msg.obj as Long, msg.arg1, msg.arg2)
-                        return
-                    }
-
                     205 -> {
                         sendErrorResult((msg.obj as Long).toLong(), msg.arg1, msg.arg2)
                         return
@@ -1288,13 +1316,6 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         CancellationSignal.OnCancelListener {
         override fun onCancel() {
             cancelAuthentication(attempt)
-        }
-    }
-
-    private inner class OnEnrollCancelListener :
-        CancellationSignal.OnCancelListener {
-        override fun onCancel() {
-            cancelEnrollment()
         }
     }
 }
