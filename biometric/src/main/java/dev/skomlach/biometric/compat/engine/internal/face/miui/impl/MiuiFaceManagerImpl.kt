@@ -37,11 +37,8 @@ import android.os.Parcel
 import android.os.RemoteException
 import android.provider.Settings
 import android.view.Surface
-import dev.skomlach.biometric.compat.engine.internal.face.miui.impl.wrapper.ContentResolverHelper
 import dev.skomlach.biometric.compat.engine.internal.face.miui.impl.wrapper.FeatureParser
 import dev.skomlach.biometric.compat.engine.internal.face.miui.impl.wrapper.MiuiBuild
-import dev.skomlach.biometric.compat.engine.internal.face.miui.impl.wrapper.SettingsSecure
-import dev.skomlach.biometric.compat.engine.internal.face.miui.impl.wrapper.SettingsSystem
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -114,15 +111,9 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         private const val FACEUNLOCK_SUPPORT_SUPERPOWER = "faceunlock_support_superpower"
         private const val FACE_UNLOCK_3D_HAS_FEATURE = "face_unlock_has_feature_sl"
         private const val FACE_UNLOCK_HAS_FEATURE = "face_unlock_has_feature"
-        private const val FACE_UNLOCK_HAS_FEATURE_URI =
-            "content://settings/secure/face_unlock_has_feature"
         private const val FACE_UNLOCK_MODEL = "face_unlock_model"
         private const val FACE_UNLOCK_VALID_FEATURE = "face_unlock_valid_feature"
-        private const val FACE_UNLOCK_VALID_FEATURE_URI =
-            "content://settings/secure/face_unlock_valid_feature"
         private const val POWERMODE_SUPERSAVE_OPEN = "power_supersave_mode_open"
-        private const val POWERMODE_SUPERSAVE_OPEN_URI =
-            "content://settings/secure/power_supersave_mode_open"
         private const val RECEIVER_ON_AUTHENTICATION_FAILED = 204
         private const val RECEIVER_ON_AUTHENTICATION_SUCCEEDED = 203
         private const val RECEIVER_ON_ENROLL_RESULT = 201
@@ -177,7 +168,7 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
     private var mEnrollmentCallback: IMiuiFaceManager.EnrollmentCallback? = null
     private val mFaceUnlockModel = 0
     private lateinit var mHandler: Handler
-    private var mHasFaceData = false
+    @Volatile private var mHasFaceData: Boolean? = null
     private var serviceStartedAtLeastOnce = false
     override var isFaceUnlockInited = false
         private set
@@ -272,7 +263,7 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         }
     }
     private var mIsSuperPower = false
-    private var mIsValid = false
+    @Volatile private var mIsValid = false
     private var mLockoutResetCallback: IMiuiFaceManager.LockoutResetCallback? = null
     private var mMiuiFaceService: IBinder? = null
     private val mBinderDied = DeathRecipient {
@@ -293,29 +284,15 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         override fun onChange(selfChange: Boolean, uri: Uri?) {
             super.onChange(selfChange, uri)
             try {
-                if (POWERMODE_SUPERSAVE_OPEN == uri?.lastPathSegment) {
-                    mIsSuperPower = SettingsSystem.getIntForUser(
-                        context.contentResolver,
-                        POWERMODE_SUPERSAVE_OPEN,
-                        0,
-                        0
-                    ) != 0
-                } else if (FACE_UNLOCK_VALID_FEATURE == uri?.lastPathSegment) {
-                    mIsValid = SettingsSecure.getIntForUser(
-                        context.contentResolver,
-                        FACE_UNLOCK_VALID_FEATURE,
-                        1,
-                        0
-                    ) != 0
-                } else if (FACE_UNLOCK_HAS_FEATURE == uri?.lastPathSegment) {
-                    mHasFaceData = SettingsSecure.getIntForUser(
-                        context.contentResolver,
-                        FACE_UNLOCK_HAS_FEATURE,
-                        0,
-                        0
-                    ) != 0
+                val resolver = context.contentResolver
+                when (uri?.lastPathSegment) {
+                    POWERMODE_SUPERSAVE_OPEN -> mIsSuperPower = Settings.System.getInt(resolver, POWERMODE_SUPERSAVE_OPEN, 0) != 0
+                    FACE_UNLOCK_VALID_FEATURE -> mIsValid = Settings.Secure.getInt(resolver, FACE_UNLOCK_VALID_FEATURE, 1) != 0
+                    FACE_UNLOCK_HAS_FEATURE -> mHasFaceData = Settings.Secure.getInt(resolver, FACE_UNLOCK_HAS_FEATURE, 0) != 0
                 }
             } catch (e: Throwable) {
+                if (uri?.lastPathSegment == FACE_UNLOCK_HAS_FEATURE) mHasFaceData = null
+                if (uri?.lastPathSegment == FACE_UNLOCK_VALID_FEATURE) mIsValid = false
                 e(e)
             }
         }
@@ -341,30 +318,15 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
 //        }
 //        Secure.putIntForUser(this.context.getContentResolver(), FACEUNLOCK_SUPPORT_SUPERPOWER, 1, -2);
             val faceObserver = FaceObserver(mHandler)
-            ContentResolverHelper.registerContentObserver(
-                context.contentResolver,
+            listOf(
                 Settings.Secure.getUriFor(FACE_UNLOCK_HAS_FEATURE),
-                false,
-                faceObserver,
-                0
-            )
-            faceObserver.onChange(false, Uri.parse(FACE_UNLOCK_HAS_FEATURE_URI))
-            ContentResolverHelper.registerContentObserver(
-                context.contentResolver,
                 Settings.Secure.getUriFor(FACE_UNLOCK_VALID_FEATURE),
-                false,
-                faceObserver,
-                0
-            )
-            faceObserver.onChange(false, Uri.parse(FACE_UNLOCK_VALID_FEATURE_URI))
-            ContentResolverHelper.registerContentObserver(
-                context.contentResolver,
-                Settings.System.getUriFor(POWERMODE_SUPERSAVE_OPEN),
-                false,
-                faceObserver,
-                0
-            )
-            faceObserver.onChange(false, Uri.parse(POWERMODE_SUPERSAVE_OPEN_URI))
+                Settings.System.getUriFor(POWERMODE_SUPERSAVE_OPEN)
+            ).forEach { uri ->
+                runCatching { context.contentResolver.registerContentObserver(uri, false, faceObserver) }
+                    .onFailure { e(it) }
+                faceObserver.onChange(false, uri)
+            }
         } catch (e: Throwable) {
             e(e)
         } finally {
@@ -634,6 +596,7 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
                             enrollArea,
                             timeout
                         )
+                        return
                     } catch (e2: RemoteException) {
                         e = e2
                         e(
@@ -829,12 +792,11 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
 
     override fun hasEnrolledFaces(): Int {
         return try {
-            if (mHasFaceData && mIsValid) {
-                return 1
+            when (mHasFaceData) {
+                null -> IMiuiFaceManager.TEMPLATE_SERVICE_NOT_INIT
+                false -> IMiuiFaceManager.TEMPLATE_NONE
+                true -> if (mIsValid) IMiuiFaceManager.TEMPLATE_VALIDATE else IMiuiFaceManager.TEMPLATE_INVALIDATE
             }
-            if (mHasFaceData) {
-                -1
-            } else 0
         } catch (e: Exception) {
             val stringBuilder = StringBuilder()
             stringBuilder.append("transact fail. ")
@@ -873,6 +835,17 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
 
     override fun release() {}
 
+    private inline fun <T> withParcels(block: (Parcel, Parcel) -> T): T {
+        val request = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            block(request, reply)
+        } finally {
+            reply.recycle()
+            request.recycle()
+        }
+    }
+
     @Throws(RemoteException::class)
     private fun binderCallPpreInitAuthen(
         service: IBinder?,
@@ -880,16 +853,14 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         packName: String,
         receiver: IBinder
     ) {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        request.writeStrongBinder(token)
-        request.writeString(packName)
-        request.writeStrongBinder(receiver)
-        service?.transact(2, request, reply, 0)
-        reply.readException()
-        request.recycle()
-        reply.recycle()
+        withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            request.writeStrongBinder(token)
+            request.writeString(packName)
+            request.writeStrongBinder(receiver)
+            service?.transact(2, request, reply, 0)
+            reply.readException()
+        }
     }
 
     @Throws(RemoteException::class)
@@ -903,39 +874,34 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         packName: String,
         timeout: Int
     ): Int {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        var iBinder: IBinder? = null
-        request.writeStrongBinder(token)
-        request.writeLong(sessionId)
-        request.writeInt(userId)
-        if (receiver != null) {
-            iBinder = receiver
+        return withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            var iBinder: IBinder? = null
+            request.writeStrongBinder(token)
+            request.writeLong(sessionId)
+            request.writeInt(userId)
+            if (receiver != null) {
+                iBinder = receiver
+            }
+            request.writeStrongBinder(iBinder)
+            request.writeInt(flags)
+            request.writeString(packName)
+            request.writeInt(timeout)
+            service?.transact(3, request, reply, 0)
+            reply.readException()
+            reply.readInt()
         }
-        request.writeStrongBinder(iBinder)
-        request.writeInt(flags)
-        request.writeString(packName)
-        request.writeInt(timeout)
-        service?.transact(3, request, reply, 0)
-        reply.readException()
-        val res = reply.readInt()
-        request.recycle()
-        reply.recycle()
-        return res
     }
 
     @Throws(RemoteException::class)
     private fun binderCallCancelAuthention(service: IBinder?, token: IBinder, packName: String) {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        request.writeStrongBinder(token)
-        request.writeString(packName)
-        service?.transact(4, request, reply, 0)
-        reply.readException()
-        request.recycle()
-        reply.recycle()
+        withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            request.writeStrongBinder(token)
+            request.writeString(packName)
+            service?.transact(4, request, reply, 0)
+            reply.readException()
+        }
     }
 
     @Throws(RemoteException::class)
@@ -951,48 +917,44 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         detectArea: RectF?,
         timeout: Int
     ) {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        var iBinder: IBinder? = null
-        request.writeStrongBinder(token)
-        request.writeByteArray(cryptoToken)
-        request.writeInt(groupId)
-        if (receiver != null) {
-            iBinder = receiver
+        withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            var iBinder: IBinder? = null
+            request.writeStrongBinder(token)
+            request.writeByteArray(cryptoToken)
+            request.writeInt(groupId)
+            if (receiver != null) {
+                iBinder = receiver
+            }
+            request.writeStrongBinder(iBinder)
+            request.writeInt(flags)
+            request.writeString(packName)
+            if (surface != null) {
+                request.writeInt(1)
+                surface.writeToParcel(request, 0)
+            } else {
+                request.writeInt(0)
+            }
+            if (detectArea != null) {
+                request.writeInt(1)
+                detectArea.writeToParcel(request, 0)
+            } else {
+                request.writeInt(0)
+            }
+            request.writeInt(timeout)
+            service?.transact(5, request, reply, 0)
+            reply.readException()
         }
-        request.writeStrongBinder(iBinder)
-        request.writeInt(flags)
-        request.writeString(packName)
-        if (surface != null) {
-            request.writeInt(1)
-            surface.writeToParcel(request, 0)
-        } else {
-            request.writeInt(0)
-        }
-        if (detectArea != null) {
-            request.writeInt(1)
-            detectArea.writeToParcel(request, 0)
-        } else {
-            request.writeInt(0)
-        }
-        request.writeInt(timeout)
-        service?.transact(5, request, reply, 0)
-        reply.readException()
-        request.recycle()
-        reply.recycle()
     }
 
     @Throws(RemoteException::class)
     private fun binderCallCancelEnrollment(service: IBinder?, token: IBinder) {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        request.writeStrongBinder(token)
-        service?.transact(6, request, reply, 0)
-        reply.readException()
-        request.recycle()
-        reply.recycle()
+        withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            request.writeStrongBinder(token)
+            service?.transact(6, request, reply, 0)
+            reply.readException()
+        }
     }
 
     @Throws(RemoteException::class)
@@ -1004,36 +966,32 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         userId: Int,
         receiver: IBinder?
     ) {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        var iBinder: IBinder? = null
-        request.writeStrongBinder(token)
-        request.writeInt(faceId)
-        request.writeInt(groupId)
-        request.writeInt(userId)
-        if (receiver != null) {
-            iBinder = receiver
+        withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            var iBinder: IBinder? = null
+            request.writeStrongBinder(token)
+            request.writeInt(faceId)
+            request.writeInt(groupId)
+            request.writeInt(userId)
+            if (receiver != null) {
+                iBinder = receiver
+            }
+            request.writeStrongBinder(iBinder)
+            service?.transact(7, request, reply, 0)
+            reply.readException()
         }
-        request.writeStrongBinder(iBinder)
-        service?.transact(7, request, reply, 0)
-        reply.readException()
-        request.recycle()
-        reply.recycle()
     }
 
     @Throws(RemoteException::class)
     private fun binderCallRename(service: IBinder?, faceId: Int, groupId: Int, name: String) {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        request.writeInt(faceId)
-        request.writeInt(groupId)
-        request.writeString(name)
-        service?.transact(8, request, reply, 0)
-        reply.readException()
-        request.recycle()
-        reply.recycle()
+        withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            request.writeInt(faceId)
+            request.writeInt(groupId)
+            request.writeString(name)
+            service?.transact(8, request, reply, 0)
+            reply.readException()
+        }
     }
 
     @Throws(RemoteException::class)
@@ -1043,110 +1001,88 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         packName: String
     ): List<Miuiface?>? {
         val target = service ?: return null
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        return try {
+        return withParcels { request, reply ->
             request.writeInterfaceToken(SERVICE_DESCRIPTOR)
             request.writeInt(groupId)
             request.writeString(packName)
             if (!target.transact(9, request, reply, 0)) return null
             reply.readException()
             reply.createTypedArrayList(Miuiface.CREATOR)?.toList()
-        } finally {
-            request.recycle()
-            reply.recycle()
         }
     }
 
     @Throws(RemoteException::class)
     private fun binderCallPreEnroll(service: IBinder, token: IBinder) {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        request.writeStrongBinder(token)
-        service.transact(10, request, reply, 0)
-        reply.readException()
-        request.recycle()
-        reply.recycle()
+        withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            request.writeStrongBinder(token)
+            service.transact(10, request, reply, 0)
+            reply.readException()
+        }
     }
 
     @Throws(RemoteException::class)
     private fun binderCallPostEnroll(service: IBinder, token: IBinder) {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        request.writeStrongBinder(token)
-        service.transact(11, request, reply, 0)
-        reply.readException()
-        request.recycle()
-        reply.recycle()
+        withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            request.writeStrongBinder(token)
+            service.transact(11, request, reply, 0)
+            reply.readException()
+        }
     }
 
     @Throws(RemoteException::class)
     private fun binderCallHasEnrolledFaces(service: IBinder, groupId: Int, packName: String): Int {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        request.writeInt(groupId)
-        request.writeString(packName)
-        service.transact(12, request, reply, 0)
-        reply.readException()
-        val res = reply.readInt()
-        request.recycle()
-        reply.recycle()
-        return res
+        return withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            request.writeInt(groupId)
+            request.writeString(packName)
+            service.transact(12, request, reply, 0)
+            reply.readException()
+            reply.readInt()
+        }
     }
 
     @Throws(RemoteException::class)
     private fun binderCallAuthenticatorId(service: IBinder, packName: String): Long {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        request.writeString(packName)
-        service.transact(14, request, reply, 0)
-        reply.readException()
-        val res = reply.readLong()
-        request.recycle()
-        reply.recycle()
-        return res
+        return withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            request.writeString(packName)
+            service.transact(14, request, reply, 0)
+            reply.readException()
+            reply.readLong()
+        }
     }
 
     @Throws(RemoteException::class)
     private fun binderCallRestTimeout(service: IBinder?, cryptoToken: ByteArray) {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        request.writeByteArray(cryptoToken)
-        service?.transact(15, request, reply, 0)
-        reply.readException()
-        request.recycle()
-        reply.recycle()
+        withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            request.writeByteArray(cryptoToken)
+            service?.transact(15, request, reply, 0)
+            reply.readException()
+        }
     }
 
     @Throws(RemoteException::class)
     private fun binderCallAddLoackoutResetCallback(service: IBinder?, callback: IBinder) {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        request.writeStrongBinder(callback)
-        service?.transact(16, request, reply, 0)
-        reply.readException()
-        request.recycle()
-        reply.recycle()
+        withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            request.writeStrongBinder(callback)
+            service?.transact(16, request, reply, 0)
+            reply.readException()
+        }
     }
 
     @Throws(RemoteException::class)
     private fun binderCallGetVendorInfo(service: IBinder?, packName: String): String? {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        request.writeString(packName)
-        service?.transact(17, request, reply, 0)
-        reply.readException()
-        val res = reply.readString()
-        request.recycle()
-        reply.recycle()
-        return res
+        return withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            request.writeString(packName)
+            service?.transact(17, request, reply, 0)
+            reply.readException()
+            reply.readString()
+        }
     }
 
     @Throws(RemoteException::class)
@@ -1158,24 +1094,21 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         param: Int,
         packName: String
     ): Int {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        request.writeInterfaceToken(SERVICE_DESCRIPTOR)
-        var iBinder: IBinder? = null
-        request.writeStrongBinder(token)
-        if (receiver != null) {
-            iBinder = receiver
+        return withParcels { request, reply ->
+            request.writeInterfaceToken(SERVICE_DESCRIPTOR)
+            var iBinder: IBinder? = null
+            request.writeStrongBinder(token)
+            if (receiver != null) {
+                iBinder = receiver
+            }
+            request.writeStrongBinder(iBinder)
+            request.writeInt(cmd)
+            request.writeInt(param)
+            request.writeString(packName)
+            service?.transact(101, request, reply, 0)
+            reply.readException()
+            reply.readInt()
         }
-        request.writeStrongBinder(iBinder)
-        request.writeInt(cmd)
-        request.writeInt(param)
-        request.writeString(packName)
-        service?.transact(101, request, reply, 0)
-        reply.readException()
-        val res = reply.readInt()
-        request.recycle()
-        reply.recycle()
-        return res
     }
 
     private fun useHandler(handler: Handler?) {

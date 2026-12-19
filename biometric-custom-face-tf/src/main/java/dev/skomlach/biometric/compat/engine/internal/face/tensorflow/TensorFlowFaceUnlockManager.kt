@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
+import dev.skomlach.common.network.TrustedTimeProvider
 import android.Manifest
 import android.content.Context
 import android.graphics.Bitmap
@@ -212,27 +213,27 @@ class TensorFlowFaceUnlockManager(
     private val faceDetector: FaceDetector? by faceDetectorState
 
     private val recognitionBackend: TfBackendSelection by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        val ts = System.currentTimeMillis()
+        val ts = SystemClock.elapsedRealtime()
         TfLiteBackendHelper.chooseRecognitionBackend(effectiveConfig, "Recognition").also {
-            LogCat.log(TAG, "recognitionBackend ${System.currentTimeMillis() - ts}ms; $it")
+            LogCat.log(TAG, "recognitionBackend ${SystemClock.elapsedRealtime() - ts}ms; $it")
         }
     }
 
     private val antiSpoofingBackend: TfBackendSelection by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        val ts = System.currentTimeMillis()
+        val ts = SystemClock.elapsedRealtime()
         TfLiteBackendHelper.chooseAntiSpoofingBackend(effectiveConfig, "AntiSpoofing").also {
-            LogCat.log(TAG, "antiSpoofingBackend ${System.currentTimeMillis() - ts}ms; $it")
+            LogCat.log(TAG, "antiSpoofingBackend ${SystemClock.elapsedRealtime() - ts}ms; $it")
         }
     }
 
     private val antiSpoofingRationality: TfBackendRationality by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        val ts = System.currentTimeMillis()
+        val ts = SystemClock.elapsedRealtime()
         TfLiteBackendHelper.evaluateRationality(
             antiSpoofingBackend,
             "FaceAntiSpoofing",
             effectiveConfig
         ).also {
-            LogCat.log(TAG, "antiSpoofingRationality ${System.currentTimeMillis() - ts}ms; $it")
+            LogCat.log(TAG, "antiSpoofingRationality ${SystemClock.elapsedRealtime() - ts}ms; $it")
         }
     }
 
@@ -245,7 +246,7 @@ class TensorFlowFaceUnlockManager(
             LogCat.log(TAG, "AntiSpoofingModel disabled: ${antiSpoofingRationality.reason}")
             return@lazy null
         }
-        val ts = System.currentTimeMillis()
+        val ts = SystemClock.elapsedRealtime()
         try {
             FaceAntiSpoofing.createManaged(
                 context.assets,
@@ -253,7 +254,7 @@ class TensorFlowFaceUnlockManager(
                 effectiveConfig.antiSpoofingCpuThreads,
                 effectiveConfig.antiSpoofingScoreThreshold
             ).also {
-                LogCat.log(TAG, "AntiSpoofingModel init takes ${System.currentTimeMillis() - ts}ms")
+                LogCat.log(TAG, "AntiSpoofingModel init takes ${SystemClock.elapsedRealtime() - ts}ms")
             }
         } catch (e: Throwable) {
             LogCat.log(TAG, "AntiSpoofingModel init failed: ${e.message}")
@@ -264,7 +265,7 @@ class TensorFlowFaceUnlockManager(
 
     private val detectorState = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         try {
-            val ts = System.currentTimeMillis()
+            val ts = SystemClock.elapsedRealtime()
             TFLiteObjectDetectionAPIModel.createIntelManaged(
                 context.assets,
                 context.cacheDir,
@@ -275,7 +276,7 @@ class TensorFlowFaceUnlockManager(
             ).also {
                 LogCat.log(
                     TAG,
-                    "TFLiteObjectDetectionAPIModel init takes ${System.currentTimeMillis() - ts}ms"
+                    "TFLiteObjectDetectionAPIModel init takes ${SystemClock.elapsedRealtime() - ts}ms"
                 )
             }
         } catch (e: Throwable) {
@@ -352,10 +353,14 @@ class TensorFlowFaceUnlockManager(
     private fun isErrorActive(): Boolean {
         val prefs = facePreferences
         val activeUntil = prefs.getLong(KEY_ERROR_ACTIVE_UNTIL_TIMESTAMP, 0L)
-        val now = System.currentTimeMillis()
-        if (activeUntil <= now) {
+        if (!TrustedTimeProvider.timerActive(prefs, KEY_ERROR_ACTIVE_UNTIL_TIMESTAMP, activeUntil, effectiveConfig.errorCooldownMs)) {
             if (activeUntil != 0L) {
-                commitSessionState { prefs.edit { remove(KEY_ERROR_ACTIVE_UNTIL_TIMESTAMP) } }
+                commitSessionState {
+                    prefs.edit {
+                        remove(KEY_ERROR_ACTIVE_UNTIL_TIMESTAMP)
+                        remove("$KEY_ERROR_ACTIVE_UNTIL_TIMESTAMP.timer")
+                    }
+                }
             }
             return false
         }
@@ -365,7 +370,7 @@ class TensorFlowFaceUnlockManager(
     private fun setErrorActive(durationMs: Long = effectiveConfig.errorCooldownMs): Unit? =
         commitSessionState {
             facePreferences.edit {
-                putLong(KEY_ERROR_ACTIVE_UNTIL_TIMESTAMP, System.currentTimeMillis() + durationMs)
+                TrustedTimeProvider.putTimer(this, KEY_ERROR_ACTIVE_UNTIL_TIMESTAMP, durationMs)
             }
         }
 
@@ -1092,7 +1097,7 @@ class TensorFlowFaceUnlockManager(
     }
 
     private fun processFaces(frame: FaceFrame, faces: List<Face>) {
-        val ts = System.currentTimeMillis()
+        val ts = SystemClock.elapsedRealtime()
         LogCat.log(TAG, "processFaces >")
         try {
             if (isErrorActive()) return
@@ -1178,7 +1183,7 @@ class TensorFlowFaceUnlockManager(
                 )
             }
         } finally {
-            LogCat.log(TAG, "processFaces < ${System.currentTimeMillis() - ts}ms")
+            LogCat.log(TAG, "processFaces < ${SystemClock.elapsedRealtime() - ts}ms")
         }
     }
 

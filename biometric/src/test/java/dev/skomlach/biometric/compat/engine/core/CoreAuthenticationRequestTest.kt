@@ -14,7 +14,7 @@ import org.junit.Test
 
 class CoreAuthenticationRequestTest {
     @Test fun successMustReturnTheCryptoPrimitivePreparedForThisRequest() = withCore {
-        val module = RecordingModule(4012)
+        val module = RecordingModule(4012, isUserAuthCanByUsedWithCrypto = true)
         val events = mutableListOf<String>()
         val expected = BiometricCryptoObject(cipher = Cipher.getInstance("AES/GCM/NoPadding"))
         val other = BiometricCryptoObject(cipher = Cipher.getInstance("AES/GCM/NoPadding"))
@@ -25,6 +25,26 @@ class CoreAuthenticationRequestTest {
         }
 
         assertEquals(listOf("failure:CRYPTO_ERROR", "failure:CRYPTO_ERROR", "success"), events)
+    }
+
+    @Test fun directCryptoRejectsUnsupportedModuleBeforeStartingIt() = withCore {
+        val module = RecordingModule(4013)
+        val events = mutableListOf<String>()
+        val crypto = BiometricCryptoObject(cipher = Cipher.getInstance("AES/GCM/NoPadding"))
+        Core.authenticate(crypto, module, recorder(events), null)
+        assertNull(module.listener)
+        assertEquals(listOf("failure:CRYPTO_ERROR"), events)
+    }
+
+    @Test fun rejectedCryptoSupersedesThePreviousCapture() = withCore {
+        val module = RecordingModule(4014)
+        val events = mutableListOf<String>()
+        Core.authenticate(null, module, recorder(events), null)
+        val old = requireNotNull(module.listener)
+        val crypto = BiometricCryptoObject(cipher = Cipher.getInstance("AES/GCM/NoPadding"))
+        Core.authenticate(crypto, module, recorder(events), null)
+        old.onSuccess(module.tag(), null)
+        assertEquals(listOf("failure:CRYPTO_ERROR"), events)
     }
 
     @Test fun supersededErrorsAndCancellationCannotReachTheConsumer() = withCore {
@@ -181,7 +201,10 @@ class CoreAuthenticationRequestTest {
         override fun onCanceled(moduleTag: Int, reason: AuthenticationFailureReason?, description: CharSequence?) { events += "canceled" }
     }
 
-    private class RecordingModule(private val id: Int) : BiometricModule {
+    private class RecordingModule(
+        private val id: Int,
+        override val isUserAuthCanByUsedWithCrypto: Boolean = false
+    ) : BiometricModule {
         var signal: CancellationSignal? = null
         var listener: AuthenticationListener? = null
         var starts = 0
@@ -189,7 +212,6 @@ class CoreAuthenticationRequestTest {
         override val isManagerAccessible = true
         override val isHardwarePresent = true
         override val isLockOut = false
-        override val isUserAuthCanByUsedWithCrypto = false
         override val hasEnrolled = true
         @Deprecated("Unused in tests") override val isBiometricEnrollChanged = false
         override fun tag() = id

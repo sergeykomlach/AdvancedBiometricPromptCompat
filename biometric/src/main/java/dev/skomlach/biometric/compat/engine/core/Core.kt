@@ -313,14 +313,20 @@ object Core {
             }
         }
 
+        fun failPreparation(reason: AuthenticationFailureReason, description: String? = null) {
+            val target = consumer.getAndSet(null)
+            cancelAuthentication(module, signal)
+            target?.onTerminalFailure(module.tag(), reason, description)
+        }
+
         if (prepare == null) {
+            // Direct callers supply their own primitive. A module that only echoes it cannot authorize it.
+            if (crypto != null && (!crypto.hasSinglePrimitive() || !module.isUserAuthCanByUsedWithCrypto)) {
+                if (canLaunch()) failPreparation(AuthenticationFailureReason.CRYPTO_ERROR)
+                return
+            }
             launch(crypto)
         } else {
-            fun failPreparation(reason: AuthenticationFailureReason, description: String? = null) {
-                val target = consumer.getAndSet(null)
-                cancelAuthentication(module, signal)
-                target?.onTerminalFailure(module.tag(), reason, description)
-            }
             prepareAuthenticationCrypto(
                 registryKey = cryptoKeyName,
                 ownsRequest = ::ownsRequest,

@@ -24,6 +24,7 @@ import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 object HuaweiFaceManagerFactory {
     private const val TAG = "HuaweiFaceManagerFactory"
     private var mFaceImplV1: HuaweiFaceManagerV1Impl? = null
+    @Synchronized
     fun getHuaweiFaceManager(): HuaweiFaceManager? {
         d(TAG, "HuaweiManager getHuaweiFaceManager")
         if (mFaceImplV1 == null) {

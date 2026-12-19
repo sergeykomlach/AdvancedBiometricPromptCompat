@@ -62,7 +62,7 @@ class Miuiface : Parcelable {
     }
 
     override fun writeToParcel(out: Parcel, flags: Int) {
-        out.writeString(name.toString())
+        out.writeString(name?.toString())
         out.writeInt(groupId)
         out.writeInt(miuifaceId)
         out.writeLong(deviceId)

@@ -24,6 +24,7 @@ import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 object HihonorFaceManagerFactory {
     private const val TAG = "HihonorFaceManagerFactory"
     private var mFaceImplV1: HihonorFaceManagerV1Impl? = null
+    @Synchronized
     fun getHihonorFaceManager(): HihonorFaceManager? {
         d(TAG, "HihonorManager getHihonorFaceManager")
         if (mFaceImplV1 == null) {

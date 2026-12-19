@@ -253,7 +253,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         @Volatile var deviceInfo: DeviceInfo? = null
         private var authFlowInProgress = AtomicBoolean(false)
         private val authFlowGeneration = AtomicLong(0)
-        var initStart = System.currentTimeMillis()
+        var initStart = SystemClock.elapsedRealtime()
         private val configurationObserverRegistered = AtomicBoolean(false)
         private val prefetchLock = Any()
         private var prefetchJob: Job? = null
@@ -274,7 +274,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     BiometricLoggerImpl.d("BiometricPromptCompat.init() - pending")
                     pendingTasks.add(execute)
                 } else {
-                    initStart = System.currentTimeMillis()
+                    initStart = SystemClock.elapsedRealtime()
                     isBiometricInit.set(false)
                     initInProgress.set(true)
                     pendingTasks.add(execute)
@@ -361,7 +361,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                 .onFailure { BiometricLoggerImpl.e(it) }
                         }
                     ) {
-                        BiometricLoggerImpl.e("BiometricPromptCompat initialized in ${System.currentTimeMillis() - initStart} ms")
+                        BiometricLoggerImpl.e("BiometricPromptCompat initialized in ${SystemClock.elapsedRealtime() - initStart} ms")
                         isBiometricInit.set(true)
                         initInProgress.set(false)
 
@@ -720,7 +720,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
     private fun authenticateOnMain(callback: AuthenticationCallback, isCanceled: () -> Boolean) {
         val authStartedAt = SystemClock.uptimeMillis()
         BiometricLoggerImpl.d("BiometricPromptCompat.authenticate() stage1")
-        startTs = System.currentTimeMillis()
+        startTs = SystemClock.elapsedRealtime()
         if (!authFlowInProgress.tryStartAuthFlow()) {
             callback.onCanceled(builder.availableTypesForCancellation().map {
                 AuthenticationResult(
@@ -1566,7 +1566,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                         if (!isCurrentAuthFlow(authFlowId) || completion.isFinishing() || restarting) return
                         if (!credentialOnly && builder.isUIOpened.get() &&
                             canceled.none { it.reason == AuthenticationFailureReason.TIMEOUT } &&
-                            (builder.nativeErrorReceivedAt ?: System.currentTimeMillis()) - startTsImpl <=
+                            (builder.nativeErrorReceivedAt ?: SystemClock.elapsedRealtime()) - startTsImpl <=
                                 builder.getContext().resources.getInteger(android.R.integer.config_longAnimTime) &&
                             builder.isDeviceCredentialFallbackAllowed() && !builder.forceDeviceCredential()
                         ) {
@@ -1635,7 +1635,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                             }
                             BiometricLoggerImpl.d("BiometricPromptCompat.AuthenticationCallback.onUIOpened")
                             val s =
-                                "BiometricOpeningTime: onUIOpened << ${System.currentTimeMillis() - startTs} ms"
+                                "BiometricOpeningTime: onUIOpened << ${SystemClock.elapsedRealtime() - startTs} ms"
                             BiometricLoggerImpl.d("BiometricPromptCompat $s")
                             if (!credentialStageStarted) postWhileActive {
                                 if (!credentialStageStarted) appBackgroundDetector.attachListeners()
@@ -2218,12 +2218,12 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             confirmedCredentialGeneration = null
             if (!credentialStageStarted) {
                 BiometricLoggerImpl.d("BiometricPromptCompat.authenticateInternal() - impl.authenticate $impl")
-                BiometricLoggerImpl.d("BiometricPromptCompat BiometricOpeningTime: authenticateInternal >> regular ${System.currentTimeMillis() - startTs} ms")
-                startTsImpl = System.currentTimeMillis()
+                BiometricLoggerImpl.d("BiometricPromptCompat BiometricOpeningTime: authenticateInternal >> regular ${SystemClock.elapsedRealtime() - startTs} ms")
+                startTsImpl = SystemClock.elapsedRealtime()
                 implementationStarted = true
                 impl.authenticate(callback)
             } else {
-                BiometricLoggerImpl.d("BiometricPromptCompat BiometricOpeningTime: authenticateInternal >> credentials ${System.currentTimeMillis() - startTs} ms")
+                BiometricLoggerImpl.d("BiometricPromptCompat BiometricOpeningTime: authenticateInternal >> credentials ${SystemClock.elapsedRealtime() - startTs} ms")
                 backgroundDetectorCache.peek(Unit)?.detachListeners()
                 if (implementationStarted) {
                     impl.cancelAuthentication()

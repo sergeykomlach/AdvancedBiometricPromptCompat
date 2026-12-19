@@ -260,6 +260,12 @@ class HttpTests(unittest.TestCase):
 
 class ScraperTests(unittest.TestCase):
     def setUp(self):
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        for key in list(os.environ):
+            if key.startswith("GSMARENA_"):
+                del os.environ[key]
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)

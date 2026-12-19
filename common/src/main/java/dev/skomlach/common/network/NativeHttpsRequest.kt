@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.net.SocketFactory
 import javax.net.ssl.SSLException
 
-/** Only sends a public GET and reads its status line; no cookies, auth, redirects or pooling. */
+/** Reads the status and optional time headers of a public GET; no cookies, auth, redirects or pooling. */
 internal class NativeHttpsRequest(
     private val endpoint: String,
     private val sockets: SocketFactory,
@@ -48,8 +48,11 @@ internal class NativeHttpsRequest(
     timeoutMillis: Long = InternetProbe.TIMEOUT_MILLIS,
     private val nanoTime: () -> Long = System::nanoTime,
     private val proxySelector: ProxySelector? = null,
-    private val deadlines: ScheduledExecutorService = requestDeadlines
+    private val deadlines: ScheduledExecutorService = requestDeadlines,
+    private val collectDate: Boolean = false
 ) : ProbeCancellation {
+    var serverDate: Long? = null
+        private set
     private val cancelled = AtomicBoolean(false)
     private val socket = AtomicReference<Socket?>(null)
     private val deadline = nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
@@ -132,6 +135,13 @@ internal class NativeHttpsRequest(
             tls.outputStream.write(request.toByteArray(StandardCharsets.US_ASCII))
             val status = readStatus(tls)
             remainingMillis()
+            if (collectDate && status in 200..299) {
+                // Missing or malformed headers do not invalidate a completed connectivity check.
+                serverDate = runCatching {
+                    val input = tls.inputStream.buffered()
+                    readServerDate { readLine(tls, input) }
+                }.getOrNull()
+            }
             return ProbeResponse.Http(status)
         } finally {
             // Close the plain transport first: SSL close_notify must not extend the deadline.

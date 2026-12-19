@@ -27,6 +27,23 @@ class NativeHttpsRequestTest {
     private val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
 
     @Test(timeout = 5_000)
+    fun serverTimeComesOnlyFromSuccessfulResponses() {
+        for (status in listOf(204, 302, 503)) {
+            withServer({ socket ->
+                val headers = readHeaders(socket)
+                socket.outputStream.write(("HTTP/1.1 $status Reply\r\n" +
+                    "Date: Tue, 14 Nov 2023 22:13:20 GMT\r\n\r\n").toByteArray())
+                headers
+            }) { server, _ ->
+                val request = NativeHttpsRequest("https://example.test/probe", sockets(server),
+                    dns(listOf(loopback)), { socket, _, _, _ -> socket }, collectDate = true)
+                assertEquals(ProbeResponse.Http(status), request.execute())
+                assertEquals(if (status == 204) 1_700_000_000_000L else null, request.serverDate)
+            }
+        }
+    }
+
+    @Test(timeout = 5_000)
     fun authenticatedHttpErrorsAndRedirectsAreReportedWithoutFollowingOrReadingBodies() {
         for (status in listOf(204, 401, 503, 302)) {
             withServer({ socket ->

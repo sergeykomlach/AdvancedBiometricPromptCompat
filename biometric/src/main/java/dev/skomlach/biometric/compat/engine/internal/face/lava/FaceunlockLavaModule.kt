@@ -170,14 +170,18 @@ class FaceunlockLavaModule(private var listener: LegacyBiometricInitListener?) :
             if (!isActive()) return null
             d("$name.onAuthenticationSucceeded $result")
             if (!attempt.claimSuccess()) return null
-            listener?.onSuccess(
-                tag(),
-                BiometricCryptoObject(
-                    biometricCryptoObject?.signature,
-                    biometricCryptoObject?.cipher,
-                    biometricCryptoObject?.mac
+            try {
+                listener?.onSuccess(
+                    tag(),
+                    BiometricCryptoObject(
+                        biometricCryptoObject?.signature,
+                        biometricCryptoObject?.cipher,
+                        biometricCryptoObject?.mac
+                    )
                 )
-            )
+            } finally {
+                stopAuth(this)
+            }
             return null
         }
 

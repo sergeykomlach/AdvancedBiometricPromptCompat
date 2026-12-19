@@ -143,11 +143,11 @@ object LegacyBiometric {
         maintainSoftwareModules { it.resetPermanentLockOut() }
     }
 
-    internal fun resetSoftwarePermanentLockOutForDevice(onlyIfDiscovered: Boolean, isActive: () -> Boolean): Boolean =
+    internal fun resetSoftwarePermanentLockOutForDevice(afterBoot: Boolean, isActive: () -> Boolean): Boolean =
         synchronized(softwareMaintenanceLock) {
             if (!isActive()) return@synchronized false
-            SoftwareBiometricPromptRegistry.maintain(AndroidContext.appContext, onlyIfDiscovered) {
-                if (isActive()) it.resetPermanentLockOutDurably(isActive)
+            SoftwareBiometricPromptRegistry.maintain(AndroidContext.appContext, onlyIfDiscovered = afterBoot) {
+                if (isActive()) it.resetPermanentLockOutDurably(isActive, preserveTemporary = afterBoot)
             } && isActive()
         }
 
@@ -286,7 +286,7 @@ object LegacyBiometric {
     ) {
         if (!initInProgress.compareAndSet(false, true)) return
 
-        val ts = System.currentTimeMillis()
+        val ts = SystemClock.elapsedRealtime()
         e("BiometricAuthentication.init() - started")
 
         val allMethodsCopy = synchronized(allMethods) { allMethods.toList() }
@@ -339,7 +339,7 @@ object LegacyBiometric {
             moduleHashMap.putAll(modules.mapKeys { BiometricModuleKey.hardware(it.key) })
         }
         initInProgress.set(false)
-        e("BiometricAuthentication.init() - done; ts=${System.currentTimeMillis() - ts} ms")
+        e("BiometricAuthentication.init() - done; ts=${SystemClock.elapsedRealtime() - ts} ms")
         listener?.onBiometricReady()
     }
 

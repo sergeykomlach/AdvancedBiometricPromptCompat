@@ -19,6 +19,7 @@
 
 package dev.skomlach.biometric.compat.utils
 
+import dev.skomlach.common.network.TrustedTimeProvider
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.common.storage.SharedPreferenceProvider
@@ -49,8 +50,8 @@ object BiometricLockoutFix {
 
     internal fun lockout(biometricType: BiometricType, isActive: () -> Boolean) {
         val key = TS_PREF + "-" + biometricType.name
-        store.record(key, isActive = isActive) {
-            putLong(key, System.currentTimeMillis())
+        store.record(key, "$key.timer", isActive = isActive) {
+            TrustedTimeProvider.putTimer(this, key, timeout, storeStart = true)
         }
     }
 
@@ -58,8 +59,11 @@ object BiometricLockoutFix {
         val key = TS_PREF + "-" + biometricType.name
         val timestamp = getLong(key, 0L)
         if (timestamp <= 0) return@read false
-        if (System.currentTimeMillis() - timestamp < timeout) return@read true
-        store.record(key, isActive = { true }) { putLong(key, 0L) }
+        if (TrustedTimeProvider.timerActive(this, key, timestamp, timeout)) return@read true
+        store.record(key, "$key.timer", isActive = { true }) {
+            remove(key)
+            remove("$key.timer")
+        }
         false
     }
 

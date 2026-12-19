@@ -19,6 +19,8 @@
 
 package dev.skomlach.common.device
 
+import dev.skomlach.common.network.TrustedTimeProvider
+import android.os.SystemClock
 import android.os.Build
 import androidx.annotation.RestrictTo
 import androidx.core.content.edit
@@ -29,7 +31,6 @@ import dev.skomlach.common.network.LibraryNetworkPolicy
 import dev.skomlach.common.storage.SharedPreferenceProvider.getPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.Date
 import java.util.concurrent.TimeUnit
 
 
@@ -68,6 +69,7 @@ object DeviceInfoManager {
         ExecutorHelper.startOnBackground {
             var deviceInfo: DeviceInfo? = null
             try {
+                TrustedTimeProvider.initialize()
                 deviceInfo = snapshots.get()
             } catch (e: Exception) {
                 LogCat.logException(e, "DeviceInfoManager")
@@ -115,7 +117,7 @@ object DeviceInfoManager {
             val sharedPreferences = getPreferences(PREF_NAME)
             val checked = sharedPreferences.getLong("timestamp", 0)
             if (sharedPreferences.getString(CATALOGUE_REVISION_KEY, null) != revision ||
-                System.currentTimeMillis() - checked > TimeUnit.DAYS.toMillis(OUTDATE_TIME_DAYS)
+                TrustedTimeProvider.nowMillis() - checked !in 0..TimeUnit.DAYS.toMillis(OUTDATE_TIME_DAYS)
             ) return null
             val model = sharedPreferences.getString("model", null) ?: return null
             val sensors = sharedPreferences.getStringSet("sensors", null)?.toSet().orEmpty()
@@ -130,23 +132,23 @@ object DeviceInfoManager {
     }
 
     private fun getCurrentDeviceInfo(emulatorKind: EmulatorKind?): DeviceInfo {
-        var ts = System.currentTimeMillis()
+        var ts = SystemClock.elapsedRealtime()
         val deviceModel = DeviceModelManager.refreshDeviceModel()
-        LogCat.log("DeviceInfoManager: ts=${System.currentTimeMillis() - ts}; deviceModel=$deviceModel")
-        ts = System.currentTimeMillis()
+        LogCat.log("DeviceInfoManager: ts=${SystemClock.elapsedRealtime() - ts}; deviceModel=$deviceModel")
+        ts = SystemClock.elapsedRealtime()
         val deviceSpec = DeviceSpecManager.getDeviceSpecCompat(deviceModel)
-        LogCat.log("DeviceInfoManager: ts=${System.currentTimeMillis() - ts}; deviceSpec=$deviceSpec")
-        ts = System.currentTimeMillis()
+        LogCat.log("DeviceInfoManager: ts=${SystemClock.elapsedRealtime() - ts}; deviceSpec=$deviceSpec")
+        ts = SystemClock.elapsedRealtime()
         val deviceName = deviceSpec?.phoneName ?: deviceModel.deviceName
 
         return DeviceInfo(
             deviceName,
             fixModelAsAnsi(deviceName),
             deviceSpec.getSensors(),
-            Date().time,
+            TrustedTimeProvider.nowMillis(),
             emulatorKind
         ).let { DeviceSensorMetadata.complete(Build.MANUFACTURER, Build.MODEL, it) }.also {
-            LogCat.log("DeviceInfoManager: ts=${System.currentTimeMillis() - ts}; DeviceInfo=$it")
+            LogCat.log("DeviceInfoManager: ts=${SystemClock.elapsedRealtime() - ts}; DeviceInfo=$it")
         }
     }
 

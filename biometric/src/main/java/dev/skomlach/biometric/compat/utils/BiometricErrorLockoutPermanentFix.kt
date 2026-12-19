@@ -53,42 +53,42 @@ object BiometricErrorLockoutPermanentFix {
     }
 
     fun resetBiometricSensorPermanentlyLocked() = resetLock.withLock {
-        resetLocked(onlyIfDiscovered = false) { true }
+        resetLocked(afterBoot = false) { true }
     }
 
     internal fun resetBiometricSensorPermanentlyLocked(isActive: () -> Boolean) {
         resetLock.withLock {
-            resetLocked(onlyIfDiscovered = false, persistPendingReset = false, isActive)
+            resetLocked(afterBoot = false, persistPendingReset = false, isActive)
         }
     }
 
     // BOOT_COMPLETED may cold-start only our receiver, before the providers have been discovered.
     internal fun resetAfterBoot() = resetLock.withLock {
-        resetLocked(onlyIfDiscovered = true) { true }
+        resetLocked(afterBoot = true) { true }
     }
 
     internal fun resetIfRebooted(): Boolean = resetLock.withLock {
         val needsReset = store.read { getBoolean(PENDING_RESET, false) } || isRebootDetected()
         if (!needsReset) return false
-        resetLocked(onlyIfDiscovered = true) { true }
+        resetLocked(afterBoot = true) { true }
         true
     }
 
     private fun resetLocked(
-        onlyIfDiscovered: Boolean,
+        afterBoot: Boolean,
         persistPendingReset: Boolean = true,
         isActive: () -> Boolean
     ) {
         if (!isActive()) return
-        val temporaryBefore = BiometricLockoutFix.snapshotDeviceLockout()
+        val temporaryBefore = if (afterBoot) null else BiometricLockoutFix.snapshotDeviceLockout()
         val permanentBefore = store.snapshot().toMutableMap()
         // Boot recovery is durable. A prompt-owned reset must not leave a new retry marker after cancellation.
         if (persistPendingReset) {
             if (!store.record(PENDING_RESET, isActive = isActive, durable = true) { putBoolean(PENDING_RESET, true) }) return
             permanentBefore[PENDING_RESET] = store.snapshot()[PENDING_RESET]
         }
-        if (!LegacyBiometric.resetSoftwarePermanentLockOutForDevice(onlyIfDiscovered, isActive)) return
-        BiometricLockoutFix.clearDeviceLockout(temporaryBefore, isActive)
+        if (!LegacyBiometric.resetSoftwarePermanentLockOutForDevice(afterBoot, isActive)) return
+        if (temporaryBefore != null) BiometricLockoutFix.clearDeviceLockout(temporaryBefore, isActive)
         try {
             store.clear(permanentBefore, isActive, durable = true)
         } catch (error: IllegalStateException) {

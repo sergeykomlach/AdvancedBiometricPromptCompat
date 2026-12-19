@@ -18,6 +18,7 @@
  */
 package dev.skomlach.common.device
 
+import dev.skomlach.common.network.TrustedTimeProvider
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import dev.skomlach.common.BuildConfig
@@ -44,7 +45,7 @@ internal class DeviceCacheRefresh {
         scope: CoroutineScope,
         refreshes: List<suspend () -> Boolean>,
         onCompleted: () -> Unit = {},
-        now: () -> Long = System::currentTimeMillis
+        now: () -> Long = TrustedTimeProvider::nowMillis
     ): Job? {
         // A successful check for the basename cache cannot certify the URL-scoped files.
         val timestampKey = "timestampCacheV${DataProviders.CACHE_FORMAT_VERSION}"

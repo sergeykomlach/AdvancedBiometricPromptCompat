@@ -19,6 +19,7 @@
 
 package dev.skomlach.common.blur
 
+import android.os.SystemClock
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -240,7 +241,7 @@ object BlurUtil {
     }
 
     private fun fallbackViewCapture(view: View): Bitmap? {
-        val startMs = System.currentTimeMillis()
+        val startMs = SystemClock.elapsedRealtime()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 val bm =
@@ -251,7 +252,7 @@ object BlurUtil {
                     )
                 val canvas = Canvas(bm)
                 view.draw(canvas)
-                LogCat.log("BlurUtil.takeScreenshot#2 time - ${System.currentTimeMillis() - startMs} ms")
+                LogCat.log("BlurUtil.takeScreenshot#2 time - ${SystemClock.elapsedRealtime() - startMs} ms")
 
                 return bm
             } catch (e: Throwable) {
@@ -268,7 +269,7 @@ object BlurUtil {
             try {
                 view.drawingCache?.let {
                     val bm = Bitmap.createBitmap(it)
-                    LogCat.log("BlurUtil.takeScreenshot#3 time - ${System.currentTimeMillis() - startMs} ms")
+                    LogCat.log("BlurUtil.takeScreenshot#3 time - ${SystemClock.elapsedRealtime() - startMs} ms")
                     return bm
                 }
             } finally {
@@ -286,7 +287,7 @@ object BlurUtil {
     private fun blur(context: Context, bkg: Bitmap, listener: OnPublishListener) {
         if (bkg.height == 0 || bkg.width == 0)
             return
-        val startMs = System.currentTimeMillis()
+        val startMs = SystemClock.elapsedRealtime()
         if (Utils.isAtLeastS) {
             ExecutorHelper.post {
                 listener.onBlurredScreenshot(bkg, null)
@@ -303,7 +304,7 @@ object BlurUtil {
             )
         )
         ExecutorHelper.post {
-            LogCat.log("BlurUtil.Blurring time - ${System.currentTimeMillis() - startMs} ms")
+            LogCat.log("BlurUtil.Blurring time - ${SystemClock.elapsedRealtime() - startMs} ms")
             listener.onBlurredScreenshot(
                 bkg,
                 overlay

@@ -1,0 +1,137 @@
+package dev.skomlach.common.network
+
+import android.content.Context
+import android.provider.Settings
+import android.os.SystemClock
+import java.io.DataOutputStream
+import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class TrustedTimeProviderTest {
+    @Test fun sameBootIgnoresWallChangesAndRebootRestoresDelta() {
+        val saved = ServerTime(1_700_000_000_000, 500, 7, 30_000)
+        assertEquals(1_700_000_000_100, saved.restore(7, 600, 1L).utc)
+        assertEquals(1_700_000_030_000, saved.restore(8, 800, 1_700_000_000_000).utc)
+        assertEquals(saved.utc, saved.restore(8, 0, 1L).utc)
+    }
+
+    @Test fun acceptsOnlyFreshWellFormedResponseDates() {
+        val date = "Tue, 14 Nov 2023 22:13:20 GMT"
+        fun parse(vararg headers: String): Long? {
+            val lines = (headers.toList() + "").iterator()
+            return readServerDate { lines.next() }
+        }
+        assertEquals(1_700_000_000_000L, parse("date: $date", "Age: 0"))
+        assertNull(parse("Date: $date", "Age: 15"))
+        assertNull(parse("Date: $date", "Date: $date"))
+        assertNull(parse("Date: $date invalid"))
+        assertNull(parse("Date: Tue, 31 Feb 2023 22:13:20 GMT"))
+        assertNull(parse("Content-Length: 0"))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
+class OfflineTimerTest {
+    private val clock = TrustedClock({ RuntimeEnvironment.getApplication() }) {}
+
+    @Test fun firstReadRestoresThePersistedClockBeforeReturning() {
+        val context = RuntimeEnvironment.getApplication()
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        val sample = 1_900_000_000_000L
+        val file = File(context.noBackupFilesDir, "biometric-server-time-v1")
+        DataOutputStream(file.outputStream()).use {
+            it.writeLong(sample)
+            it.writeLong(SystemClock.elapsedRealtime())
+            it.writeInt(7)
+            it.writeLong(0)
+        }
+        assertEquals(sample, clock.nowMillis())
+    }
+
+    @Test fun offlineRebootDoesNotExpireEitherTimerWhenWallTimeChanges() {
+        val context = RuntimeEnvironment.getApplication()
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 8)
+        clock.restore()
+        val prefs = context.getSharedPreferences("timer", Context.MODE_PRIVATE)
+        val previous = TimerSession(0)
+        for (shift in listOf(-3_600_000L, 3_600_000L)) {
+            val start = clock.nowMillis() - shift
+            val end = start + 300_000
+            val editor = prefs.edit()
+            previous.write(editor, "lock", start, 7, 900_000, 31_000)
+            previous.write(editor, "end", end, 7, 900_000, 300_000)
+            editor.commit()
+            assertTrue(clock.timerActive(prefs, "lock", start, 31_000))
+            assertTrue(clock.timerActive(prefs, "end", end, 300_000))
+        }
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(5))
+        val end = prefs.getLong("end", 0)
+        assertFalse(clock.timerActive(prefs, "end", end, 300_000))
+    }
+
+    @Test fun processRestartUsesElapsedTimeOnlyWithMatchingBootIdentity() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("timer", Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        val old = TimerSession(0)
+        old.write(editor, "end", 100_000, 4, 10_000, 30_000)
+        old.write(editor, "unknown", 100_000, -1, 10_000, 30_000)
+        editor.commit()
+        val restarted = TimerSession(35_000)
+        val same = prefs.getString("end.timer", null)
+        val unknown = prefs.getString("unknown.timer", null)
+        assertTrue(restarted.active(same, 100_000, 4, 39_999, 30_000))
+        assertFalse(restarted.active(same, 100_000, 4, 40_000, 30_000))
+        assertTrue(restarted.active(unknown, 100_000, -1, 64_999, 30_000))
+        assertFalse(restarted.active(unknown, 100_000, -1, 65_000, 30_000))
+        assertTrue(restarted.active(null, 1, 4, 35_001, 30_000))
+        assertFalse(restarted.active(null, 1, 4, 65_000, 30_000))
+    }
+
+    @Test fun missingBootCountStillUsesMonotonicTimeAcrossClockCorrection() {
+        val context = RuntimeEnvironment.getApplication()
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        clock.restore()
+        val prefs = context.getSharedPreferences("timer", Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        clock.putTimer(editor, "end", 30_000)
+        editor.commit()
+        val end = prefs.getLong("end", 0)
+        clock.accept(2_000_000_000_000)
+        assertTrue(clock.timerActive(prefs, "end", end, 30_000))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(30))
+        assertFalse(clock.timerActive(prefs, "end", end, 30_000))
+    }
+
+    @Test fun firstSyncCannotEndAnActiveLockout() {
+        val context = RuntimeEnvironment.getApplication()
+        Settings.Global.putInt(context.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        clock.restore()
+        val prefs = context.getSharedPreferences("timer", Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        clock.putTimer(editor, "lock", 31_000, storeStart = true)
+        clock.putTimer(editor, "end", 31_000)
+        editor.commit()
+        val start = prefs.getLong("lock", 0)
+        val end = prefs.getLong("end", 0)
+        val server = 1_900_000_000_000L
+        clock.accept(server)
+        assertEquals(server, clock.nowMillis())
+        assertTrue(clock.timerActive(prefs, "lock", start, 31_000))
+        assertTrue(clock.timerActive(prefs, "end", end, 31_000))
+        assertTrue(clock.timerActive(prefs, "end", server - 1, 31_000))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(31))
+        assertFalse(clock.timerActive(prefs, "lock", start, 31_000))
+        assertFalse(clock.timerActive(prefs, "end", end, 31_000))
+    }
+}

@@ -19,8 +19,8 @@
 
 package dev.skomlach.common.device
 
+import android.os.SystemClock
 import android.util.JsonReader
-
 import dev.skomlach.common.logging.LogCat
 import java.io.StringReader
 
@@ -37,7 +37,7 @@ object DeviceSpecManager {
 
     //tools
     fun getDeviceSpecCompat(deviceModel: DeviceModel): DeviceSpec? {
-        val timestamp = System.currentTimeMillis()
+        val timestamp = SystemClock.elapsedRealtime()
         try {
             val names = listOf(deviceModel.deviceName, DeviceModelManager.getName(deviceModel.brand, deviceModel.model))
             return DataProviders.findInCacheOrAsset<DeviceSpec>(
@@ -50,7 +50,7 @@ object DeviceSpecManager {
                 assetKeys = names
             ) { DeviceParser.findDeviceSpecInJson(it, deviceModel) }
         } finally {
-            LogCat.log("getDeviceSpecCompat time ${System.currentTimeMillis() - timestamp}ms")
+            LogCat.log("getDeviceSpecCompat time ${SystemClock.elapsedRealtime() - timestamp}ms")
         }
     }
 

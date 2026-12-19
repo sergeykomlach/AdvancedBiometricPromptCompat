@@ -19,6 +19,7 @@
 
 package dev.skomlach.common.device
 
+import dev.skomlach.common.network.TrustedTimeProvider
 import android.os.Build
 import android.util.JsonReader
 import android.util.JsonToken
@@ -193,7 +194,7 @@ object DataProviders {
         try {
             val file = cacheFile(url)
             if (!file.isFile) return null
-            if (requireFresh && kotlin.math.abs(System.currentTimeMillis() - file.lastModified()) >=
+            if (requireFresh && kotlin.math.abs(TrustedTimeProvider.nowMillis() - file.lastModified()) >=
                 TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_DAYS_FILES)) return null
             val data = DataInputStream(file.inputStream()).use { stream ->
                 catalogueHeaders[url]?.let { header ->
@@ -233,6 +234,7 @@ object DataProviders {
                     catalogueHeaders[url]?.let { writer.write(it) }
                     writer.write(data)
                 }
+                temporary.setLastModified(TrustedTimeProvider.nowMillis())
                 // Some filesystems reject concurrent replacement of the same path.
                 // Keep validation and the large writes outside this short publication step.
                 synchronized(cachePublicationLock) {

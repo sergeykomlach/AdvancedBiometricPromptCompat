@@ -88,13 +88,19 @@ internal class AndroidInternetProbe(private val networkFor: (NetworkState) -> Ne
                 // NativeHttpsRequest keeps the selector's ordered PAC alternatives and
                 // the same routed socket factory/DNS for every attempt.
                 val request = NativeHttpsRequest(endpoint, selected.socketFactory, dns, ::secureSocket,
-                    proxySelector = ProxySelector.getDefault(), deadlines = deadlines)
+                    proxySelector = ProxySelector.getDefault(), deadlines = deadlines,
+                    collectDate = endpoint in InternetProbe.DEFAULT_ENDPOINTS && TrustedTimeProvider.needsSample())
                 pending.request.set(request)
                 if (pending.cancelled.get()) request.cancel()
                 request.execute()
             } catch (_: SSLException) { ProbeResponse.TlsError }
               catch (_: Exception) { ProbeResponse.Unreachable }
-            if (!pending.cancelled.get() && !closed.get() && pending.completed.compareAndSet(false, true)) complete(response)
+            if (!pending.cancelled.get() && !closed.get() && pending.completed.compareAndSet(false, true)) {
+                complete(response)
+                pending.request.get()?.serverDate?.let { date ->
+                    if (endpoint in InternetProbeConfiguration.endpoints) TrustedTimeProvider.accept(date)
+                }
+            }
             Unit
         }) {
             override fun done() {

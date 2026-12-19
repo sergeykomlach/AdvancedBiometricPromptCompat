@@ -63,8 +63,10 @@ class HihonorFaceRecognizeManager {
         const val HIHONOR_FACE_AUTH_STATUS_QUALITY = 407
         const val TAG = "HihonorFaceRecognize"
         const val TYPE_CALLBACK_AUTH = 2
+        @Volatile
         var instance: HihonorFaceRecognizeManager? = null
             private set
+        @Volatile
         var fRManager: FaceRecognizeManager? = null
             private set
 

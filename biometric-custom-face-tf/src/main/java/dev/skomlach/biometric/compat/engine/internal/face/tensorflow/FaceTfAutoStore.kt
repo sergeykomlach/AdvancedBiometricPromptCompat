@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
+import dev.skomlach.common.network.TrustedTimeProvider
 import android.content.Context
 import android.os.Build
 import java.io.DataInputStream
@@ -20,7 +21,7 @@ internal class FaceTfAutoStore(
     resolve: () -> Pair<File, String>
 ) {
     constructor(context: Context, config: EffectiveTensorFlowFaceConfig) : this(
-        cacheIo, System::currentTimeMillis, {
+        cacheIo, TrustedTimeProvider::nowMillis, {
             val app = context.applicationContext
             // Updating the host APK also replaces the bundled models, LiteRT and native libraries.
             @Suppress("DEPRECATION")

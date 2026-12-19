@@ -19,6 +19,7 @@
 
 package dev.skomlach.common.statusbar
 
+import dev.skomlach.common.network.TrustedTimeProvider
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
@@ -34,7 +35,6 @@ import dev.skomlach.common.misc.SettingsHelper
 import dev.skomlach.common.misc.Utils
 import dev.skomlach.common.themes.DarkThemeCheckResult
 import dev.skomlach.common.themes.getIsOsDarkTheme
-import java.time.LocalTime
 
 
 object StatusBarTools {
@@ -233,7 +233,7 @@ object StatusBarTools {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             val start = mUiModeManager?.customNightModeStart
                             val end = mUiModeManager?.customNightModeEnd
-                            val now = LocalTime.now()
+                            val now = TrustedTimeProvider.localTime() ?: return UiModeManager.MODE_NIGHT_NO
                             if (now.isAfter(start) && now.isBefore(end))
                                 return UiModeManager.MODE_NIGHT_YES
                         }
@@ -247,7 +247,7 @@ object StatusBarTools {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                 val start = mUiModeManager?.customNightModeStart
                                 val end = mUiModeManager?.customNightModeEnd
-                                val now = LocalTime.now()
+                                val now = TrustedTimeProvider.localTime() ?: return UiModeManager.MODE_NIGHT_NO
                                 if ((now.equals(start) || now.equals(end)) || (now.isAfter(start) && now.isBefore(
                                         end
                                     ))

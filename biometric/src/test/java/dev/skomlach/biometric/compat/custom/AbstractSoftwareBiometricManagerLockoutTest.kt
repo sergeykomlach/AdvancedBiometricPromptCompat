@@ -13,6 +13,8 @@ import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [29])
 class AbstractSoftwareBiometricManagerLockoutTest {
     private fun withUnavailablePrefs(action: (SharedPreferences) -> Unit) {
         val logging = LogCat.DEBUG
@@ -48,6 +50,18 @@ class AbstractSoftwareBiometricManagerLockoutTest {
             TestManager().forceImmediateLockout(prefs, 5, 3, 30_000)
         }
     }
+    @Test fun bootMaintenanceKeepsTemporaryTimerUntilMonotonicExpiry() {
+        val prefs = FakeSharedPreferences()
+        val manager = TestManager(prefs)
+        manager.forceImmediateLockout(prefs, 5, 3, 30_000)
+        manager.resetPermanentLockOutDurably({ true }, preserveTemporary = true)
+        assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT,
+            manager.currentLockoutError(prefs, 5, 3, 30_000))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(30))
+        assertEquals(null, manager.currentLockoutError(prefs, 5, 3, 30_000))
+        assertTrue(!prefs.contains("lockout_end_timestamp"))
+    }
+
     @Test
     fun forceLockoutImmediatelyActivatesTemporaryLockout() {
         val prefs = FakeSharedPreferences()
@@ -123,13 +137,13 @@ class AbstractSoftwareBiometricManagerLockoutTest {
         }
     }
 
-    private class TestManager : AbstractSoftwareBiometricManager() {
+    private class TestManager(private val storage: SharedPreferences? = null) : AbstractSoftwareBiometricManager() {
         fun resetPermanentState(prefs: SharedPreferences) = resetPermanentLockoutState(prefs)
         override fun getTimeoutMessage(): CharSequence? = null
 
         override fun resetLockOut() = Unit
 
-        override fun resetPermanentLockOut() = Unit
+        override fun resetPermanentLockOut() { storage?.let { resetPermanentLockoutState(it) } }
 
         override fun getPermissions(): List<String> = emptyList()
 

@@ -19,6 +19,7 @@
 
 package dev.skomlach.common.themes
 
+import dev.skomlach.common.network.TrustedTimeProvider
 import android.app.Activity
 import android.app.Dialog
 import android.app.UiModeManager
@@ -35,7 +36,6 @@ import dev.skomlach.common.R
 import dev.skomlach.common.logging.LogCat
 import dev.skomlach.common.misc.SettingsHelper
 import dev.skomlach.common.misc.Utils
-import java.time.LocalTime
 
 object SystemMonetDialogs {
 
@@ -139,7 +139,7 @@ object SystemMonetDialogs {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                 val start = mUiModeManager?.customNightModeStart
                                 val end = mUiModeManager?.customNightModeEnd
-                                val now = LocalTime.now()
+                                val now = TrustedTimeProvider.localTime() ?: return UiModeManager.MODE_NIGHT_NO
                                 if (now.isAfter(start) && now.isBefore(end))
                                     return UiModeManager.MODE_NIGHT_YES
                             }
@@ -153,7 +153,7 @@ object SystemMonetDialogs {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                     val start = mUiModeManager?.customNightModeStart
                                     val end = mUiModeManager?.customNightModeEnd
-                                    val now = LocalTime.now()
+                                    val now = TrustedTimeProvider.localTime() ?: return UiModeManager.MODE_NIGHT_NO
                                     if ((now.equals(start) || now.equals(end)) || (now.isAfter(start) && now.isBefore(
                                             end
                                         ))

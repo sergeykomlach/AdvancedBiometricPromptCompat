@@ -1,5 +1,6 @@
 package dev.skomlach.common.translate
 
+import dev.skomlach.common.network.TrustedTimeProvider
 import android.content.pm.PackageInfo
 import dev.skomlach.common.storage.SharedPreferenceProvider
 import org.junit.After
@@ -117,7 +118,7 @@ class LocalizationUserAgentTest {
     @Test fun malformedCacheAndWebViewFallbackDoNotSuppressFutureLookups() {
         val cache = SharedPreferenceProvider.getPreferences("ChromeUserAgentVersion")
         cache.edit().putString("major", "160\r\nInjected: value")
-            .putLong("updated_at", System.currentTimeMillis()).commit()
+            .putLong("updated_at", TrustedTimeProvider.nowMillis()).commit()
         val fallback = ChromeUserAgentVersion(
             downloadMetadata = { null },
             webViewVersion = { "158.0.8115.6" },

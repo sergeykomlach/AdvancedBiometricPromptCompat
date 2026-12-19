@@ -19,6 +19,7 @@
 
 package dev.skomlach.biometric.compat.impl
 
+import android.os.SystemClock
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.content.Context
@@ -212,7 +213,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                val receivedAt = System.currentTimeMillis()
+                val receivedAt = SystemClock.elapsedRealtime()
                 val eventSessionToken = callbackDispatchSessionToken.get()
                 val promptCallback = systemAuthCallback ?: return
                 fun ownsAttempt() = ownsActiveSession(eventSessionToken) && systemAuthCallback === promptCallback

@@ -1,5 +1,6 @@
 package dev.skomlach.common.translate
 
+import dev.skomlach.common.network.TrustedTimeProvider
 import android.os.Build
 import android.os.SystemClock
 import android.webkit.WebView
@@ -20,7 +21,7 @@ internal class ChromeUserAgentVersion(
     private val webViewVersion: () -> String? = ::readWebViewVersion,
     private val executor: Executor = ExecutorHelper.backgroundExecutor,
     private val nowMillis: () -> Long = SystemClock::elapsedRealtime,
-    private val wallClockMillis: () -> Long = System::currentTimeMillis
+    private val wallClockMillis: () -> Long = TrustedTimeProvider::nowMillis
 ) {
     @Volatile private var remoteMajor: String? = null
     @Volatile private var webViewMajor: String? = null

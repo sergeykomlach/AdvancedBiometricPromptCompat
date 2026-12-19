@@ -8,17 +8,19 @@ class SoftwareBiometricResourceBrandingTest {
 
     @Test
     fun softwareBiometricStringsDoNotExposeTechnicalNames() {
+        val project = if (File("settings.gradle").isFile) File(".") else File("..")
         val offenders = listOf(
-            File("../biometric-custom-face-tf/src/main/res"),
-            File("../biometric-zkfinger/src/main/res"),
-            File("../biometric-custom-voice/src/main/res"),
-            File("../biometric-custom-behavior/src/main/res"),
-            File("../biometric/src/main/res")
+            File(project, "biometric-custom-face-tf/src/main/res"),
+            File(project, "biometric-zkfinger/src/main/res"),
+            File(project, "biometric-custom-voice/src/main/res"),
+            File(project, "biometric-custom-behavior/src/main/res"),
+            File(project, "biometric/src/main/res")
         )
             .flatMap { root ->
+                assertTrue("Missing resource directory $root", root.isDirectory)
                 root.walkTopDown()
                     .filter { it.isFile && it.name == "strings.xml" }
-                    .toList()
+                    .toList().also { assertTrue("No strings.xml under $root", it.isNotEmpty()) }
             }
             .flatMap { file ->
                 Regex(
