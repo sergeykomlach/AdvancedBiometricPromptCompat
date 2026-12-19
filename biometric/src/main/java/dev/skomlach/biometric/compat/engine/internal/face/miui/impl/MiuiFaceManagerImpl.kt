@@ -564,63 +564,24 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         enrollArea: RectF,
         timeout: Int
     ) {
-        var i: Int
-        var e: RemoteException?
-        if (enrollCallback != null) {
-            authenticationCallbacks.cancel()
-            if (cancel != null) {
-                if (cancel.isCanceled) {
-                    d(
-                        TAG,
-                        "enrollment already canceled"
-                    )
-                    return
-                }
-                cancel.setOnCancelListener(OnEnrollCancelListener())
-            }
-            try {
-                initService()
-                if (mMiuiFaceService != null) {
-                    mEnrollmentCallback = enrollCallback
-                    i = 2100
-                    try {
-                        binderCallEnroll(
-                            mMiuiFaceService,
-                            mToken,
-                            cryptoToken,
-                            0,
-                            mServiceReceiver,
-                            flags,
-                            context.packageName,
-                            surface,
-                            enrollArea,
-                            timeout
-                        )
-                        return
-                    } catch (e2: RemoteException) {
-                        e = e2
-                        e(
-                            TAG,
-                            "exception in enroll: ",
-                            e
-                        )
-                        enrollCallback.onEnrollmentError(i, getMessageInfo(i))
-                        return
-                    }
-                }
-                i = 2100
-                d(TAG, "mMiuiFaceService is null")
-                enrollCallback.onEnrollmentError(i, getMessageInfo(i))
-            } catch (e3: RemoteException) {
-                e = e3
-                i = 2100
-                e(TAG, "exception in enroll: ", e)
-                enrollCallback.onEnrollmentError(i, getMessageInfo(i))
-                return
-            }
-            return
+        requireNotNull(enrollCallback) { "Must supply an enrollment callback" }
+        if (cancel.isCanceled) return
+        authenticationCallbacks.cancel()
+        cancel.setOnCancelListener(OnEnrollCancelListener())
+        try {
+            initService()
+            val service = mMiuiFaceService ?: throw RemoteException("MIUI face service unavailable")
+            mEnrollmentCallback = enrollCallback
+            binderCallEnroll(
+                service, mToken, cryptoToken, 0, mServiceReceiver, flags,
+                context.packageName, surface, enrollArea, timeout
+            )
+        } catch (error: Exception) {
+            if (mEnrollmentCallback === enrollCallback) mEnrollmentCallback = null
+            cancel.setOnCancelListener(null)
+            e(TAG, "exception in enroll: ", error)
+            enrollCallback.onEnrollmentError(2100, getMessageInfo(2100))
         }
-        throw IllegalArgumentException("Must supply an enrollment callback")
     }
 
     override fun extCmd(cmd: Int, param: Int): Int {
@@ -906,7 +867,7 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
 
     @Throws(RemoteException::class)
     private fun binderCallEnroll(
-        service: IBinder?,
+        service: IBinder,
         token: IBinder,
         cryptoToken: ByteArray?,
         groupId: Int,
@@ -942,7 +903,9 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
                 request.writeInt(0)
             }
             request.writeInt(timeout)
-            service?.transact(5, request, reply, 0)
+            if (!service.transact(5, request, reply, 0)) {
+                throw RemoteException("MIUI face enrollment unsupported")
+            }
             reply.readException()
         }
     }

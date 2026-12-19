@@ -93,7 +93,11 @@ object TrustedTimeProvider {
         clock.timerActive(prefs, key, timestamp, duration)
 }
 
-internal class TrustedClock(private val context: () -> Context, private val startMonitor: () -> Unit) {
+internal class TrustedClock(
+    private val context: () -> Context,
+    private val scheduleWrite: (Runnable, Long) -> Unit = { task, delay -> ExecutorHelper.startOnBackground(task, delay) },
+    private val startMonitor: () -> Unit
+) {
     @Volatile private var anchor: ServerTime? = null
     @Volatile private var boot = -1
     @Volatile private var initialized = false
@@ -162,24 +166,34 @@ internal class TrustedClock(private val context: () -> Context, private val star
         val sample = ServerTime(utc, ticks, boot, utc - System.currentTimeMillis())
         anchor = sample
         nextSample = ticks + TimeUnit.HOURS.toMillis(1)
-        ExecutorHelper.startOnBackground {
-            synchronized(this) {
-                if (anchor !== sample) return@startOnBackground
-                val stream = storage.startWrite()
-                try {
-                    DataOutputStream(stream).apply {
-                        writeLong(sample.utc)
-                        writeLong(sample.elapsed)
-                        writeInt(sample.boot)
-                        writeLong(sample.delta)
-                        flush()
-                    }
-                    storage.finishWrite(stream)
-                } catch (error: Exception) {
-                    storage.failWrite(stream)
-                    throw error
+        scheduleWrite(Runnable { persist(sample, 0) }, 0L)
+    }
+
+    // Retry the same monotonic anchor even when connectivity has since been lost.
+    @Synchronized
+    private fun persist(sample: ServerTime, attempt: Int) {
+        if (anchor !== sample) return
+        try {
+            val stream = storage.startWrite()
+            try {
+                DataOutputStream(stream).apply {
+                    writeLong(sample.utc)
+                    writeLong(sample.elapsed)
+                    writeInt(sample.boot)
+                    writeLong(sample.delta)
+                    flush()
                 }
+                storage.finishWrite(stream)
+            } catch (error: Exception) {
+                storage.failWrite(stream)
+                throw error
             }
+        } catch (error: Exception) {
+            if (attempt >= 3) {
+                nextSample = 0L
+                throw error
+            }
+            scheduleWrite(Runnable { persist(sample, attempt + 1) }, 1_000L shl (attempt * 2))
         }
     }
 

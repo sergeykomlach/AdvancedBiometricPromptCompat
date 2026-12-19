@@ -82,6 +82,11 @@ internal class AndroidInternetProbe(private val networkFor: (NetworkState) -> Ne
         } else legacyDns.lookup(selected), timeoutMillis = 1_500)
         val pending = Pending(dns)
         active.add(pending)
+        fun deliver(response: ProbeResponse) {
+            if (!pending.cancelled.get() && !closed.get() && pending.completed.compareAndSet(false, true)) {
+                complete(response)
+            }
+        }
         val task = object : FutureTask<Unit>({
             val response = try {
                 if (pending.cancelled.get()) throw IOException("Internet check cancelled")
@@ -89,16 +94,17 @@ internal class AndroidInternetProbe(private val networkFor: (NetworkState) -> Ne
                 // the same routed socket factory/DNS for every attempt.
                 val request = NativeHttpsRequest(endpoint, selected.socketFactory, dns, ::secureSocket,
                     proxySelector = ProxySelector.getDefault(), deadlines = deadlines,
-                    collectDate = endpoint in InternetProbe.DEFAULT_ENDPOINTS && TrustedTimeProvider.needsSample())
+                    collectDate = endpoint in InternetProbe.DEFAULT_ENDPOINTS && TrustedTimeProvider.needsSample(),
+                    onStatus = ::deliver)
                 pending.request.set(request)
                 if (pending.cancelled.get()) request.cancel()
                 request.execute()
             } catch (_: SSLException) { ProbeResponse.TlsError }
               catch (_: Exception) { ProbeResponse.Unreachable }
-            if (!pending.cancelled.get() && !closed.get() && pending.completed.compareAndSet(false, true)) {
-                complete(response)
-                pending.request.get()?.serverDate?.let { date ->
-                    if (endpoint in InternetProbeConfiguration.endpoints) TrustedTimeProvider.accept(date)
+            deliver(response)
+            pending.request.get()?.serverDate?.let { date ->
+                if (!pending.cancelled.get() && !closed.get() && endpoint in InternetProbeConfiguration.endpoints) {
+                    TrustedTimeProvider.accept(date)
                 }
             }
             Unit

@@ -1,6 +1,7 @@
 package dev.skomlach.common.network
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.provider.Settings
 import android.os.SystemClock
 import java.io.DataOutputStream
@@ -43,6 +44,27 @@ class TrustedTimeProviderTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class OfflineTimerTest {
+    @Test fun failedWriteRetriesOfflineAndSurvivesRestart() {
+        val app = RuntimeEnvironment.getApplication()
+        val parent = File.createTempFile("blocked", ".tmp", app.cacheDir)
+        val context = object : ContextWrapper(app) {
+            override fun getNoBackupFilesDir() = parent
+        }
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        val pending = ArrayDeque<Pair<Runnable, Long>>()
+        val writer = TrustedClock({ context }, { task, delay -> pending.add(task to delay) }) {}
+        val utc = 1_900_000_000_000L
+        writer.accept(utc)
+        pending.removeFirst().first.run()
+        assertFalse(writer.needsSample())
+        val retry = pending.removeFirst()
+        assertTrue(retry.second > 0)
+        assertTrue(parent.delete() && parent.mkdir())
+        retry.first.run()
+        assertTrue(pending.isEmpty())
+        assertEquals(utc, TrustedClock({ context }) {}.nowMillis())
+    }
+
     private val clock = TrustedClock({ RuntimeEnvironment.getApplication() }) {}
 
     @Test fun firstReadRestoresThePersistedClockBeforeReturning() {

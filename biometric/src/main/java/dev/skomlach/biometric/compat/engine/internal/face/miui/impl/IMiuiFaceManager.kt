@@ -41,7 +41,7 @@ interface IMiuiFaceManager {
     }
 
     abstract class EnrollmentCallback {
-        fun onEnrollmentError(errMsgId: Int, errString: CharSequence?) {}
+        open fun onEnrollmentError(errMsgId: Int, errString: CharSequence?) {}
         fun onEnrollmentHelp(helpMsgId: Int, helpString: CharSequence?) {}
         fun onEnrollmentProgress(remaining: Int, faceId: Int) {}
     }

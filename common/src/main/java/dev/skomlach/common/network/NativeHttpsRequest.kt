@@ -49,7 +49,8 @@ internal class NativeHttpsRequest(
     private val nanoTime: () -> Long = System::nanoTime,
     private val proxySelector: ProxySelector? = null,
     private val deadlines: ScheduledExecutorService = requestDeadlines,
-    private val collectDate: Boolean = false
+    private val collectDate: Boolean = false,
+    private val onStatus: (ProbeResponse.Http) -> Unit = {}
 ) : ProbeCancellation {
     var serverDate: Long? = null
         private set
@@ -135,14 +136,16 @@ internal class NativeHttpsRequest(
             tls.outputStream.write(request.toByteArray(StandardCharsets.US_ASCII))
             val status = readStatus(tls)
             remainingMillis()
+            val response = ProbeResponse.Http(status)
             if (collectDate && status in 200..299) {
-                // Missing or malformed headers do not invalidate a completed connectivity check.
+                // Publish reachability before optional reads can consume the remaining deadline.
+                onStatus(response)
                 serverDate = runCatching {
                     val input = tls.inputStream.buffered()
                     readServerDate { readLine(tls, input) }
                 }.getOrNull()
             }
-            return ProbeResponse.Http(status)
+            return response
         } finally {
             // Close the plain transport first: SSL close_notify must not extend the deadline.
             socket.compareAndSet(raw, null)

@@ -321,7 +321,12 @@ object Core {
 
         if (prepare == null) {
             // Direct callers supply their own primitive. A module that only echoes it cannot authorize it.
-            if (crypto != null && (!crypto.hasSinglePrimitive() || !module.isUserAuthCanByUsedWithCrypto)) {
+            val supported = try {
+                crypto == null || (crypto.hasSinglePrimitive() && module.isUserAuthCanByUsedWithCrypto)
+            } catch (_: Exception) {
+                false
+            }
+            if (!supported) {
                 if (canLaunch()) failPreparation(AuthenticationFailureReason.CRYPTO_ERROR)
                 return
             }

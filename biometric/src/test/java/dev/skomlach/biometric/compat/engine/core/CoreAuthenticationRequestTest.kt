@@ -13,6 +13,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoreAuthenticationRequestTest {
+    @Test fun throwingCapabilityFailsOnceAndAllowsReplacement() = withCore {
+        val delegate = RecordingModule(4015)
+        val module = object : BiometricModule by delegate {
+            override val isUserAuthCanByUsedWithCrypto: Boolean
+                get() = throw SecurityException("Capability unavailable")
+        }
+        val events = mutableListOf<String>()
+        val crypto = BiometricCryptoObject(cipher = Cipher.getInstance("AES/GCM/NoPadding"))
+        Core.authenticate(crypto, module, recorder(events), null)
+        assertEquals(0, delegate.starts)
+        Core.authenticate(null, module, recorder(events), null)
+        delegate.listener!!.onSuccess(module.tag(), null)
+        assertEquals(listOf("failure:CRYPTO_ERROR", "success"), events)
+    }
+
     @Test fun successMustReturnTheCryptoPrimitivePreparedForThisRequest() = withCore {
         val module = RecordingModule(4012, isUserAuthCanByUsedWithCrypto = true)
         val events = mutableListOf<String>()
