@@ -14,11 +14,21 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class MiuifaceTest {
     private class EnrollmentService : Binder() {
+        val authenticationStarted = CountDownLatch(1)
+        val authenticationCancelled = CountDownLatch(1)
         val tokens = mutableListOf<IBinder>()
         val receivers = mutableListOf<IBinder>()
         val cancellations = mutableListOf<IBinder>()
@@ -27,6 +37,8 @@ class MiuifaceTest {
             data.enforceInterface("miui.face.FaceService")
             val token = requireNotNull(data.readStrongBinder())
             when (code) {
+                3 -> authenticationStarted.countDown()
+                4 -> authenticationCancelled.countDown()
                 5 -> {
                     tokens += token
                     data.createByteArray()
@@ -37,6 +49,7 @@ class MiuifaceTest {
                 else -> return false
             }
             reply?.writeNoException()
+            if (code == 3) reply?.writeInt(0)
             return true
         }
 
@@ -81,6 +94,49 @@ class MiuifaceTest {
         }
         enroll(null, signal, 0, callback, null, null, RectF(), 500)
         return signal
+    }
+
+    @Implements(CancellationSignal::class)
+    class SignalShadow {
+        @RealObject lateinit var signal: CancellationSignal
+        var beforeClear: (() -> Unit)? = null
+
+        @Implementation
+        fun setOnCancelListener(listener: CancellationSignal.OnCancelListener?) {
+            if (listener == null) beforeClear?.invoke()
+            Shadow.directlyOn<Unit, CancellationSignal>(signal, CancellationSignal::class.java, "setOnCancelListener",
+                ClassParameter.from(CancellationSignal.OnCancelListener::class.java, listener))
+        }
+    }
+
+    @Test @Config(shadows = [SignalShadow::class])
+    fun enrollmentCleanupCannotDetachAuthenticationOnReusedSignal() {
+        val service = EnrollmentService()
+        val manager = managerWith(service)
+        val errors = mutableListOf<Int>()
+        val signal = manager.startEnrollment(errors)
+        val start = FutureTask {
+            manager.authenticate(signal, 0, object : IMiuiFaceManager.AuthenticationCallback() {}, null, 500)
+        }
+        Shadow.extract<SignalShadow>(signal).beforeClear = {
+            // Pause the actual terminal cleanup after it has retired the enrollment.
+            // Let authentication finish registration or block on the cleanup thread's monitor.
+            val worker = Thread(start).apply { isDaemon = true; start() }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (!start.isDone) {
+                if (worker.state == Thread.State.BLOCKED &&
+                    worker.stackTrace.firstOrNull()?.methodName == "authenticate") break
+                check(System.nanoTime() < deadline) { "Authentication registration stalled" }
+                worker.join(5)
+            }
+        }
+        service.error(0, 2003)
+        shadowOf(Looper.getMainLooper()).idle()
+        start.get(3, TimeUnit.SECONDS)
+        assertEquals(listOf(2003), errors)
+        assertTrue(service.authenticationStarted.await(3, TimeUnit.SECONDS))
+        signal.cancel()
+        assertTrue("Authentication must receive cancellation", service.authenticationCancelled.await(3, TimeUnit.SECONDS))
     }
 
     @Test fun queuedAndLateErrorsCannotReachReplacement() {

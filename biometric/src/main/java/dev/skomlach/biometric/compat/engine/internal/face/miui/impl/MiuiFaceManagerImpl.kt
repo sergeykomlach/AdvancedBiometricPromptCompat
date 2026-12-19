@@ -550,7 +550,10 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
                 Unit
             }
             val receiver = authenticationReceiver(attempt)
-            cancel?.setOnCancelListener(OnAuthenticationCancelListener(attempt))
+            // A reused signal must not be cleared by enrollment's pending terminal cleanup.
+            synchronized(enrollment) {
+                cancel?.setOnCancelListener(OnAuthenticationCancelListener(attempt))
+            }
             authenticationWorker.execute {
                 if (!attempt.isActive) return@execute
                 cancelRunningAuthentication()
