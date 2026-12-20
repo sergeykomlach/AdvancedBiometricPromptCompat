@@ -27,7 +27,7 @@ import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29], manifest = Config.NONE, qualifiers = "en")
+@Config(sdk = [29], manifest = Config.NONE, qualifiers = "en", shadows = [CaptureInputManager::class])
 class BehaviorCaptureControllerTest {
     private val activityController = Robolectric.buildActivity(Activity::class.java).setup()
     private val context = activityController.get()
@@ -41,6 +41,11 @@ class BehaviorCaptureControllerTest {
     }
     private lateinit var controller: BehaviorCaptureController
     private var readyCount = 0
+    private var touchStart = 0L
+
+    @org.junit.Before fun connectScreen() {
+        context.connectInput(SCREEN, InputDevice.SOURCE_TOUCHSCREEN)
+    }
 
     private fun install(
         externalInput: TextView? = null,
@@ -224,7 +229,7 @@ class BehaviorCaptureControllerTest {
         fun draw(count: Int) {
             touch(pad, MotionEvent.ACTION_DOWN)
             val now = SystemClock.uptimeMillis()
-            val move = MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, 80f, 20f, 0)
+            val move = motion(MotionEvent.ACTION_MOVE)
             try {
                 repeat(count - 2) { i ->
                     move.addBatch(now, (i % 90).toFloat(), if (i % 2 == 0) 80f else 20f, 1f, 1f, 0)
@@ -269,6 +274,46 @@ class BehaviorCaptureControllerTest {
         assertTrue(disallowed)
         touch(pad, MotionEvent.ACTION_UP)
         assertFalse(disallowed)
+    }
+
+    @Test fun keyboardOnlyDisablesTouchModesAndRestartsAfterDisconnect() {
+        context.captureDevices().removeInputDevice(SCREEN)
+        context.connectInput(KEYBOARD, InputDevice.SOURCE_KEYBOARD, InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+        install()
+        assertTrue((key("Typing") as RadioButton).isChecked)
+        assertFalse(key("Signature").isEnabled)
+        assertFalse(key("a").isShown)
+        val editor = views().filterIsInstance<EditText>().single()
+        repeat(5) { editor.typePhysicalKey(it) }
+        assertEquals("abcde", editor.text.toString())
+        context.captureDevices().removeInputDevice(KEYBOARD)
+        key("Verify").performClick()
+        assertEquals(0, readyCount)
+        key("Restart").performClick()
+        assertFalse(key("Verify").isEnabled)
+        context.connectInput(SCREEN, InputDevice.SOURCE_TOUCHSCREEN)
+        key("Restart").performClick()
+        assertTrue(key("Signature").isEnabled)
+        assertTrue(key("Verify").isEnabled)
+    }
+
+    @Test fun syntheticMouseAndUnpairedMovementInterruptTheWholeCapture() {
+        val externalPad = FrameLayout(context)
+        install(externalPad = externalPad)
+        val pad = externalPad.getChildAt(0)
+        for (input in listOf(motion(MotionEvent.ACTION_DOWN, device = -1),
+            motion(MotionEvent.ACTION_DOWN, source = InputDevice.SOURCE_MOUSE),
+            motion(MotionEvent.ACTION_MOVE))) {
+            key("Restart").performClick()
+            key("Signature").performClick()
+            try { pad.onTouchEvent(input) } finally { input.recycle() }
+            enterValidTypingSample()
+            key("Verify").performClick()
+            assertEquals(0, readyCount)
+            assertTrue(views().filterIsInstance<TextView>().any {
+                it.visibility == View.VISIBLE && it.text.toString().contains("interrupted")
+            })
+        }
     }
 
     @Test fun expiredCaptureCanRestartAndCollectFreshInput() {
@@ -319,6 +364,89 @@ class BehaviorCaptureControllerTest {
         // Retained core/caller extras cannot recover a consumed or cancelled raw sample.
         assertNull(BehaviorSample.fromBundle(payload))
         assertNull(BehaviorCaptureSessionRegistry.consumeSample(nonce, SystemClock.elapsedRealtime(), false))
+    }
+
+    @Test fun asyncConsumerWaitsForCurrentChecksAndPublishesOnlyOnce() {
+        val pending = ArrayDeque<Runnable>()
+        val input = EditText(context)
+        context.setContentView(input)
+        context.connectInput(KEYBOARD, InputDevice.SOURCE_KEYBOARD, InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+        builder.setBehaviorTypingView(input)
+        var inputs = 0
+        controller = BehaviorCaptureController(input, builder, false,
+            dispatchBackground = pending::addLast, dispatchMain = Runnable::run) { readyCount++ }
+        controller.installConsumer(BehaviorMode.TYPING, null) { inputs++ }
+        controller.restartConsumer()
+        pending.removeFirst().run()
+        assertEquals(0, inputs)
+        pending.removeFirst().run()
+        assertEquals(1, inputs)
+        repeat(5) { input.typePhysicalKey(it) }
+        assertFalse(controller.submitConsumer())
+        assertFalse(controller.submitConsumer())
+        assertEquals(0, readyCount)
+        pending.removeFirst().run()
+        assertTrue(pending.isEmpty())
+        assertEquals(1, readyCount)
+        assertTrue(controller.submitConsumer())
+        assertEquals(1, readyCount)
+    }
+
+    @Test fun lateAccessibilityResultAfterTimeoutOrDisposeDoesNotActivateInput() {
+        val pending = ArrayDeque<Runnable>()
+        val errors = mutableListOf<CharSequence>()
+        val pad = FrameLayout(context)
+        context.setContentView(pad)
+        builder.setBehaviorSignatureContainer(pad)
+        controller = BehaviorCaptureController(pad, builder, false, onInputError = errors::add,
+            dispatchBackground = pending::addLast, dispatchMain = Runnable::run) { readyCount++ }
+        controller.installConsumer(BehaviorMode.SIGNATURE, null) { fail("Stale input owner") }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertEquals(listOf(context.getString(R.string.biometriccompat_behavior_help_timeout)), errors)
+        pending.removeFirst().run()
+        controller.restartConsumer()
+        controller.dispose()
+        pending.removeFirst().run()
+        assertEquals(1, errors.size)
+        assertEquals(0, readyCount)
+    }
+
+    @Test fun changingModesWhileVerificationIsQueuedDiscardsThePreviousSample() {
+        val main = ArrayDeque<Runnable>()
+        install(dispatchMain = main::addLast)
+        main.removeFirst().run()
+        enterValidTypingSample()
+        key("Verify").performClick()
+        val delayed = main.removeFirst()
+        val signature = views().filterIsInstance<RadioButton>().single { it.text.toString() == "Signature" }
+        signature.performClick()
+        assertTrue(signature.isChecked)
+        delayed.run()
+        assertEquals(0, readyCount)
+        assertFalse(controller.consumePrepared())
+        assertFalse(builder.getExtras()?.containsKey(EXTRA_BEHAVIOR_SESSION_NONCE) ?: false)
+        while (main.isNotEmpty()) main.removeFirst().run()
+        enterValidTypingSample()
+        key("Verify").performClick()
+        main.removeFirst().run()
+        assertEquals(1, readyCount)
+    }
+
+    @Test fun delayedSubmissionCannotPublishAfterTimeoutEvenIfAlreadySealed() {
+        val main = ArrayDeque<Runnable>()
+        install(dispatchMain = main::addLast)
+        main.removeFirst().run()
+        enterValidTypingSample()
+        key("Verify").performClick()
+        val late = main.removeFirst()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        late.run()
+        assertEquals(0, readyCount)
+        assertFalse(controller.consumePrepared())
+        assertFalse(builder.getExtras()?.containsKey(EXTRA_BEHAVIOR_SESSION_NONCE) ?: false)
+        assertTrue(views().filterIsInstance<TextView>().any {
+            it.visibility == View.VISIBLE && it.text == context.getString(R.string.biometriccompat_behavior_help_timeout)
+        })
     }
 
     @Test fun cancelDuringValidationPreventsLatePublishAndRestartWhilePanelExits() {
@@ -409,12 +537,17 @@ class BehaviorCaptureControllerTest {
     }
 
     private fun touch(view: View, action: Int, flags: Int = 0) {
+        val event = motion(action, flags)
+        try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+    }
+
+    private fun motion(action: Int, flags: Int = 0, device: Int = SCREEN,
+        source: Int = InputDevice.SOURCE_TOUCHSCREEN): MotionEvent {
         val now = SystemClock.uptimeMillis()
+        if (action == MotionEvent.ACTION_DOWN) touchStart = now
         val properties = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
         val coords = arrayOf(MotionEvent.PointerCoords().apply { x = 10f; y = 10f; pressure = .5f; size = .4f })
-        MotionEvent.obtain(now, now, action, 1, properties, coords, 0, 0, 1f, 1f, 0, 0,
-            InputDevice.SOURCE_TOUCHSCREEN, flags).let { event ->
-            try { view.dispatchTouchEvent(event) } finally { event.recycle() }
-        }
+        return MotionEvent.obtain(touchStart, now, action, 1, properties, coords, 0, 0, 1f, 1f, device, 0,
+            source, flags)
     }
 }

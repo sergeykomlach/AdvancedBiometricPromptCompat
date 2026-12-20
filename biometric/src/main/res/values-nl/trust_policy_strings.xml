@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_authentication_trust_required">Deze verificatiemethode voldoet niet aan de beveiligingsvereisten voor deze bewerking.</string>
+</resources>

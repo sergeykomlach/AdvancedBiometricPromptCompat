@@ -135,6 +135,14 @@ object A11yDetection {
 
     fun shouldWeTrustA11y(cnt: Context): Boolean = readTrust(cnt).allTrusted
 
+    /** A settings change during service enumeration invalidates the entire reading. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    @JvmSynthetic
+    fun trustedGeneration(context: Context): Long? {
+        val generation = settingsGeneration
+        return generation.takeIf { shouldWeTrustA11y(context) && it == settingsGeneration }
+    }
+
     private fun readTrust(context: Context): ServiceTrust {
         val version = generation.get()
         val trust = try {

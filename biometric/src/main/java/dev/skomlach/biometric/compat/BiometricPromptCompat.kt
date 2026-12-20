@@ -1048,7 +1048,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
                 // The flow owner has already decided before crypto/enrollment and cleanup.
                 // Do not reevaluate a mutable detector after committing that decision.
-                deliver { delegate.onSucceeded(confirmed) }
+                deliver {
+                    super.onSucceeded(confirmed)
+                    delegate.onSucceeded(confirmed)
+                }
             }
 
             override fun onCanceled(canceled: Set<AuthenticationResult>) {
@@ -1374,6 +1377,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                         if (!isCurrentAuthFlow(authFlowId) || completion.isFinishing() || restarting) return
                         val credentialGeneration = confirmedCredentialGeneration.also { confirmedCredentialGeneration = null }
                         if (credentialStageStarted && credentialGeneration == null) return
+                        super.onSucceeded(result)
                         val confirmed = result.toSet()
                         successfulSources = enrollmentAcknowledgements(
                             confirmed, credential = credentialGeneration != null,

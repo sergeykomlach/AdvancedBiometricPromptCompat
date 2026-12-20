@@ -13,6 +13,8 @@ import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollment
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricSecurityProfile
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.biometric.custom.behavior.R
+import dev.skomlach.common.misc.ExecutorHelper
+import dev.skomlach.common.protection.A11yDetection
 import dev.skomlach.common.translate.LocalizationHelper
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkerCallback
@@ -28,10 +30,9 @@ class BehaviorBiometricManager internal constructor(
         this(context, store, WORKER)
 
     private data class Capture(
-        val sample: BehaviorSample?,
+        val data: BehaviorCaptureData?,
         val enrollment: Boolean,
         val tag: String?,
-        val requiresSeal: Boolean,
         val captureUptimeMs: Long?
     )
 
@@ -63,9 +64,41 @@ class BehaviorBiometricManager internal constructor(
 
     override fun getLockoutError(): Int? = getStoredLockoutError(prefs, LOCKOUT_POLICY)
 
-    override fun isHardwareDetected(): Boolean = true
+    override fun isHardwareDetected(): Boolean = BehaviorInputDevices.read(context).available
 
-    override fun hasEnrolledBiometric(): Boolean = store.hasTemplate()
+    /** Hardware-only query, including before enrollment. Set touchKeys=false for a host without measured keys. */
+    @JvmOverloads
+    fun isHardwareSupported(mode: BehaviorMode, touchKeys: Boolean = true): Boolean =
+        BehaviorInputDevices.read(context).supports(mode, touchKeys)
+
+    /** Query on a worker. Like BiometricAuthState.available, this is separate from lockout. */
+    @androidx.annotation.WorkerThread
+    @JvmOverloads
+    fun isAvailable(accountId: String, mode: BehaviorMode, touchKeys: Boolean = true): Boolean {
+        if (!isHardwareSupported(mode, touchKeys)) return false
+        val sources = enrolledSources(accountId) ?: return false
+        return BehaviorInputDevices.read(context).supports(mode, touchKeys, sources)
+    }
+
+    private fun enrolledSources(accountId: String): Set<BehaviorSource>? = try {
+        store.enrolledSources(accountId)
+    } catch (_: Exception) {
+        null
+    }
+
+    internal fun loadEnrolledSources(accountId: String, deliver: (Set<BehaviorSource>?) -> Unit) {
+        worker.execute {
+            val sources = enrolledSources(accountId)
+            ExecutorHelper.post { deliver(sources) }
+        }
+    }
+
+    // The core combines this with isHardwareDetected for device-wide availability.
+    // Administrative snapshots still include temporarily unusable and legacy profiles.
+    override fun hasEnrolledBiometric(): Boolean {
+        val devices = BehaviorInputDevices.read(context)
+        return devices.available && store.hasUsableProfile(devices)
+    }
 
     override fun getEnrollmentSnapshot(): SoftwareBiometricEnrollment =
         SoftwareBiometricEnrollment.read { getEnrolls() }
@@ -73,7 +106,15 @@ class BehaviorBiometricManager internal constructor(
     override fun getManagers(): Set<Any> = setOf(this)
 
     override fun remove(extra: Bundle?) {
-        store.remove(extra?.getString(ENROLLMENT_TAG_KEY))
+        val tag = extra?.getString(ENROLLMENT_TAG_KEY)
+        if (extra?.containsKey(BehaviorAccount.EXTRA_ID) == true) {
+            val account = requireNotNull(BehaviorAccount.read(extra))
+            require(!extra.containsKey(ENROLLMENT_TAG_KEY) || !tag.isNullOrBlank())
+            store.removeForAccount(account, tag)
+        } else {
+            require(extra == null || !tag.isNullOrBlank())
+            store.remove(tag)
+        }
     }
 
     override fun getEnrollBundle(name: String?): Bundle {
@@ -99,9 +140,10 @@ class BehaviorBiometricManager internal constructor(
         val resultHandler = handler ?: Handler(Looper.getMainLooper())
         val session = store.newWorkSession()
         lateinit var ownedCallback: SoftwareBiometricWorkerCallback
-        ownedCallback = SoftwareBiometricWorkerCallback(session, resultHandler, callback) {
+        val release = {
             synchronized(this) { if (activeCallback === ownedCallback) activeCallback = null }
         }
+        ownedCallback = SoftwareBiometricWorkerCallback(session, resultHandler, callback, release)
         activeCallback = ownedCallback
         cancel?.setOnCancelListener { ownedCallback.onAuthenticationCancelled() }
         if (!session.isActive) return
@@ -111,12 +153,32 @@ class BehaviorBiometricManager internal constructor(
             return
         }
 
+        fun deliverMatch(message: CharSequence, generation: Long?, source: BehaviorSource?) {
+            resultHandler.postDelayed({
+                if (!session.isActive) return@postDelayed
+                val error = deliveryError(generation, source)
+                if (error == null) callback?.onAuthenticationHelp(CUSTOM_BIOMETRIC_ACQUIRED_GOOD, message)
+
+                // Help can change settings, disconnect the source, cancel or replace this request.
+                // Claim and deliver on the destination thread without another queued success.
+                if (!session.isActive) return@postDelayed
+                val failure = error ?: deliveryError(generation, source)
+                if (!session.complete()) return@postDelayed
+                release()
+                if (failure != null) {
+                    callback?.onAuthenticationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, failure)
+                } else {
+                    callback?.onAuthenticationSucceeded(AuthenticationResult(crypto))
+                }
+            }, RESULT_DELAY_MS)
+        }
+
         // Callers may clear their Bundle and arrays as soon as authenticate returns.
         val capture = snapshotCapture(extra)
         val queued = session.enqueueCapture(worker) {
             try {
                 check(!BiometricPromptCompat.hasDetectedRuntimeHooks()) { "Behavior authentication rejected by runtime hook policy" }
-                authenticateWithStorage(crypto, ownedCallback, capture, session, resultHandler)
+                authenticateWithStorage(ownedCallback, capture, session, ::deliverMatch)
             } catch (error: Exception) {
                 e(error, "Behavior authentication unavailable")
                 finishWithError(ownedCallback, CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
@@ -134,19 +196,20 @@ class BehaviorBiometricManager internal constructor(
         val nonce = extra?.takeIf { it.containsKey(EXTRA_BEHAVIOR_SESSION_NONCE) }?.getLong(EXTRA_BEHAVIOR_SESSION_NONCE)
         val token = nonce?.let(BehaviorCaptureSessionRegistry::token)
         // A sealed handle always resolves to its private snapshot, never to caller-modified arrays.
-        val sample = if (nonce == null) BehaviorSample.fromBundle(extra) else
-            BehaviorCaptureSessionRegistry.consumeSample(nonce, SystemClock.elapsedRealtime(), enrollment)
-        return Capture(sample, enrollment, extra?.getString(ENROLLMENT_TAG_KEY), nonce != null,
+        val account = BehaviorAccount.read(extra)
+        val data = nonce?.let {
+            BehaviorCaptureSessionRegistry.consumeCapture(it, SystemClock.elapsedRealtime(), enrollment)
+        }?.takeIf { it.account == account }
+        return Capture(data, enrollment, extra?.getString(ENROLLMENT_TAG_KEY),
             token?.relativeUptime(SystemClock.uptimeMillis()))
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private fun authenticateWithStorage(
-        crypto: CryptoObject?,
         callback: AuthenticationCallback,
         capture: Capture,
         session: SoftwareBiometricWorkSession,
-        resultHandler: Handler
+        onMatched: (CharSequence, Long?, BehaviorSource?) -> Unit
     ) {
         val lockoutError = session.runIfActive(::getLockoutError)
         if (!session.isActive) return
@@ -156,8 +219,16 @@ class BehaviorBiometricManager internal constructor(
         }
 
         val isEnrollment = capture.enrollment
-        val sample = capture.sample
-        if (sample == null) {
+        val data = capture.data
+        val sample = data?.samples?.lastOrNull()
+        val devices = BehaviorInputDevices.read(context)
+        if (!devices.available || sample != null && (!data.source.accepts(sample.mode) || !devices.supports(data.source))) {
+            finishWithError(callback, CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+                localized(R.string.biometriccompat_behavior_help_unavailable))
+            return
+        }
+        if (sample == null || data.account == null ||
+            (isEnrollment && data.samples.size != BehaviorMatcher.REQUIRED)) {
             e("BehaviorBiometricManager.authenticate sample=missing_or_incomplete")
             finishWithError(
                 callback,
@@ -166,28 +237,32 @@ class BehaviorBiometricManager internal constructor(
             )
             return
         }
-        if (capture.requiresSeal) {
-            val captureUptimeMs = capture.captureUptimeMs
-            if (captureUptimeMs == null) {
-                finishWithError(
-                    callback,
-                    CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
-                    localized(R.string.biometriccompat_behavior_error_capture_invalid)
-                )
-                return
-            }
-            val inputDecision = evaluateBehaviorSampleIntegrity(
-                sample, 0L, captureUptimeMs, MAX_INTER_EVENT_GAP_MS)
-            if (inputDecision != BehaviorInputIntegrityDecision.ACCEPT) {
-                finishWithError(
-                    callback,
-                    CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
-                    localized(R.string.biometriccompat_behavior_error_capture_invalid)
-                )
-                return
-            }
+        val generation = A11yDetection.trustedGeneration(context)
+        if (generation == null) {
+            finishWithError(callback, CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+                localized(R.string.biometriccompat_behavior_error_accessibility))
+            return
         }
-        val qualityIssue = sample.qualityIssue()
+        val captureUptimeMs = capture.captureUptimeMs
+        if (captureUptimeMs == null) {
+            finishWithError(
+                callback,
+                CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
+                localized(R.string.biometriccompat_behavior_error_capture_invalid)
+            )
+            return
+        }
+        val inputDecision = evaluateBehaviorSampleIntegrity(
+            sample, 0L, captureUptimeMs, MAX_INTER_EVENT_GAP_MS, data.source)
+        if (inputDecision != BehaviorInputIntegrityDecision.ACCEPT) {
+            finishWithError(
+                callback,
+                CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
+                localized(R.string.biometriccompat_behavior_error_capture_invalid)
+            )
+            return
+        }
+        val qualityIssue = sample.qualityIssue(data.source)
         val metrics = sample.metrics().toLogString()
         if (qualityIssue != BehaviorQualityIssue.NONE) {
             e("BehaviorBiometricManager.authenticate quality=$qualityIssue metrics=$metrics")
@@ -199,11 +274,13 @@ class BehaviorBiometricManager internal constructor(
             return
         }
 
-        val replayDecision = session.runIfActive {
-            store.checkAndRememberSample(sample, SystemClock.elapsedRealtime(), isEnrollment)
+        val admitted = session.runIfActive {
+            data.samples.all {
+                store.checkAndRememberSample(it, SystemClock.elapsedRealtime(), isEnrollment, data.source) ==
+                    BehaviorReplayDecision.ACCEPT
+            }
         } ?: return
-        if (replayDecision != BehaviorReplayDecision.ACCEPT) {
-            e("BehaviorBiometricManager.authenticate capture=$replayDecision")
+        if (!admitted) {
             finishWithError(callback, CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
                 localized(R.string.biometriccompat_behavior_error_capture_invalid))
             return
@@ -211,7 +288,7 @@ class BehaviorBiometricManager internal constructor(
 
         if (isEnrollment) {
             val tag = try {
-                store.save(capture.tag, sample, session) ?: return
+                store.save(capture.tag, data.samples, data.account, data.source, session) ?: return
             } catch (_: IllegalArgumentException) {
                 // A single externally supplied capture can exceed the bounded storage format.
                 finishWithError(callback, CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
@@ -220,51 +297,21 @@ class BehaviorBiometricManager internal constructor(
             }
             session.runIfActive { resetTemporaryLockoutState(prefs) } ?: return
             e("BehaviorBiometricManager.enroll quality=OK metrics=$metrics")
-            finishWithSuccess(
-                callback,
-                crypto,
-                session,
-                resultHandler,
-                localized(R.string.biometriccompat_behavior_help_enrolled, tag)
-            )
+            onMatched(localized(R.string.biometriccompat_behavior_help_enrolled, tag), null, null)
             return
         }
 
-        var templateCount = 0
-        var bestMatch = TemplateMatch(0f)
-        val score = BehaviorScorer.prepareProbe(sample)
-        store.visitProfiles { _, samples ->
-            if (!session.isActive) return@visitProfiles false
-            templateCount += samples.size
-            val match = matchTemplates(samples, score)
-            if (match.score > bestMatch.score) bestMatch = match
-            true
-        }
+        val references = store.references(data.account, data.source, sample.mode)
         if (!session.isActive) return
-        if (templateCount == 0) {
-            e("BehaviorBiometricManager.authenticate mode=${sample.mode} templates=0")
-            finishWithError(
-                callback,
-                CUSTOM_BIOMETRIC_ERROR_NO_BIOMETRIC,
-                localized(R.string.biometriccompat_behavior_help_not_registered)
-            )
+        if (references.isEmpty()) {
+            finishWithError(callback, CUSTOM_BIOMETRIC_ERROR_NO_BIOMETRIC,
+                localized(R.string.biometriccompat_behavior_help_not_registered))
             return
         }
-
-        val threshold = thresholdFor(sample.mode)
-        e(
-            "BehaviorBiometricManager.authenticate templates=$templateCount " +
-                "score=${bestMatch.score} threshold=$threshold metrics=$metrics"
-        )
-        if (bestMatch.score >= threshold) {
+        val score = BehaviorMatcher.score(references, sample, data.source)
+        if (BehaviorMatcher.matches(score, sample, data.source)) {
             session.runIfActive { resetTemporaryLockoutState(prefs) } ?: return
-            finishWithSuccess(
-                callback,
-                crypto,
-                session,
-                resultHandler,
-                localized(R.string.biometriccompat_behavior_help_accepted)
-            )
+            onMatched(localized(R.string.biometriccompat_behavior_help_accepted), generation, data.source)
         } else {
             val updatedLockout = session.runIfActive {
                 recordFailedAttempt(prefs, LOCKOUT_POLICY)
@@ -280,33 +327,6 @@ class BehaviorBiometricManager internal constructor(
                     localized(R.string.biometriccompat_behavior_help_not_matched)
                 )
             }
-        }
-    }
-
-    private fun matchTemplates(
-        enrolledSamples: List<BehaviorSample>,
-        score: (BehaviorSample) -> BehaviorScore
-    ): TemplateMatch {
-        val scores = enrolledSamples
-            .map(score)
-            .filter { it.reason == BehaviorScoreReason.OK || it.total > 0f }
-            .map { it.total }
-            .sortedDescending()
-        if (scores.isEmpty()) return TemplateMatch(0f)
-
-        val topScores = scores.take(TOP_K_TEMPLATES)
-        val weighted = topScores.withIndex().sumOf { (index, score) ->
-            score.toDouble() * (TOP_K_TEMPLATES - index)
-        }
-        val weight = topScores.indices.sumOf { TOP_K_TEMPLATES - it }.toDouble()
-        return TemplateMatch((weighted / weight).toFloat())
-    }
-
-    private fun thresholdFor(mode: BehaviorMode): Float {
-        return when (mode) {
-            BehaviorMode.TYPING -> TYPING_MATCH_THRESHOLD
-            BehaviorMode.SIGNATURE -> SIGNATURE_MATCH_THRESHOLD
-            BehaviorMode.COMBINED -> COMBINED_MATCH_THRESHOLD
         }
     }
 
@@ -336,23 +356,13 @@ class BehaviorBiometricManager internal constructor(
         }
     }
 
-    private fun finishWithSuccess(
-        callback: AuthenticationCallback,
-        crypto: CryptoObject?,
-        session: SoftwareBiometricWorkSession,
-        resultHandler: Handler,
-        helpMessage: CharSequence
-    ) {
-        resultHandler.postDelayed({
-            if (!session.isActive) return@postDelayed
-            if (BiometricPromptCompat.hasDetectedRuntimeHooks()) {
-                finishWithError(callback, CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
-                    localized(R.string.biometriccompat_behavior_help_unavailable))
-            } else {
-                callback.onAuthenticationHelp(CUSTOM_BIOMETRIC_ACQUIRED_GOOD, helpMessage)
-                callback.onAuthenticationSucceeded(AuthenticationResult(crypto))
-            }
-        }, RESULT_DELAY_MS)
+    private fun deliveryError(generation: Long?, source: BehaviorSource?): CharSequence? = when {
+        generation != null && generation != A11yDetection.settingsGeneration ->
+            localized(R.string.biometriccompat_behavior_error_accessibility)
+        BiometricPromptCompat.hasDetectedRuntimeHooks() ||
+            source != null && !BehaviorInputDevices.read(context).supports(source) ->
+            localized(R.string.biometriccompat_behavior_help_unavailable)
+        else -> null
     }
 
     private fun finishWithError(
@@ -383,10 +393,6 @@ class BehaviorBiometricManager internal constructor(
         const val IS_ENROLLMENT_KEY = "is_enrollment"
         const val ENROLLMENT_TAG_KEY = "enrollment_tag"
         const val LOCKOUT_STORAGE_NAME = "behavior_lockout"
-        const val TYPING_MATCH_THRESHOLD = 0.84f
-        const val SIGNATURE_MATCH_THRESHOLD = 0.80f
-        const val COMBINED_MATCH_THRESHOLD = 0.83f
-        const val TOP_K_TEMPLATES = 3
         const val RESULT_DELAY_MS = 500L
         const val MAX_INTER_EVENT_GAP_MS = 2_000L
 
@@ -397,7 +403,3 @@ class BehaviorBiometricManager internal constructor(
         )
     }
 }
-
-private data class TemplateMatch(
-    val score: Float
-)

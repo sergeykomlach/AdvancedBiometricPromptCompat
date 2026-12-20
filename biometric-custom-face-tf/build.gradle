@@ -38,6 +38,7 @@ dependencies {
     implementation libs.androidx.appcompat
     implementation libs.material
     implementation libs.face.detection
+    implementation libs.droiduvc
     implementation libs.litert
     implementation libs.litert.gpu
     testImplementation libs.junit

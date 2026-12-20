@@ -23,6 +23,7 @@ android {
         //targetSdkPreview targetSDK
         targetSdkVersion targetSDK
         multiDexEnabled true
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     namespace 'dev.skomlach.common'
@@ -56,6 +57,8 @@ dependencies {
     implementation libs.material
     testImplementation libs.junit
     testImplementation libs.robolectric
+    androidTestImplementation libs.junit
+    androidTestImplementation libs.androidx.test.runner
 }
 // Keep the original JSON records and their ordering. A bucket is only a shortlist:
 // the same runtime parser resolves collisions, aliases and ambiguous model codes.

@@ -2,9 +2,9 @@
 
 Use behavior as a supplemental local risk signal. It is not an independently attested
 identity assertion, an Android Class 3 authenticator or biometric-bound crypto.
-Thresholds remain uncalibrated against representative FAR/FRR/PAD datasets. Keep the
+Exploratory thresholds require validation on representative Android FAR/FRR/PAD datasets. Keep the
 default `BiometricTrustPolicy()` for normal use; ANY/ALL evaluate admitted primary
-providers. Explicit compatibility/behavior-only opt-in is a lower-assurance choice.
+providers. The legacy behavior-only flag no longer grants authority.
 Strict UI capture and opaque handles do not raise the provider's security profile.
 
 ## Instrumented processes
@@ -47,14 +47,24 @@ removes its sample. Expired abandoned entries are purged on the next capture.
 Close bindings on screen destruction/auth completion. Recreation cancels ownerless
 capture; controller, nonce and raw input are not serialized as Fragment arguments.
 
-The handle is a local bearer capability, not an account/flow-bound or server proof.
+The handle binds the host-supplied account ID, acquisition source and role. The host
+must derive the ID from its own authenticated session and cancel before account changes.
+The handle supplies no server proof or independent proof of the account identity.
 Do not export it through IPC, URLs, analytics or logs. JVM strings/copies cannot be
 reliably zeroized; these changes minimize transport and retention.
 
-Direct raw `BehaviorSample` extras remain a compatibility API. They cannot prove
-event provenance/freshness. Recent replay history is an exact-duplicate throttle,
-not liveness: small trace changes can retain a high similarity score. Default
-supplemental admission is essential for this threat model.
+The manager rejects direct raw samples and unmeasured text sources. The
+controller checks the connected device, input source and event sequence. On
+Android 11+ it requires [system verification](https://developer.android.com/reference/android/hardware/input/InputManager#verifyInputEvent(android.view.InputEvent))
+of key events and both ends of each touch. [Android's input dispatcher](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/services/inputflinger/dispatcher/InputDispatcher.cpp)
+does not sign individual motion updates. Each update must belong to the open
+contact. Android 7–10 has no equivalent system check. Physical keyboards and
+the library's touch keys provide the timing data. Text changes cannot identify
+the origin of input. A matching field is required before submission.
+
+These checks cannot prove human presence or rule out a programmable peripheral,
+privileged automation or a compromised process. Exact replay detection remains
+a separate throttle. Keep behavior supplemental.
 
 ## Enrollment and storage
 
@@ -70,9 +80,13 @@ Limits: 32 profiles; five samples per tag; 262,144 serialized characters per tag
 New enrollment is rejected without evicting existing profiles. Matching can still
 read valid legacy profiles above the count or aggregate storage limit. Remove
 selected profiles explicitly to resume enrollment within the limits. No silent
-destructive migration occurs. Tags identify enrollment records, not accounts:
-authentication currently compares all local tags. Multi-account consumers must
-isolate identity and authorize enrollment/removal at their own authenticated boundary.
+destructive migration occurs. The protected v3 profile envelope holds the exact opaque account ID and capture
+source alongside one complete set of three to five matching samples. Staged tags
+remain owned by the enrollment transaction. Unscoped records require re-enrollment.
+Verification selects one visible profile for the requested account, input source and
+mode. Finger, stylus, built-in keys and physical keyboards have separate sources.
+Legacy raw and external-text records require re-enrollment through a live input.
+See [integration and migration](../../biometric-custom-behavior/README.md).
 
 Protected preferences now use [v3 key/file-bound AEAD and one-way legacy migration](protected-preferences-v3.md).
 The Keystore fence prevents downgrade to legacy after migration. Replay of valid
@@ -108,4 +122,4 @@ of Frida bypasses, OEM touch delivery or matcher accuracy. Before production
 sign-off: run the OnePlus scenarios in [QA.md](../../biometric-custom-behavior/QA.md)
 with a release-equivalent artifact, verify consumer backup/identity policies,
 perform independent device/Frida assessment and measure dataset-based FAR/FRR/PAD
-before considering primary use.
+before using the evidence to inform a risk decision.

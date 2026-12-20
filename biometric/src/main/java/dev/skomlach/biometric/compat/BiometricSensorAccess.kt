@@ -38,6 +38,18 @@ internal enum class SensorCheckStage { DISCOVERY, PREPARATION, CAPTURE }
 
 internal class SensorDenial(val permission: String, val access: SensorAccess)
 
+/** The absence of Camera2 devices says nothing about an independently attached camera. */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+interface DirectCameraProvider {
+    @JvmSynthetic
+    fun hasDirectCamera(): Boolean
+}
+
+@JvmSynthetic
+internal inline fun SensorAccess.forCamera(provider: () -> DirectCameraProvider?): SensorAccess =
+    if (this == SensorAccess.UNAVAILABLE && provider()?.hasDirectCamera() == true)
+        SensorAccess.NO_BLOCK_REPORTED else this
+
 /** One worker pass. Never store these readings in a route, builder or hardware cache. */
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 internal class BiometricSensorAccess(
@@ -57,16 +69,17 @@ internal class BiometricSensorAccess(
         if (module !is SoftwareBiometricModule && module !is Huawei3DFaceUnlockModule) return false
         val runtime = (module as? SoftwareBiometricModule)?.runtime
         val permissions = BiometricManagerCompat.getUsedPermissions(module)
-        return denial(permissions.forInput(runtime) { VoicePcmInput.hasInput(extras) }) != null
+        return denial(permissions.forInput(runtime) { VoicePcmInput.hasInput(extras) }, runtime) != null
     }
 
     @JvmSynthetic
     fun blocksInitialPreparation(runtime: SoftwareBiometricRuntime, hasVoiceInput: Boolean): Boolean =
-        denial(runtime.manager.getPermissions().forInput(runtime) { hasVoiceInput }) != null
+        denial(runtime.manager.getPermissions().forInput(runtime) { hasVoiceInput }, runtime) != null
 
     @JvmSynthetic
     fun denial(route: SelectedBiometricRoute, extras: Bundle? = null): SensorDenial? =
-        if (route.usesAppSensor) denial(route.requiredPermissions(extras)) else null
+        if (route.usesAppSensor) denial(route.requiredPermissions(extras),
+            (route.module as? SoftwareBiometricModule)?.runtime) else null
 
     @JvmSynthetic
     fun blockedPermission(route: SelectedBiometricRoute, extras: Bundle? = null): String? =
@@ -77,12 +90,13 @@ internal class BiometricSensorAccess(
     fun canPrepareDeferred(route: SelectedBiometricRoute, extras: Bundle?): Boolean {
         val permissions = route.requiredPermissions(extras)
         return PermissionUtils.INSTANCE.hasSelfPermissions(permissions) &&
-            (!route.usesAppSensor || denial(permissions) == null)
+            (!route.usesAppSensor || denial(permissions, (route.module as? SoftwareBiometricModule)?.runtime) == null)
     }
 
-    private fun denial(permissions: List<String>): SensorDenial? {
-        if (Manifest.permission.CAMERA in permissions && camera.value.preventsUse()) {
-            return SensorDenial(Manifest.permission.CAMERA, camera.value)
+    private fun denial(permissions: List<String>, runtime: SoftwareBiometricRuntime?): SensorDenial? {
+        if (Manifest.permission.CAMERA in permissions) {
+            val access = camera.value.forCamera { runtime?.manager as? DirectCameraProvider }
+            if (access.preventsUse()) return SensorDenial(Manifest.permission.CAMERA, access)
         }
         if (Manifest.permission.RECORD_AUDIO in permissions && microphone.value.preventsUse()) {
             return SensorDenial(Manifest.permission.RECORD_AUDIO, microphone.value)

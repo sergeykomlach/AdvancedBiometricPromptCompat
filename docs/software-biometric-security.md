@@ -15,6 +15,20 @@ Liveness checks assess the current capture and cannot establish ownership of an 
 If only legacy profiles exist, require another trusted sign-in method before starting setup.
 Never start enrollment automatically after a failed sign-in.
 
+FaceTF prefers a usable Camera2 front camera, then an eligible Camera2 external
+source. If neither is available, a 64-bit process (arm64-v8a or x86_64) can
+use a USB host and a directly attached UVC webcam through DroidUVC. Hardware
+discovery checks the USB video interfaces without opening the device. Preparation
+requires Android CAMERA permission and a separate grant for that USB attachment.
+Capture negotiates an MJPEG or YUYV mode from 640×480 through 1920×1080 at
+1–60 fps. Mount the webcam upright. A missing format, disconnection or denied
+grant ends the attempt. Reconnect the camera and start a new request to retry.
+
+External cameras are compatibility sources. The default `TRUSTED_CAPTURE`
+policy excludes them from authentication. Use `BiometricTrustLevel.COMPATIBILITY`
+only for requests that explicitly accept this lower assurance. A USB grant
+authorizes access to the device and provides no proof of image origin.
+
 Intel 0095 profiles keep their existing format. The older 192-dimensional MobileFaceNet
 templates cannot be converted into 256-dimensional Intel embeddings. FaceTF stores the
 pending cleanup ID with the new template. An enrollment snapshot checks that this exact

@@ -358,6 +358,23 @@ class ProviderAttemptTest {
         assertTrue(sensors.blocksInitialPreparation(other, hasVoiceInput = true))
     }
 
+    @Test fun readerDisconnectedAfterSelectionIsNotStartedAndCanReturn() {
+        val type = BiometricType.BIOMETRIC_FINGERPRINT
+        var connected = true
+        val sdk = manager(type, SoftwareBiometricSecurityProfile.conservativeDefault(type),
+            detected = { connected })
+        val module = SoftwareBiometricModule(BiometricMethod.createCustomModule(555, type),
+            SoftwareBiometricRuntime(555, sdk, null, 0), null, Runnable::run, Runnable::run)
+        assertTrue(module.isHardwarePresent)
+        connected = false
+        module.authenticateWithExtras(null, CancellationSignal(), listener, null, Bundle())
+        assertEquals(listOf("failure:HARDWARE_UNAVAILABLE"), events)
+        connected = true
+        module.authenticateWithExtras(null, CancellationSignal(), listener, null, Bundle())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("failure:HARDWARE_UNAVAILABLE", "started", "success"), events)
+    }
+
     @Test fun singleExternalReaderIsProbedOncePerStateAndCanDisconnectWithinDiscovery() {
         val type = BiometricType.BIOMETRIC_FINGERPRINT
         val key = BiometricModuleKey.software(567, type)
@@ -649,7 +666,7 @@ class ProviderAttemptTest {
         assertEquals(listOf("terminal:INSUFFICIENT_TRUST", "started", "success"), events)
     }
 
-    @Test fun controlledSoftwareFactorsCanAuthorizeByDefaultAndBehaviorRequiresExplicitOptIn() {
+    @Test fun controlledSoftwareFactorsCanAuthorizeButBehaviorRemainsSupplemental() {
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         val behavior = BiometricType.BIOMETRIC_BEHAVIOR
         val fingerprint = BiometricType.BIOMETRIC_FINGERPRINT
@@ -670,6 +687,12 @@ class ProviderAttemptTest {
                         assertFalse(type in builder.getEligibleAuthenticationTypes())
                         builder.setBiometricTrustPolicy(BiometricTrustPolicy(BiometricTrustLevel.COMPATIBILITY,
                             allowBehaviorOnlySuccess = true))
+                        assertFalse(type in builder.getEligibleAuthenticationTypes())
+                        events.clear()
+                        module.authenticateWithExtras(null, CancellationSignal(), listener, null, BundleBuilder.create(builder))
+                        shadowOf(Looper.getMainLooper()).idle()
+                        assertEquals(listOf("terminal:INSUFFICIENT_TRUST"), events)
+                        continue
                     }
                     assertTrue(type.name, type in builder.getEligibleAuthenticationTypes())
                     events.clear()

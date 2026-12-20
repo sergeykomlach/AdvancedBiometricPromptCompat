@@ -9,6 +9,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class VoiceTemplateStoreIdentityTest {
+    @Test fun retainsTheProviderStorageNamespace() {
+        assertEquals("sherpa_onnx_voice_templates", VOICE_TEMPLATE_STORAGE_NAME)
+    }
+
     @Test fun mixedProfileCannotMatchTheLegacyRecordingInPlaceOfTheRequestedPhrase() {
         val preferences = memoryPreferences()
         val writer = VoiceTemplateStore({ preferences }, Engine())

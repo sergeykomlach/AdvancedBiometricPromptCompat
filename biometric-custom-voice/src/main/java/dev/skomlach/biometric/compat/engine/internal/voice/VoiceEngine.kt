@@ -1,5 +1,14 @@
 package dev.skomlach.biometric.compat.engine.internal.voice
 
+import android.content.Context
+import android.content.pm.PackageManager
+
+internal fun Context.hasVoiceInputHardware(): Boolean = try {
+    packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
+} catch (_: RuntimeException) {
+    false
+}
+
 /**
  * Separate interface preserving VoiceEngine's JVM ABI; required for enrollment/authentication.
  * Custom engines must expose

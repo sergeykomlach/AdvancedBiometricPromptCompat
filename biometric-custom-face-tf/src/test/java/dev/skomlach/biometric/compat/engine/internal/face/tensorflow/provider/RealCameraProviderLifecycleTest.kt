@@ -365,6 +365,18 @@ class RealCameraProviderLifecycleTest {
     }
 
     @Test
+    fun usbHostAndFeatureFlagsDoNotProvideACaptureCamera() {
+        val context = RuntimeEnvironment.getApplication()
+        val features = shadowOf(context.packageManager)
+        features.setSystemFeature(PackageManager.FEATURE_USB_HOST, true)
+        features.setSystemFeature(PackageManager.FEATURE_CAMERA_EXTERNAL, true)
+        val provider = RealCameraProvider(context)
+        assertFalse(provider.isHardwareCapabilityAvailable())
+        assertFalse(provider.isHardwareSupported())
+        assertFalse(provider.reportsTrustedCapture())
+    }
+
+    @Test
     fun missingCameraDoesNotCreateOrMaskAStoredLockout() {
         val context = RuntimeEnvironment.getApplication()
         val manager = TensorFlowFaceUnlockManager(context)

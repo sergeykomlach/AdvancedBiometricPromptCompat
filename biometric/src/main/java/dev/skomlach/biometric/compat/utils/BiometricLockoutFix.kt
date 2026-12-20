@@ -51,7 +51,7 @@ object BiometricLockoutFix {
     internal fun lockout(biometricType: BiometricType, isActive: () -> Boolean) {
         val key = TS_PREF + "-" + biometricType.name
         store.record(key, "$key.timer", isActive = isActive,
-            afterReset = { BiometricErrorLockoutPermanentFix.pendingCredentialReset }) {
+            afterReset = { BiometricErrorLockoutPermanentFix.pendingResetId }) {
             TrustedTimeProvider.putTimer(this, key, timeout, storeStart = true)
         }
     }

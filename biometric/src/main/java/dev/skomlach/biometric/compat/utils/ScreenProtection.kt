@@ -34,6 +34,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.core.view.ViewCompat
 import dev.skomlach.biometric.compat.R
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
@@ -292,7 +293,7 @@ object ScreenProtection {
                         val state = view.getTag(R.id.bio_tag_screen_protection_state) as? ProtectedViewState
                             ?: return@forEach
                         // An explicit NO overrides the platform's AUTO inference.
-                        val sensitive = invokeAccessibilityDataSensitiveApiOrNull(supportsAccessibilityDataSensitiveApi()) {
+                        val sensitive = invokeAccessibilityDataSensitiveApiOrNull {
                             view.isAccessibilityDataSensitive
                         }
                         if (sensitive == false) {
@@ -436,11 +437,9 @@ internal class WindowProtectionState {
 private fun supportsAccessibilityDataSensitiveApi(): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
-internal fun <T> invokeAccessibilityDataSensitiveApiOrNull(
-    isSupported: Boolean,
-    apiCall: () -> T
-): T? {
-    if (!isSupported) return null
+@ChecksSdkIntAtLeast(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE, lambda = 0)
+internal fun <T> invokeAccessibilityDataSensitiveApiOrNull(apiCall: () -> T): T? {
+    if (!supportsAccessibilityDataSensitiveApi()) return null
 
     return try {
         apiCall()

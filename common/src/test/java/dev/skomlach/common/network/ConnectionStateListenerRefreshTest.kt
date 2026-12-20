@@ -20,6 +20,16 @@ import org.robolectric.shadows.ShadowNetworkCapabilities
 @Config(sdk = [29])
 class ConnectionStateListenerRefreshTest {
     @Test
+    @Config(sdk = [29, 30])
+    fun allNetworksRequestIncludesVpnAndRestrictedRoutes() {
+        val request = allNetworksRequest()
+        assertFalse(request.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))
+        assertFalse(request.hasCapability(NetworkCapabilities.NET_CAPABILITY_TRUSTED))
+        assertFalse(request.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED))
+        assertFalse(request.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+    }
+
+    @Test
     fun explicitRefreshOnMainReturnsTheNewBoundRouteBeforeCallbacks() {
         val manager = AndroidContext.appContext.getSystemService(ConnectivityManager::class.java)
         val shadow = shadowOf(manager)

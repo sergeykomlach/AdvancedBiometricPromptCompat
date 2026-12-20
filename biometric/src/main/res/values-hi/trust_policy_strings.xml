@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_authentication_trust_required">पुष्टि करने का यह तरीका इस कार्रवाई की सुरक्षा आवश्यकताओं को पूरा नहीं करता है।</string>
+</resources>

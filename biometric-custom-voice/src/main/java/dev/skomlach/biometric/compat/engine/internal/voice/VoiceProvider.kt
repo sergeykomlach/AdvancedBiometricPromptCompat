@@ -5,6 +5,8 @@ import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptFactory
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricProvider
 
+internal const val VOICE_TEMPLATE_STORAGE_NAME = "voice_templates"
+
 class VoiceProvider : SoftwareBiometricProvider() {
     companion object {
         // Historical manager-name hash. Keep this value when renaming or obfuscating classes.

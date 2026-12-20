@@ -216,6 +216,7 @@ object LocaleHelper {
     }
 
     fun onAttach(context: Context): Context {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return context
         return delegate.applyLocale(context, getDefault(context))
     }
 
@@ -253,9 +254,8 @@ object LocaleHelper {
     }
 
     private fun isPerAppLocalesEnabled(context: Context): Boolean {
-        val assetManager = context.assets
         try {
-            val parser = assetManager.openXmlResourceParser("AndroidManifest.xml")
+            val parser = context.assets.openXmlResourceParser("AndroidManifest.xml")
             parser.use {
                 val ANDROID_NS = "http://schemas.android.com/apk/res/android"
                 while (true) {
@@ -278,11 +278,6 @@ object LocaleHelper {
             }
         } catch (_: Throwable) {
             return false
-        } finally {
-            try {
-                assetManager.close()
-            } catch (_: Throwable) {
-            }
         }
     }
 
@@ -290,7 +285,7 @@ object LocaleHelper {
 
         internal fun applyLocale(context: Context, locale: Locale): Context {
             if (!isPerAppLocalesEnabled(context)) return context
-            return if (Build.VERSION.SDK_INT <= 32 && bcp47(context.currentLocale) != bcp47(locale)) {
+            return if (bcp47(context.currentLocale) != bcp47(locale)) {
                 updateLocale(context, locale)
             } else context
         }

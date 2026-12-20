@@ -18,6 +18,9 @@ import com.zkteco.android.biometric.module.fingerprintreader.FingerprintCaptureL
 import com.zkteco.android.biometric.module.fingerprintreader.FingerprintSensor
 import com.zkteco.android.biometric.module.fingerprintreader.ZKFingerService
 import com.zkteco.android.biometric.module.fingerprintreader.exception.FingerprintException
+import com.zkteco.zkfinger.FingerprintService
+import com.zkteco.zkfinger.ZKFingerConfig
+import dalvik.system.BaseDexClassLoader
 
 /**
  * Source-level contract for the optional ZKTeco runtime. Its implementations remain opaque to
@@ -25,6 +28,8 @@ import com.zkteco.android.biometric.module.fingerprintreader.exception.Fingerpri
  */
 internal interface ZkFingerSdkBridge {
     interface Sensor
+
+    fun hasNativeRuntime(): Boolean
 
     fun createSensor(context: Context, device: UsbDevice): Sensor
 
@@ -71,7 +76,7 @@ internal interface ZkFingerSdkBridge {
 
 /**
  * The only class that references ZKTeco types directly. If the consumer omits a vendor JAR or
- * native runtime, the factory catches the linkage failure before it can escape provider loading.
+ * runtime classes, the factory catches the linkage failure before it can escape provider loading.
  */
 private class DirectZkFingerSdkBridge : ZkFingerSdkBridge {
     private companion object {
@@ -88,6 +93,17 @@ private class DirectZkFingerSdkBridge : ZkFingerSdkBridge {
         FingerprintSensor::class.java,
         ZKFingerService::class.java
     )
+
+    override fun hasNativeRuntime(): Boolean = try {
+        // The vendor loads the configured list from FingerprintService, on the SDK's class loader.
+        val loader = FingerprintService::class.java.classLoader as? BaseDexClassLoader
+        loader != null && !ZKFingerConfig.isOnlyCapture() &&
+            hasZkFingerLibraries(ZKFingerConfig.getZKFingerLibName(), loader::findLibrary)
+    } catch (_: LinkageError) {
+        false
+    } catch (_: RuntimeException) {
+        false
+    }
 
     private class DirectSensor(context: Context, parameters: Map<String, Any>) :
         FingerprintSensor(context, TransportType.USB, parameters), ZkFingerSdkBridge.Sensor {
@@ -185,6 +201,13 @@ private class DirectZkFingerSdkBridge : ZkFingerSdkBridge {
     private fun ZkFingerSdkBridge.Sensor.requireDirect(): DirectSensor =
         (this as? DirectSensor) ?: error("ZKFinger sensor belongs to another SDK bridge")
 }
+
+/** Resolve the USB SDK for this process ABI, including its alternative algorithm library. */
+internal fun hasZkFingerLibraries(configured: String?, find: (String) -> String?): Boolean =
+    !configured.isNullOrBlank() &&
+        configured.split(',').all { it.isNotBlank() && find(it) != null } &&
+        find("zksensorcore") != null && find("slkidcap") != null &&
+        (find("zkalg12") != null || find("zkalg") != null)
 
 internal fun safelyCreateZkFingerSdkBridge(
     create: () -> ZkFingerSdkBridge

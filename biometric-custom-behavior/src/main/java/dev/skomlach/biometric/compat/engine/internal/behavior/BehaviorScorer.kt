@@ -23,8 +23,6 @@ enum class BehaviorScoreReason {
 
 object BehaviorScorer {
     private const val RESAMPLED_SIGNATURE_POINTS = 64
-    private const val MIN_TIMING_BASELINE_MS = 35.0
-    private const val MAX_TIMING_RATIO = 4.0
     private const val SIGNATURE_REJECT_DISTANCE = 0.42
 
     fun score(enrolled: BehaviorSample, probe: BehaviorSample): Float {
@@ -36,16 +34,14 @@ object BehaviorScorer {
     }
 
     internal fun prepareProbe(probe: BehaviorSample): (BehaviorSample) -> BehaviorScore {
-        val typing by lazy(LazyThreadSafetyMode.NONE) { typingFeatures(probe) }
         val signature by lazy(LazyThreadSafetyMode.NONE) { resampleByPathLength(probe.strokePoints) }
         val normalized by lazy(LazyThreadSafetyMode.NONE) { normalize(signature) }
-        return { enrolled -> scorePrepared(enrolled, probe, { typing }, { signature to normalized }) }
+        return { enrolled -> scorePrepared(enrolled, probe) { signature to normalized } }
     }
 
     private fun scorePrepared(
         enrolled: BehaviorSample,
         probe: BehaviorSample,
-        probeTyping: () -> List<Double>,
         probeSignature: () -> Pair<List<BehaviorPoint>, List<BehaviorPoint>>
     ): BehaviorScore {
         if (enrolled.mode != probe.mode) {
@@ -61,7 +57,7 @@ object BehaviorScorer {
 
         val score = when (enrolled.mode) {
             BehaviorMode.TYPING -> {
-                val typing = typingScore(enrolled, probeTyping())
+                val typing = BehaviorMatcher.typingScore(listOf(enrolled), probe, external = false)
                 BehaviorScore(typing, typing = typing)
             }
             BehaviorMode.SIGNATURE -> {
@@ -69,9 +65,9 @@ object BehaviorScorer {
                 BehaviorScore(signature, signature = signature)
             }
             BehaviorMode.COMBINED -> {
-                val typing = typingScore(enrolled, probeTyping())
+                val typing = BehaviorMatcher.typingScore(listOf(enrolled), probe, external = false)
                 val signature = signatureScore(enrolled, probeSignature())
-                if (typing <= 0f || signature <= 0f) {
+                if (!BehaviorMatcher.meetsFloors(typing, signature, probe.keyDownTimesMs.size, external = false)) {
                     BehaviorScore(
                         0f,
                         typing = typing,
@@ -90,32 +86,10 @@ object BehaviorScorer {
         return score.copy(total = score.total.coerceIn(0f, 1f))
     }
 
-    private fun typingScore(enrolled: BehaviorSample, probeFeatures: List<Double>): Float {
-        val enrolledFeatures = typingFeatures(enrolled)
-        if (enrolledFeatures.isEmpty() || enrolledFeatures.size != probeFeatures.size) return 0f
-
-        val normalizedDistance = enrolledFeatures.indices.sumOf { index ->
-            val baseline = max(MIN_TIMING_BASELINE_MS, abs(enrolledFeatures[index]))
-            min(MAX_TIMING_RATIO, abs(enrolledFeatures[index] - probeFeatures[index]) / baseline)
-        } / enrolledFeatures.size
-        return (1.0 - (normalizedDistance / MAX_TIMING_RATIO)).toFloat()
-    }
-
-    private fun typingFeatures(sample: BehaviorSample): List<Double> {
-        val downs = sample.keyDownTimesMs
-        val ups = sample.keyUpTimesMs
-        if (downs.size < 3 || downs.size != ups.size) return emptyList()
-
-        val result = ArrayList<Double>(downs.size * 5)
-        for (index in downs.indices) {
-            result.add((ups[index] - downs[index]).toDouble())
-            if (index == 0) continue
-            result.add((downs[index] - downs[index - 1]).toDouble())
-            result.add((downs[index] - ups[index - 1]).toDouble())
-            result.add((ups[index] - ups[index - 1]).toDouble())
-            result.add((ups[index] - downs[index - 1]).toDouble())
-        }
-        return result
+    internal fun signatureScores(references: List<BehaviorSample>, probe: BehaviorSample): List<Float> {
+        val path = resampleByPathLength(probe.strokePoints)
+        val prepared = path to normalize(path)
+        return references.map { signatureScore(it, prepared) }
     }
 
     private fun signatureScore(
@@ -127,7 +101,7 @@ object BehaviorScorer {
         val enrolledPoints = normalize(enrolledResampled)
         if (enrolledPoints.isEmpty() || probePoints.isEmpty()) return 0f
 
-        val distance = dynamicTimeWarpingDistance(enrolledPoints, probePoints)
+        val distance = dynamicTimeWarpingDistance(enrolledPoints, probePoints, distance = ::pointDistance)
         val dtwScore = (1.0 - min(1.0, distance / SIGNATURE_REJECT_DISTANCE)).toFloat()
         val shapeScore = signatureGlobalScore(enrolledResampled, probeResampled)
         return ((dtwScore * 0.78f) + (shapeScore * 0.22f)).coerceIn(0f, 1f)
@@ -168,7 +142,7 @@ object BehaviorScorer {
             }
             val a = points[previousIndex]
             val b = points[sourceIndex]
-            result.add(interpolate(a, b, ratio))
+            result.add(interpolate(a, b, ratio, points.first().timestampMs))
         }
         return result
     }
@@ -199,11 +173,12 @@ object BehaviorScorer {
         }
     }
 
-    private fun dynamicTimeWarpingDistance(
-        enrolled: List<BehaviorPoint>,
-        probe: List<BehaviorPoint>
+    internal inline fun <T> dynamicTimeWarpingDistance(
+        enrolled: List<T>,
+        probe: List<T>,
+        window: Int = max(8, max(enrolled.size, probe.size) / 4),
+        distance: (T, T) -> Double
     ): Double {
-        val window = max(8, max(enrolled.size, probe.size) / 4)
         var previous = DoubleArray(probe.size + 1) { Double.POSITIVE_INFINITY }
         var current = DoubleArray(probe.size + 1) { Double.POSITIVE_INFINITY }
         previous[0] = 0.0
@@ -213,7 +188,7 @@ object BehaviorScorer {
             val start = max(1, i - window)
             val end = min(probe.size, i + window)
             for (j in start..end) {
-                val cost = pointDistance(enrolled[i - 1], probe[j - 1])
+                val cost = distance(enrolled[i - 1], probe[j - 1])
                 current[j] = cost + min(previous[j], min(current[j - 1], previous[j - 1]))
             }
             val swap = previous
@@ -290,11 +265,12 @@ object BehaviorScorer {
         return min(1.0, abs(left - right).toDouble())
     }
 
-    private fun interpolate(a: BehaviorPoint, b: BehaviorPoint, ratio: Float): BehaviorPoint {
+    private fun interpolate(a: BehaviorPoint, b: BehaviorPoint, ratio: Float, originMs: Long): BehaviorPoint {
         return BehaviorPoint(
             x = a.x + (b.x - a.x) * ratio,
             y = a.y + (b.y - a.y) * ratio,
-            timestampMs = (a.timestampMs + (b.timestampMs - a.timestampMs) * ratio).toLong(),
+            // Keep the absolute clock out of Float arithmetic, which loses millisecond precision.
+            timestampMs = ((a.timestampMs - originMs) + (b.timestampMs - a.timestampMs) * ratio).toLong(),
             pressure = interpolateNullable(a.pressure, b.pressure, ratio),
             size = interpolateNullable(a.size, b.size, ratio),
             strokeId = a.strokeId

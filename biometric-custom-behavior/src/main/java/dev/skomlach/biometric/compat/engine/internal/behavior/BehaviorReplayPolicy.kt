@@ -55,9 +55,10 @@ internal class BehaviorReplayHistory(
     @Synchronized fun checkAndRemember(
         sample: BehaviorSample,
         nowMs: Long,
-        isEnrollment: Boolean
+        isEnrollment: Boolean,
+        source: BehaviorSource? = null
     ): BehaviorReplayDecision {
-        if (sample.qualityIssue() != BehaviorQualityIssue.NONE || nowMs < 0L || recent.values.any { it > nowMs }) {
+        if (sample.qualityIssue(source) != BehaviorQualityIssue.NONE || nowMs < 0L || recent.values.any { it > nowMs }) {
             return BehaviorReplayDecision.REJECT_INVALID_SAMPLE
         }
         recent.entries.removeAll { nowMs - it.value >= freshnessWindowMs }

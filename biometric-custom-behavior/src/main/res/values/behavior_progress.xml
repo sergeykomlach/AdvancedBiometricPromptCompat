@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_behavior_step" translatable="false">%1$s (%2$d/%3$d)</string>
+</resources>

@@ -2,7 +2,10 @@ package dev.skomlach.biometric.compat.engine.internal.behavior
 
 import android.os.Build
 import android.content.Context
+import android.text.Editable
 import android.text.InputType
+import android.text.method.KeyListener
+import android.view.KeyEvent
 import android.text.method.TextKeyListener
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -13,7 +16,11 @@ import android.widget.Filterable
 import android.widget.TextView
 
 /** Temporary input configuration; never changes caller text or its input class/variation. */
-internal class BehaviorTypingInputPolicy(private val view: TextView) : AutoCloseable {
+internal class BehaviorTypingInputPolicy(
+    private val view: TextView,
+    private val captureKey: ((KeyEvent) -> Boolean)? = null
+) : AutoCloseable {
+    private val originalShowIme = view.showSoftInputOnFocus
     private val originalType = view.inputType
     private val originalIme = view.imeOptions
     private val originalListener = view.keyListener
@@ -45,6 +52,16 @@ internal class BehaviorTypingInputPolicy(private val view: TextView) : AutoClose
         val captureType = if (text) (originalType and
             (InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE).inv()) or
             InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS else originalType
+        if (captureKey != null) {
+            // Preserve the host's OnKeyListener. An IME text commit supplies no physical key pair.
+            val listener = view.keyListener ?: TextKeyListener.getInstance()
+            view.keyListener = object : KeyListener by listener {
+                override fun onKeyDown(view: View, text: Editable, keyCode: Int, event: KeyEvent) = captureKey(event)
+                override fun onKeyUp(view: View, text: Editable, keyCode: Int, event: KeyEvent) = captureKey(event)
+                override fun onKeyOther(view: View, text: Editable, event: KeyEvent) = captureKey(event)
+            }
+            view.showSoftInputOnFocus = false
+        }
         view.setRawInputType(captureType)
         restoreInteractionFlags()
         if (Build.VERSION.SDK_INT >= 26) {
@@ -60,6 +77,7 @@ internal class BehaviorTypingInputPolicy(private val view: TextView) : AutoClose
         if (closed) return
         closed = true
         view.keyListener = originalListener
+        if (captureKey != null) view.showSoftInputOnFocus = originalShowIme
         view.setRawInputType(originalType)
         view.imeOptions = originalIme
         view.isSaveEnabled = originalSaveEnabled

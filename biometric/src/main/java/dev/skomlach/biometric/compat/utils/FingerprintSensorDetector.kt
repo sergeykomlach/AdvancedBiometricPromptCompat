@@ -51,8 +51,11 @@ internal object FingerprintSensorDetector {
                         if (nestedId == 0) false else res.obtainTypedArray(nestedId).let { inner ->
                             try {
                                 inner.length() == 4 && inner.getString(0) != null &&
-                                    (1..3).all { inner.peekValue(it)?.type in TypedValue.TYPE_FIRST_INT..TypedValue.TYPE_LAST_INT } &&
-                                    inner.getInt(1, -1) >= 0 && inner.getInt(2, -1) >= 0 && inner.getInt(3, 0) > 0
+                                    (1..3).all { index ->
+                                        val value = inner.peekValue(index)
+                                        value != null && value.type in TypedValue.TYPE_FIRST_INT..TypedValue.TYPE_LAST_INT &&
+                                            value.data >= (if (index == 3) 1 else 0)
+                                    }
                             } finally { inner.recycle() }
                         }
                     }

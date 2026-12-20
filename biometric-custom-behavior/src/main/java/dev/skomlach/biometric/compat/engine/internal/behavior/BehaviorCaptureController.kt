@@ -11,11 +11,8 @@ import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.content.res.ColorStateList
 import android.util.TypedValue
-import android.os.Build
 import android.os.SystemClock
-import android.text.Editable
 import android.text.InputType
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -29,11 +26,14 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.content.ContextCompat
 import dev.skomlach.biometric.compat.BiometricPromptCompat
+import dev.skomlach.biometric.compat.readOwnedAuthStatusWithDeadline
 import dev.skomlach.biometric.compat.R as BiometricR
 import dev.skomlach.biometric.custom.behavior.R
 import dev.skomlach.biometric.compat.utils.ScreenProtection
+import dev.skomlach.biometric.compat.utils.isTouchObscured
 import dev.skomlach.common.protection.A11yDetection
 import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.translate.LocalizationHelper
@@ -59,6 +59,7 @@ internal class BehaviorCaptureController(
     private val onInputError: ((CharSequence) -> Unit)? = null,
     private val dispatchBackground: (Runnable) -> Unit = ExecutorHelper::startOnBackground,
     private val dispatchMain: (Runnable) -> Unit = ExecutorHelper::post,
+    private val sources: Collection<BehaviorSource> = BehaviorSource.entries,
     private val onReady: () -> Unit
 ) {
     private var prepared = false
@@ -72,13 +73,16 @@ internal class BehaviorCaptureController(
     private lateinit var hintText: TextView
     private lateinit var errorText: TextView
     private var typingKeyboard: View? = null
+    private var signatureLabel: TextView? = null
     private var ownsTypingView = false
     private var externalSignatureContainer: ViewGroup? = null
-    private var textWatcher: TextWatcher? = null
+    private var inputSession: BehaviorInputSession? = null
+    private val typed = StringBuilder()
+    private var updatingModes = false
     private var overlayView: View? = null
     private var mirroredHostAction: Button? = null
     private var typingPolicy: BehaviorTypingInputPolicy? = null
-    private var sessionToken: BehaviorCaptureSessionToken? = null
+    @Volatile private var sessionToken: BehaviorCaptureSessionToken? = null
     private var accessibilityPending = false
     private var accessibilityGeneration: Long? = null
     private var submissionPending = false
@@ -88,20 +92,35 @@ internal class BehaviorCaptureController(
     private var canceled = false
     private var disposed = false
     private var consumerMode: BehaviorMode? = null
+    private var onInputReady: (() -> Unit)? = null
+    private val account = BehaviorAccount.read(builder.getExtras())
+    private var enrollmentBatch: BehaviorCaptureData? = null
+    private var stylus: Boolean? = null
+    internal val collectedSamples: Int
+        get() = if (prepared && enroll) BehaviorMatcher.REQUIRED else enrollmentBatch?.samples?.size ?: 0
     private val inputOwner = Any()
     private var ownedInputKeys = emptyList<Any>()
 
-    internal fun installConsumer(mode: BehaviorMode) {
+    internal fun installConsumer(mode: BehaviorMode, keyboardContainer: ViewGroup?, onInputReady: (() -> Unit)? = null) {
         check(!disposed && consumerMode == null)
         require(mode == BehaviorMode.SIGNATURE || builder.getBehaviorTypingView() != null)
         require(mode == BehaviorMode.TYPING || builder.getBehaviorSignatureContainer() != null)
+        require(keyboardContainer == null || mode != BehaviorMode.SIGNATURE &&
+            keyboardContainer !== builder.getBehaviorSignatureContainer())
         consumerMode = mode
-        prepareInputs(rootView.context)
+        this.onInputReady = onInputReady
+        prepareInputs(rootView.context, keyboardContainer)
+        if (keyboardContainer != null) {
+            val keys = createTypingKeyboard(keyboardContainer.context)
+            typingKeyboard = keys
+            protectOverlayView(keys)
+            keyboardContainer.addView(keys, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
         startCaptureSession()
     }
 
     internal fun submitConsumer(): Boolean {
-        if (!disposed && consumerMode != null) prepareExtras(synchronous = true)
+        if (!disposed && consumerMode != null) prepareExtras(synchronous = onInputReady == null)
         return prepared
     }
 
@@ -145,12 +164,10 @@ internal class BehaviorCaptureController(
     }
 
     private fun disposeCapture() {
-        textWatcher?.let { phraseInput.removeTextChangedListener(it) }
-        textWatcher = null
-        if (ownsTypingView) {
-            phraseInput.setOnKeyListener(null)
-        }
+        enrollmentBatch = null
         hideOverlay()
+        if (consumerMode != null) typingKeyboard?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        typingKeyboard = null
         inputProtection.forEach { state ->
             state.view.filterTouchesWhenObscured = state.originalFilter
             if (state.acquiredProtection) ScreenProtection.applyProtectionInView(state.view, false)
@@ -174,21 +191,22 @@ internal class BehaviorCaptureController(
         }
     }
 
-    private fun prepareInputs(context: android.content.Context) {
+    private fun prepareInputs(context: Context, keyboardContainer: ViewGroup? = null) {
         val keys = (listOf<Any>(builder) + listOfNotNull(
-            builder.getBehaviorTypingView(), builder.getBehaviorSignatureContainer())).distinct()
+            builder.getBehaviorTypingView(), builder.getBehaviorSignatureContainer(), keyboardContainer)).distinct()
         check(CaptureInputOwnership.acquire(keys, inputOwner)) { "Behavior input is already being captured" }
         ownedInputKeys = keys
         phraseInput = builder.getBehaviorTypingView() ?: EditText(context).apply {
             hint = localized(R.string.biometriccompat_behavior_phrase_hint)
             isSingleLine = true
             inputType = InputType.TYPE_NULL
-            isFocusable = false
+            isFocusableInTouchMode = true
             ownsTypingView = true
         }
-        typingPolicy = BehaviorTypingInputPolicy(phraseInput)
-        protectInput(phraseInput)
-        attachTypingCapture(phraseInput)
+        if (consumerMode != BehaviorMode.SIGNATURE) {
+            typingPolicy = BehaviorTypingInputPolicy(phraseInput, ::captureHardwareKey)
+            protectInput(phraseInput)
+        }
 
         externalSignatureContainer = builder.getBehaviorSignatureContainer()
         externalSignatureContainer?.let {
@@ -198,6 +216,7 @@ internal class BehaviorCaptureController(
             context = externalSignatureContainer?.context ?: context,
             lineColor = ContextCompat.getColor(context, R.color.material_deep_teal_500),
             acceptsTouch = { selectedMode() != BehaviorMode.TYPING && acceptCaptureTouch(it) },
+            acceptsTool = ::acceptSignatureTool,
             acceptsPoints = { count ->
                 if (count > (MAX_CAPTURED_POINT_FLOATS - points.size) / BehaviorSample.POINT_STRIDE) {
                     invalidateCapture()
@@ -227,9 +246,39 @@ internal class BehaviorCaptureController(
         )
     }
 
-    private fun startCaptureSession() {
+    private fun acceptSignatureTool(event: MotionEvent): Boolean {
+        if (inputSession?.acceptTouch(event, null) != true) return false
+        val pen = when (event.getToolType(0)) {
+            MotionEvent.TOOL_TYPE_STYLUS -> true
+            MotionEvent.TOOL_TYPE_FINGER -> false
+            else -> return false
+        }
+        if (stylus != null && stylus != pen) return false
+        stylus = pen
+        return true
+    }
+
+    private fun sourceFor(mode: BehaviorMode): BehaviorSource? {
+        val hardware = inputSession?.hardwareTyping == true
+        if (mode == BehaviorMode.TYPING) return if (hardware) BehaviorSource.HARDWARE else BehaviorSource.KEYS
+        val pen = stylus ?: return null
+        return when {
+            mode == BehaviorMode.SIGNATURE -> if (pen) BehaviorSource.STYLUS else BehaviorSource.FINGER
+            hardware -> if (pen) BehaviorSource.HARDWARE_STYLUS else BehaviorSource.HARDWARE_FINGER
+            else -> if (pen) BehaviorSource.KEYS_STYLUS else BehaviorSource.KEYS_FINGER
+        }
+    }
+
+    private fun startCaptureSession(batch: BehaviorCaptureData? = null) {
         if (disposed || canceled) return
         BehaviorCaptureSessionRegistry.invalidate(sessionToken)
+        enrollmentBatch = batch
+        if (enroll && ::actionButton.isInitialized) {
+            actionButton.text = rootView.context.getString(R.string.biometriccompat_behavior_step,
+                localized(R.string.biometriccompat_behavior_action_enroll), collectedSamples + 1, BehaviorMatcher.REQUIRED)
+            actionButton.contentDescription = actionButton.text
+            actionButton.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         resetCapturedSample()
         clearInputError()
         val token = BehaviorCaptureSessionRegistry.start(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis())
@@ -238,27 +287,78 @@ internal class BehaviorCaptureController(
         accessibilityGeneration = null
         submissionPending = false
         if (!runtimeCaptureAllowed()) return
-        if (!isStrictBuiltInCapture()) return
+        val session = BehaviorInputSession(rootView.context, token.startedAtUptimeMs, sources)
+        inputSession = session
+        if (consumerMode == null) refreshModes(session)
+        else typingKeyboard?.visibility = if (session.offersTouchKeys(selectedMode())) View.VISIBLE else View.GONE
+        if (!session.supports(selectedMode(), typingKeyboard != null)) {
+            rejectUnavailableInput()
+            return
+        }
         accessibilityPending = true
         val context = rootView.context.applicationContext
-        dispatchBackground(Runnable {
-            val generation = A11yDetection.settingsGeneration
-            val trusted = isCaptureAccessibilityTrusted(context)
-            dispatchMain(Runnable {
-                if (disposed || sessionToken !== token) return@Runnable
-                accessibilityPending = false
-                if (!trusted || generation != A11yDetection.settingsGeneration) {
-                    rejectCaptureForAccessibility()
-                } else {
-                    accessibilityGeneration = generation
-                }
-            })
-        })
+        checkCapture(token, synchronous = consumerMode != null && onInputReady == null,
+            read = { A11yDetection.trustedGeneration(context) }
+        ) { generation ->
+            accessibilityPending = false
+            if (generation == null || generation != A11yDetection.settingsGeneration) {
+                rejectCaptureForAccessibility()
+            } else {
+                accessibilityGeneration = generation
+                onInputReady?.invoke()
+            }
+        }
     }
 
-    private fun isCaptureAccessibilityTrusted(context: Context): Boolean =
-        evaluateBehaviorAccessibility(strict = true, hasUntrustedService = !A11yDetection.shouldWeTrustA11y(context)) ==
-            BehaviorAccessibilityDecision.ALLOW
+    private fun <T> checkCapture(
+        token: BehaviorCaptureSessionToken,
+        synchronous: Boolean,
+        read: () -> T,
+        deliver: (T) -> Unit
+    ) {
+        if (synchronous) {
+            deliver(read())
+            return
+        }
+        readOwnedAuthStatusWithDeadline(dispatchBackground, dispatchMain,
+            { ExecutorHelper.postDelayed(it, 5_000L) }, ExecutorHelper::removeCallbacks,
+            { sessionToken === token && !disposed }, read
+        ) { result ->
+            result.fold(deliver) { error ->
+                accessibilityPending = false
+                submissionPending = false
+                invalidateCapture()
+                showInputError(localized(if (error is java.util.concurrent.TimeoutException)
+                    R.string.biometriccompat_behavior_help_timeout else R.string.biometriccompat_behavior_help_unavailable))
+            }
+        }
+    }
+
+    private fun rejectUnavailableInput() {
+        invalidateCapture()
+        if (::actionButton.isInitialized) actionButton.isEnabled = false
+        showInputError(localized(R.string.biometriccompat_behavior_help_unavailable))
+    }
+
+    private fun refreshModes(session: BehaviorInputSession) {
+        updatingModes = true
+        val typing = session.supports(BehaviorMode.TYPING, touchKeys = true)
+        val signature = session.supports(BehaviorMode.SIGNATURE, touchKeys = true)
+        val combined = session.supports(BehaviorMode.COMBINED, touchKeys = true)
+        modeGroup.findViewById<View>(MODE_TYPING_ID).isEnabled = typing
+        modeGroup.findViewById<View>(MODE_SIGNATURE_ID).isEnabled = signature
+        modeGroup.findViewById<View>(MODE_COMBINED_ID).isEnabled = combined
+        if (!session.supports(selectedMode(), touchKeys = true)) {
+            when {
+                typing -> modeGroup.check(MODE_TYPING_ID)
+                signature -> modeGroup.check(MODE_SIGNATURE_ID)
+                combined -> modeGroup.check(MODE_COMBINED_ID)
+                else -> modeGroup.clearCheck()
+            }
+        }
+        updatingModes = false
+        updateModeVisibility()
+    }
 
     private fun rejectCaptureForAccessibility() {
         invalidateCapture()
@@ -288,7 +388,12 @@ internal class BehaviorCaptureController(
                 text = localized(R.string.biometriccompat_behavior_mode_combined)
             })
             check(MODE_COMBINED_ID)
-            setOnCheckedChangeListener { _, _ -> updateModeVisibility() }
+            setOnCheckedChangeListener { _, _ ->
+                if (updatingModes) return@setOnCheckedChangeListener
+                // A queued verification owns the previous mode and its sealed sample.
+                if ((enroll || submissionPending) && !captureInvalidated) startCaptureSession()
+                updateModeVisibility()
+            }
         }
         val checked = intArrayOf(android.R.attr.state_checked)
         for (index in 0 until modeGroup.childCount) {
@@ -350,16 +455,17 @@ internal class BehaviorCaptureController(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ))
-                typingKeyboard = createTypingKeyboard(context).also {
-                    addView(it, LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ))
-                }
+            }
+            typingKeyboard = createTypingKeyboard(context).also {
+                addView(it, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
             }
             if (builder.getBehaviorSignatureContainer() == null) {
                 (signaturePad.parent as? ViewGroup)?.removeView(signaturePad)
                 addView(TextView(context).apply {
+                    signatureLabel = this
                     text = localized(R.string.biometriccompat_behavior_signature_label)
                     gravity = Gravity.CENTER
                     setTextColor(ContextCompat.getColor(context, R.color.textColor))
@@ -473,57 +579,61 @@ internal class BehaviorCaptureController(
     }
 
     private fun clearCapturedData() {
+        stylus = null
+        inputSession = null
+        typed.clear()
         keyDowns.clear()
         keyUps.clear()
         points.clear()
-        if (::signaturePad.isInitialized) {
-            signaturePad.clear()
-        }
+        if (::signaturePad.isInitialized) signaturePad.clear()
         if (ownsTypingView && ::phraseInput.isInitialized) {
             phraseInput.text = ""
         }
     }
 
-    private fun attachTypingCapture(view: TextView) {
-        if (ownsTypingView) {
-            view.setOnKeyListener { _, eventKeyCode, event ->
-                if (!runtimeCaptureAllowed()) return@setOnKeyListener false
-                val token = sessionToken ?: return@setOnKeyListener false
-                if (eventKeyCode == KeyEvent.KEYCODE_UNKNOWN) {
-                    return@setOnKeyListener false
-                }
-                when (event.action) {
-                    KeyEvent.ACTION_DOWN -> keyDowns.add(token.relativeUptime(event.eventTime))
-                    KeyEvent.ACTION_UP -> keyUps.add(token.relativeUptime(event.eventTime))
-                }
-                false
-            }
-            return
+    private fun captureHardwareKey(event: KeyEvent): Boolean {
+        if (selectedMode() == BehaviorMode.SIGNATURE) return false
+        val delete = event.keyCode == KeyEvent.KEYCODE_DEL
+        if (event.action !in KeyEvent.ACTION_DOWN..KeyEvent.ACTION_UP || event.keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+            if (!captureInvalidated && !prepared && sessionToken != null) interruptCapture()
+            return true
         }
-        textWatcher = object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (!runtimeCaptureAllowed()) return
-                if (count > 0 && keyDowns.size < MAX_CAPTURED_TYPING_EVENTS) {
-                    val token = sessionToken ?: return
-                    val nowMs = token.relativeUptime(SystemClock.uptimeMillis())
-                    keyDowns.add((nowMs - TEXT_EVENT_DWELL_MS).coerceAtLeast(0L))
-                    keyUps.add(nowMs)
-                }
-            }
-            override fun afterTextChanged(s: Editable?) = Unit
-        }.also {
-            view.addTextChangedListener(it)
+        val char = event.unicodeChar
+        if (!delete && (char !in 32..0xffff || char.toChar().isISOControl())) return false
+        if (!runtimeCaptureAllowed() || captureInvalidated || prepared) return true
+        val token = sessionToken ?: return true
+        if (SystemClock.elapsedRealtime() - token.startedAtMs > MAX_CAPTURE_DURATION_MS) {
+            invalidateCapture()
+            showInputError(localized(R.string.biometriccompat_behavior_help_timeout))
+            return true
         }
+        val index = inputSession?.keySlot(event, keyDowns.size)
+        if (index == null || event.isCtrlPressed || event.isMetaPressed) {
+            interruptCapture()
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (delete) {
+                if (keyUps.any { it < 0 }) interruptCapture() else removeLastTypedCharacter()
+            } else {
+                appendTypedCharacter(char.toChar().toString(), event.eventTime, null)
+            }
+        } else if (!delete) {
+            if (index !in keyUps.indices || keyUps[index] >= 0) interruptCapture()
+            else keyUps[index] = token.relativeUptime(event.eventTime)
+        }
+        return true
     }
 
     private fun updateModeVisibility() {
         val mode = selectedMode()
         if (ownsTypingView) {
             phraseInput.visibility = if (mode != BehaviorMode.SIGNATURE) View.VISIBLE else View.GONE
-            typingKeyboard?.visibility = if (mode != BehaviorMode.SIGNATURE) View.VISIBLE else View.GONE
         }
+        typingKeyboard?.visibility = if (inputSession?.offersTouchKeys(mode) == true)
+            View.VISIBLE else View.GONE
         signaturePad.visibility = if (mode != BehaviorMode.TYPING) View.VISIBLE else View.GONE
+        signatureLabel?.visibility = signaturePad.visibility
         hintText.text = when (mode) {
             BehaviorMode.TYPING -> localized(R.string.biometriccompat_behavior_hint_typing)
             BehaviorMode.SIGNATURE -> localized(R.string.biometriccompat_behavior_hint_signature)
@@ -544,7 +654,7 @@ internal class BehaviorCaptureController(
                     row.forEach { key ->
                         addView(createKeyButton(context, key), LinearLayout.LayoutParams(
                             0,
-                            (42 * density).toInt(),
+                            (48 * density).toInt(),
                             if (key == KEY_SPACE) 2f else 1f
                         ).apply {
                             leftMargin = (2 * density).toInt()
@@ -562,10 +672,8 @@ internal class BehaviorCaptureController(
     }
 
     private fun createKeyButton(context: android.content.Context, key: String): TextView {
-        var downTime: Long? = null
-        var downNonce: Long? = null
         val density = context.resources.displayMetrics.density
-        return object : TextView(context) {
+        return object : AppCompatTextView(context) {
             override fun onFilterTouchEventForSecurity(event: MotionEvent): Boolean =
                 acceptCaptureTouch(event) && super.onFilterTouchEventForSecurity(event)
         }.apply {
@@ -580,63 +688,58 @@ internal class BehaviorCaptureController(
             background = ContextCompat.getDrawable(context, R.drawable.biometric_capture_surface_bg)
             filterTouchesWhenObscured = true
             setOnTouchListener { _, event ->
-                if (!acceptCaptureTouch(event)) return@setOnTouchListener true
+                if (selectedMode() == BehaviorMode.SIGNATURE || !acceptCaptureTouch(event)) return@setOnTouchListener true
+                if (inputSession?.acceptTouch(event, key) != true) {
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    interruptCapture()
+                    return@setOnTouchListener true
+                }
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downTime = event.eventTime
-                        downNonce = sessionToken?.nonce
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                        true
-                    }
+                    MotionEvent.ACTION_DOWN -> parent?.requestDisallowInterceptTouchEvent(true)
                     MotionEvent.ACTION_UP -> {
                         parent?.requestDisallowInterceptTouchEvent(false)
-                        val down = downTime
-                        downTime = null
-                        if (down == null || downNonce != sessionToken?.nonce) {
-                            interruptCapture()
-                            return@setOnTouchListener true
-                        }
-                        if (key == KEY_BACKSPACE) {
-                            removeLastTypedCharacter()
-                        } else {
-                            appendTypedCharacter(key, down, event.eventTime)
-                        }
-                        true
+                        if (key == KEY_BACKSPACE) removeLastTypedCharacter()
+                        else appendTypedCharacter(key, event.downTime, event.eventTime)
                     }
-                    MotionEvent.ACTION_CANCEL -> {
-                        downTime = null
-                        parent?.requestDisallowInterceptTouchEvent(false)
-                        interruptCapture()
-                        true
-                    }
-                    else -> true
                 }
+                true
             }
         }
     }
 
-    private fun appendTypedCharacter(key: String, downTime: Long, upTime: Long) {
+    private fun appendTypedCharacter(key: String, downTime: Long, upTime: Long?) {
         val token = sessionToken ?: return
-        if (phraseInput.text?.length ?: 0 >= MAX_CAPTURED_TYPING_CHARS ||
+        if (!typed.contentEquals(phraseInput.text)) {
+            interruptCapture()
+            return
+        }
+        if (typed.length >= MAX_CAPTURED_TYPING_CHARS ||
             keyDowns.size >= MAX_CAPTURED_TYPING_EVENTS
         ) {
+            invalidateCapture()
             showInputError(localized(R.string.biometriccompat_behavior_error_phrase_too_long))
             return
         }
-        phraseInput.append(if (key == KEY_SPACE) " " else key)
+        typed.append(key)
         keyDowns.add(token.relativeUptime(downTime))
-        keyUps.add(token.relativeUptime(upTime))
+        keyUps.add(upTime?.let(token::relativeUptime) ?: -1L)
+        phraseInput.append(key)
     }
 
     private fun removeLastTypedCharacter() {
-        val current = phraseInput.text?.toString().orEmpty()
-        if (current.isEmpty()) return
-        phraseInput.text = current.dropLast(1)
-        if (keyDowns.isNotEmpty()) keyDowns.removeAt(keyDowns.lastIndex)
-        if (keyUps.isNotEmpty()) keyUps.removeAt(keyUps.lastIndex)
+        if (!typed.contentEquals(phraseInput.text)) {
+            interruptCapture()
+            return
+        }
+        if (typed.isEmpty()) return
+        typed.deleteCharAt(typed.lastIndex)
+        keyDowns.removeAt(keyDowns.lastIndex)
+        keyUps.removeAt(keyUps.lastIndex)
+        phraseInput.text = typed.toString()
     }
 
     private fun invalidateCapture() {
+        enrollmentBatch = null
         captureInvalidated = true
         BehaviorCaptureSessionRegistry.invalidate(sessionToken)
         sessionToken = null
@@ -645,13 +748,13 @@ internal class BehaviorCaptureController(
 
     private fun interruptCapture() {
         invalidateCapture()
-        if (::errorText.isInitialized) showInputError(localized(R.string.biometriccompat_behavior_error_capture_invalid))
+        showInputError(localized(R.string.biometriccompat_behavior_error_capture_invalid))
     }
 
     private fun acceptCaptureTouch(event: MotionEvent, requireActive: Boolean = true): Boolean {
-        if (!event.isTrustedBehaviorTouch()) {
+        if (isTouchObscured(event)) {
             invalidateCapture()
-            if (::errorText.isInitialized) showInputError(localized(R.string.biometriccompat_behavior_error_touch_obscured))
+            showInputError(localized(R.string.biometriccompat_behavior_error_touch_obscured))
             return false
         }
         if (event.pointerCount != 1) {
@@ -698,7 +801,13 @@ internal class BehaviorCaptureController(
     private fun prepareExtras(synchronous: Boolean = false) {
         if (prepared || captureInvalidated || !runtimeCaptureAllowed()) return
         val mode = selectedMode()
-        val phrase = phraseInput.text?.toString().orEmpty()
+        if (inputSession?.complete != true ||
+            mode != BehaviorMode.SIGNATURE && !typed.contentEquals(phraseInput.text)
+        ) {
+            interruptCapture()
+            return
+        }
+        val phrase = typed.toString()
         val token = sessionToken ?: return
         val nowMs = SystemClock.elapsedRealtime()
         when (evaluateBehaviorCaptureSession(
@@ -717,10 +826,6 @@ internal class BehaviorCaptureController(
             BehaviorCaptureSessionDecision.ALREADY_SUBMITTED,
             BehaviorCaptureSessionDecision.INVALID_TOKEN -> return
         }
-        if (phrase.length > MAX_CAPTURED_TYPING_CHARS) {
-            showInputError(localized(R.string.biometriccompat_behavior_error_phrase_too_long))
-            return
-        }
         val hasTyping = phrase.trim().length >= MIN_TYPING_CHARS &&
             keyDowns.size >= MIN_TYPING_EVENTS &&
             keyDowns.size == keyUps.size
@@ -733,43 +838,67 @@ internal class BehaviorCaptureController(
             showInputError(localized(R.string.biometriccompat_behavior_error_need_signature))
             return
         }
+        val source = sourceFor(mode)
+        val batch = enrollmentBatch
+        if (source == null || (batch != null && batch.source != source) ||
+            BehaviorAccount.read(builder.getExtras()) != account) {
+            interruptCapture()
+            return
+        }
+        if (source !in sources) {
+            invalidateCapture()
+            showInputError(localized(R.string.biometriccompat_behavior_help_not_registered))
+            return
+        }
+        if (inputSession?.stillConnected(mode, source) != true) {
+            rejectUnavailableInput()
+            return
+        }
         submissionPending = true
         val downs = keyDowns.toList()
         val ups = keyUps.toList()
         val strokeData = points.toFloatArray()
         val latestEvent = token.relativeUptime(SystemClock.uptimeMillis())
         val existingExtras = builder.getExtras()
-        val strictContext = rootView.context.applicationContext.takeIf { isStrictBuiltInCapture() }
+        val captureContext = rootView.context.applicationContext
         val generation = accessibilityGeneration
-        val work = Runnable {
-            val accessibilityTrusted = strictContext == null ||
-                (generation == A11yDetection.settingsGeneration && isCaptureAccessibilityTrusted(strictContext))
-            val extras = if (accessibilityTrusted) runCatching {
+        val enrolling = enroll
+        checkCapture(token, synchronous, read = {
+            val trusted = generation != null && generation == A11yDetection.trustedGeneration(captureContext)
+            val extras = if (trusted) runCatching {
                 val sample = BehaviorSample(mode, phrase.trim(), downs, ups, decodeCapturedPoints(strokeData))
                     .normalizedForMode()
-                val decision = evaluateBehaviorSampleIntegrity(sample, 0L, latestEvent, MAX_INTER_EVENT_GAP_MS)
+                val decision = evaluateBehaviorSampleIntegrity(sample, 0L, latestEvent, MAX_INTER_EVENT_GAP_MS, source)
                 if (decision == BehaviorInputIntegrityDecision.ACCEPT) {
-                    sealBehaviorExtras(existingExtras, sample, enroll, token, SystemClock.elapsedRealtime())
+                    sealBehaviorExtras(existingExtras, sample, enrolling, token, SystemClock.elapsedRealtime(),
+                        source, batch?.samples.orEmpty())
                 } else null
             }.getOrNull() else null
             strokeData.fill(0f)
-            val publish = Runnable {
-                if (disposed || sessionToken !== token) return@Runnable
-                submissionPending = false
-                if (!runtimeCaptureAllowed()) return@Runnable
-                when {
-                    !accessibilityTrusted -> rejectCaptureForAccessibility()
-                    extras == null -> showInputError(localized(R.string.biometriccompat_behavior_error_capture_invalid))
-                    else -> publishSample(token, extras)
+            trusted to extras
+        }) { (trusted, extras) ->
+            submissionPending = false
+            if (!runtimeCaptureAllowed()) return@checkCapture
+            when {
+                !trusted -> rejectCaptureForAccessibility()
+                !synchronous && inputSession?.stillConnected(mode, source) != true -> rejectUnavailableInput()
+                BehaviorAccount.read(builder.getExtras()) != account -> interruptCapture()
+                extras == null -> {
+                    if (enroll) startCaptureSession(batch)
+                    showInputError(localized(R.string.biometriccompat_behavior_error_capture_invalid))
                 }
+                enroll && collectedSamples + 1 < BehaviorMatcher.REQUIRED -> {
+                    val partial = BehaviorCaptureSessionRegistry.consumeCapture(
+                        token.nonce, SystemClock.elapsedRealtime(), true)
+                    if (partial == null) interruptCapture() else startCaptureSession(partial)
+                }
+                else -> publishSample(token, extras)
             }
-            if (synchronous) publish.run() else dispatchMain(publish)
         }
-        // Consumer submit returns the validation result and delivers onReady before returning.
-        if (synchronous) work.run() else dispatchBackground(work)
     }
 
     private fun publishSample(token: BehaviorCaptureSessionToken, extras: Bundle) {
+        enrollmentBatch = null
         prepared = true
         submittedNonce = token.nonce
         builder.setExtras(extras)
@@ -779,19 +908,6 @@ internal class BehaviorCaptureController(
         hideOverlay(invalidateSession = false)
         onReady()
     }
-
-    private fun decodeCapturedPoints(values: FloatArray): List<BehaviorPoint> =
-        List(values.size / BehaviorSample.POINT_STRIDE) { point ->
-            val offset = point * BehaviorSample.POINT_STRIDE
-            BehaviorPoint(
-                x = values[offset],
-                y = values[offset + 1],
-                timestampMs = values[offset + 2].toLong(),
-                pressure = values[offset + 3].takeIf { it >= 0f },
-                size = values[offset + 4].takeIf { it >= 0f },
-                strokeId = values[offset + 5].toInt()
-            )
-        }
 
     private fun showInputError(message: CharSequence) {
         if (::errorText.isInitialized) {
@@ -822,6 +938,7 @@ internal class BehaviorCaptureController(
         context: android.content.Context,
         lineColor: Int,
         private val acceptsTouch: (MotionEvent) -> Boolean,
+        private val acceptsTool: (MotionEvent) -> Boolean,
         private val acceptsPoints: (Int) -> Boolean,
         private val onPoint: (Float, Float, Long, Float, Float, Int) -> Unit,
         private val onInvalidated: () -> Unit
@@ -854,6 +971,10 @@ internal class BehaviorCaptureController(
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if (!acceptsTouch(event)) return true
+            if (!acceptsTool(event)) {
+                onInvalidated()
+                return true
+            }
             // Admit a whole motion batch before drawing it, including historical stylus samples.
             val recordsPoints = event.actionMasked == MotionEvent.ACTION_DOWN ||
                 event.actionMasked == MotionEvent.ACTION_MOVE
@@ -910,7 +1031,6 @@ internal class BehaviorCaptureController(
         const val MAX_CAPTURED_SIGNATURE_POINTS = 2048
         const val MAX_CAPTURED_POINT_FLOATS =
             MAX_CAPTURED_SIGNATURE_POINTS * BehaviorSample.POINT_STRIDE
-        const val TEXT_EVENT_DWELL_MS = 60L
         const val MAX_CAPTURE_DURATION_MS = 30_000L
         const val MAX_INTER_EVENT_GAP_MS = 2_000L
         const val MIN_TYPING_CHARS = 5
@@ -938,9 +1058,15 @@ internal class BehaviorCaptureController(
     }
 }
 
-private fun MotionEvent.isTrustedBehaviorTouch(): Boolean {
-    val obscured = flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED != 0
-    val partiallyObscured = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-        flags and MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED != 0
-    return !obscured && !partiallyObscured
-}
+private fun decodeCapturedPoints(values: FloatArray): List<BehaviorPoint> =
+    List(values.size / BehaviorSample.POINT_STRIDE) { point ->
+        val offset = point * BehaviorSample.POINT_STRIDE
+        BehaviorPoint(
+            x = values[offset],
+            y = values[offset + 1],
+            timestampMs = values[offset + 2].toLong(),
+            pressure = values[offset + 3].takeIf { it >= 0f },
+            size = values[offset + 4].takeIf { it >= 0f },
+            strokeId = values[offset + 5].toInt()
+        )
+    }

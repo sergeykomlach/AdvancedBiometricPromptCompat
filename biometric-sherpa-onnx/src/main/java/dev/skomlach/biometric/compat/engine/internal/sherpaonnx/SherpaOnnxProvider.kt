@@ -7,6 +7,8 @@ import dev.skomlach.biometric.compat.custom.SoftwareBiometricProvider
 import dev.skomlach.biometric.compat.custom.withRuntimeCleanup
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 
+internal const val VOICE_TEMPLATE_STORAGE_NAME = "sherpa_onnx_voice_templates"
+
 /**
  * Atomic voice provider backed by a locally supplied sherpa-onnx runtime and
  * speaker-embedding model. The manager, capture flow, prompt, storage and

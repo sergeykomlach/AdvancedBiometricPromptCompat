@@ -77,7 +77,7 @@ object BiometricCryptoObjectHelper {
         lock.lock()
         try {
             val cipher = when (purpose.purpose) {
-                BiometricCryptographyPurpose.ENCRYPT -> getCipherForEncryption(name)
+                BiometricCryptographyPurpose.ENCRYPT -> biometricDelegate.biometricEncryptionCipher(name)
                 BiometricCryptographyPurpose.DECRYPT ->
                     biometricDelegate.getInitializedCipherForDecryption(name, true, purpose.initVector)
                 else -> throw IllegalArgumentException("Unsupported cryptography purpose")
@@ -89,20 +89,13 @@ object BiometricCryptoObjectHelper {
         } catch (error: IllegalArgumentException) {
             throw error
         } catch (error: Exception) {
+            if (keyFailure(error) == KeyFailure.STRONGBOX_UNAVAILABLE) {
+                throw BiometricCryptoException("StrongBox is unavailable for this biometric operation", error)
+            }
             throw BiometricCryptoException(error)
         } finally {
             lock.unlock()
         }
-    }
-
-    private fun getCipherForEncryption(name: String) = try {
-        biometricDelegate.getInitializedCipherForEncryption(name, true)
-    } catch (error: Throwable) {
-        // Only a permanently invalidated auth key may be replaced for new encryption.
-        // Provider outages, locked devices and storage failures must preserve existing keys.
-        if (!isPermanentlyInvalidatedKey(error)) throw error
-        biometricDelegate.deleteKey(name)
-        biometricDelegate.getInitializedCipherForEncryption(name, true)
     }
 
     /** Prepare an operation-local cipher without changing routing or holding the biometric key lock. */

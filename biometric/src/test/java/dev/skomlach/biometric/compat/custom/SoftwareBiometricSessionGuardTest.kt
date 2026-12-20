@@ -37,6 +37,20 @@ class SoftwareBiometricSessionGuardTest {
     }
 
     @Test
+    fun captureBindingRejectsStaleAndTerminalOwnersAndResetsForNewRequests() {
+        val guard = SoftwareBiometricSessionGuard()
+        val first = guard.start()
+        assertTrue(guard.bindCaptureSource(first, "camera-a"))
+        assertTrue(guard.bindCaptureSource(first, "camera-a"))
+        assertFalse(guard.bindCaptureSource(first, "camera-b"))
+        val next = guard.start()
+        assertFalse(guard.bindCaptureSource(first, "camera-a"))
+        assertTrue(guard.bindCaptureSource(next, "camera-b"))
+        assertTrue(guard.tryTerminate(next, SoftwareBiometricTerminalState.CANCELLED))
+        assertFalse(guard.bindCaptureSource(next, "camera-b"))
+    }
+
+    @Test
     fun timeoutIsTerminal() {
         val guard = SoftwareBiometricSessionGuard()
         val session = guard.start()

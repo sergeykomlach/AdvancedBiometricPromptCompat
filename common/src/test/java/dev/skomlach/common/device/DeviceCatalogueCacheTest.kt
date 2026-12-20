@@ -83,6 +83,23 @@ class DeviceCatalogueCacheTest {
     }
 
     @Test
+    fun unavailableClockDefersEvenTheFirstRefreshAndAllowsRecovery() = runBlocking {
+        val prefs = AndroidContext.appContext.getSharedPreferences("clock-recovery", Context.MODE_PRIVATE)
+        val stamp = "timestampCacheV${DataProviders.CACHE_FORMAT_VERSION}"
+        val refresh = DeviceCacheRefresh()
+        var checks = 0
+        val operations = listOf(suspend { checks++; true })
+        assertNull(refresh.startIfDue(prefs, this, operations, now = { null }))
+        assertEquals(0, checks)
+        assertFalse(prefs.contains(stamp))
+
+        val times = listOf(1_000L, 1_500L).iterator()
+        refresh.startIfDue(prefs, this, operations, now = { times.next() })?.join()
+        assertEquals(1, checks)
+        assertEquals(1_500L, prefs.getLong(stamp, 0L))
+    }
+
+    @Test
     fun refreshStampFromPreviousBundleCannotSuppressTheFirstFreshCheck() = runBlocking {
         val prefs = AndroidContext.appContext.getSharedPreferences("catalogue-upgrade", Context.MODE_PRIVATE)
         val stamp = "timestampCacheV${DataProviders.CACHE_FORMAT_VERSION}"

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_authentication_trust_required">이 인증 방법은 이 작업에 필요한 보안 요구사항을 충족하지 않습니다.</string>
+</resources>

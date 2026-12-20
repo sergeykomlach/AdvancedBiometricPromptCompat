@@ -38,9 +38,8 @@ internal object AuthenticationTrustContext {
 
     fun permits(bundle: Bundle?, profile: SoftwareBiometricSecurityProfile, trustedCapture: Boolean): Boolean {
         if (bundle == null || listOf(FLOOR, BEHAVIOR, SUPPLEMENTAL, ENROLLMENT).none(bundle::containsKey)) {
-            // Preserve the lower-level LegacyBiometric API's existing contract. Builder flows
-            // always carry a canonical context and cannot use this compatibility entry.
-            return true
+            // A legacy request without an explicit supplemental stage cannot carry advisory evidence.
+            return profile.biometricType != BiometricType.BIOMETRIC_BEHAVIOR
         }
         return try {
             if (listOf(FLOOR, BEHAVIOR, SUPPLEMENTAL, ENROLLMENT).any { !bundle.containsKey(it) }) return false

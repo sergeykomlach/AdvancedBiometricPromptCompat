@@ -17,6 +17,8 @@
  *   limitations under the License.
  */
 
+@file:JvmSynthetic
+
 package dev.skomlach.common.contextprovider
 
 import android.app.Activity
@@ -34,24 +36,10 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
 object AndroidContext {
-    private val currentApplicationMethod: Method? by lazy {
-        runCatching {
-            Class.forName("android.app.ActivityThread")
-                .getMethod("currentApplication")
-        }.getOrNull()
-    }
-    private val initialApplicationMethod: Method? by lazy {
-        runCatching {
-            Class.forName("android.app.AppGlobals")
-                .getMethod("getInitialApplication")
-        }.getOrNull()
-    }
-
     private val resumedActivities = ResumedActivityState<Activity>()
-    val resumedActivityLiveData = MutableLiveData<Activity?>()
+    private val resumedActivityMutableLiveData = MutableLiveData<Activity?>()
     private val configurationRelay = AtomicReference<Configuration?>(null)
     private val configurationMutableLiveData = MutableLiveData<Unit>(null)
-    val configurationLiveData = configurationMutableLiveData
 
     private val componentCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
@@ -92,13 +80,19 @@ object AndroidContext {
     private var componentCallbacksRegistered = false
     private var activityCallbacksRegistered = false
     private val applicationReference = ApplicationReference(
-        resolve = ::getApplicationContext,
+        resolve = platformApplicationLookup(),
         onAvailable = ::registerApplicationCallbacks,
         onError = { LogCat.logException(it, "AndroidContext") }
     )
 
     val activity: Activity?
-        get() = resumedActivities.current
+        get() = withApplicationCallbacks { resumedActivities.current }
+
+    val resumedActivityLiveData: MutableLiveData<Activity?>
+        get() = withApplicationCallbacks { resumedActivityMutableLiveData }
+
+    val configurationLiveData: MutableLiveData<Unit>
+        get() = withApplicationCallbacks { configurationMutableLiveData }
 
     var appConfiguration: Configuration? = null
         get() = configurationRelay.get() ?: appContext.resources.configuration
@@ -107,6 +101,11 @@ object AndroidContext {
     var systemConfiguration: Configuration? = null
         get() = Resources.getSystem().configuration
         private set
+
+    @JvmSynthetic
+    internal fun attachApplication(application: Application) {
+        applicationReference.getOrNull(application)
+    }
 
     val appInstance: Application?
         get() = applicationReference.getOrNull()
@@ -120,12 +119,11 @@ object AndroidContext {
     val systemLocale: Locale
         get() = LocaleHelper.systemLocale(appContext)
 
-    private fun getApplicationContext(): Application? {
-        return runCatching {
-            currentApplicationMethod?.invoke(null) as? Application
-        }.getOrNull() ?: runCatching {
-            initialApplicationMethod?.invoke(null) as? Application
-        }.getOrNull()
+    private inline fun <T> withApplicationCallbacks(read: () -> T): T {
+        // A lifecycle property can be the first access in a process without Startup.
+        // Keep the observable available even if Application is not ready yet.
+        applicationReference.getOrNull()
+        return read()
     }
 
     private fun registerApplicationCallbacks(application: Application) {
@@ -160,14 +158,30 @@ object AndroidContext {
         // Application delivers lifecycle callbacks on Main. Publish synchronously so a
         // rapid resume/pause cannot leave LiveData holding an already paused Activity.
         val current = resumedActivities.current
-        if (resumedActivityLiveData.value !== current) {
-            resumedActivityLiveData.value = current
+        if (resumedActivityMutableLiveData.value !== current) {
+            resumedActivityMutableLiveData.value = current
         }
     }
+}
 
-    init {
-        // A very early access must not poison this singleton if Application is not ready yet.
-        // appContext/appInstance will retry discovery on the next access.
-        appInstance?.let { LogCat.logError("Pkg ${it.packageName}") }
+/** Last resort for processes where no Application has been supplied. */
+@JvmSynthetic
+internal fun platformApplicationLookup(
+    findCurrentApplication: () -> Method = {
+        Class.forName("android.app.ActivityThread").getMethod("currentApplication")
     }
+): () -> Application? {
+    val currentApplicationMethod: Method? by lazy {
+        runCatching(findCurrentApplication).getOrNull()
+    }
+    val initialApplicationMethod: Method? by lazy {
+        runCatching {
+            Class.forName("android.app.AppGlobals").getMethod("getInitialApplication")
+        }.getOrNull()
+    }
+
+    fun invoke(method: Method?): Application? =
+        runCatching { method?.invoke(null) as? Application }.getOrNull()
+
+    return { invoke(currentApplicationMethod) ?: invoke(initialApplicationMethod) }
 }

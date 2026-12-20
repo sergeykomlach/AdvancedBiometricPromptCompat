@@ -23,6 +23,7 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.net.Uri
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
+import dev.skomlach.common.contextprovider.AndroidContextInitializer
 import dev.skomlach.common.device.DeviceInfo
 import dev.skomlach.common.device.DeviceInfoManager
 import dev.skomlach.common.logging.LogCat
@@ -34,6 +35,7 @@ import kotlinx.coroutines.launch
 class BiometricInitProvider : ContentProvider() {
 
     override fun onCreate(): Boolean {
+        context?.let { AndroidContextInitializer().create(it) }
         DeviceInfoManager.getDeviceInfo(object :
             DeviceInfoManager.OnDeviceInfoListener {
             override fun onReady(deviceInfo: DeviceInfo?) {

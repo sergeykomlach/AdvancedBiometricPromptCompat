@@ -38,6 +38,7 @@ import dev.skomlach.biometric.compat.impl.silentAuthTypes
 import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
 import dev.skomlach.biometric.compat.utils.CheckBiometricUI
 import dev.skomlach.biometric.compat.utils.HardwareAccessImpl
+import dev.skomlach.biometric.compat.utils.SensorAccess
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.compat.utils.hardware.SystemFaceEnrollment
 import dev.skomlach.biometric.compat.utils.hardware.isPlatformFingerprintUnavailable
@@ -436,11 +437,18 @@ object BiometricManagerCompat {
         api: BiometricAuthRequest,
         ignoreCameraCheck: Boolean
     ): BiometricAuthState {
-        val checkCamera = !ignoreCameraCheck && requiresAppCamera(api)
+        val camera = if (!lockedOut && !ignoreCameraCheck && requiresAppCamera(api)) {
+            SensorPrivacyCheck.cameraAvailability(includeBusy = true).forCamera {
+                if (api.type != BiometricType.BIOMETRIC_FACE && api.type != BiometricType.BIOMETRIC_ANY) return@forCamera null
+                val module = LegacyBiometric.getSelectedBiometricModule(
+                    BiometricType.BIOMETRIC_FACE, api.provider, enroll = true)
+                (module as? SoftwareBiometricModule)?.manager as? DirectCameraProvider
+            }
+        } else null
         return copy(
             hardwareDetected = hardwareDetected && biometricAppSetting.enabled(AndroidContext.appContext) != false,
             // A reversible camera restriction must not trigger permanent-lockout recovery.
-            lockedOut = lockedOut || (checkCamera && SensorPrivacyCheck.isCameraUnavailable(includeBusy = true))
+            lockedOut = lockedOut || camera?.unavailable == true || camera == SensorAccess.BUSY
         )
     }
 

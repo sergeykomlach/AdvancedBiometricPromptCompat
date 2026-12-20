@@ -62,6 +62,7 @@ private const val HINT_SUPPORTS_DARK_TEXT = 1 shl 0
  */
 private const val HINT_SUPPORTS_DARK_THEME = 1 shl 1
 private val wallpaperColorHintsMethod: Method? by lazy {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return@lazy null
     runCatching {
         WallpaperColors::class.java.getMethod("getColorHints").apply {
             isAccessible = true

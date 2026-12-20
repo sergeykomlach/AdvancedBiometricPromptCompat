@@ -29,7 +29,7 @@ Silent requests cannot use this microphone route. Caller-supplied PCM for authen
 an explicit `BiometricTrustPolicy(BiometricTrustLevel.COMPATIBILITY)`. Precomputed embeddings
 are rejected even at that level.
 
-## Behavior is supplemental by default
+## Behavior is supplemental only
 
 The current behavior provider accepts compatibility input and cannot meet the default authentication floor. It may still collect an advisory signal. Neither its match nor mismatch/timeout/unavailability authorizes or vetoes the primary operation.
 
@@ -53,20 +53,9 @@ For `ALL` authentication, `AUTO` prefers an eligible sensor-specific hardware ad
 available. If a required factor can only use the platform prompt, authentication fails with
 `UNSUPPORTED_AUTHENTICATION_TYPE` because the platform result carries no sensor identity.
 
-## Explicit behavior authorization
-
-For a deliberately lower-assurance operation, both the role and floor must permit behavior:
-
-```kotlin
-builder.setBiometricTrustPolicy(
-    BiometricTrustPolicy(
-        minimumTrust = BiometricTrustLevel.COMPATIBILITY,
-        allowBehaviorOnlySuccess = true
-    )
-)
-```
-
-Setting only `allowBehaviorOnlySuccess=true` does not lower `TRUSTED_CAPTURE`. With both options, behavior is an authentication factor: ANY may finish on its success; ALL also requires it. Lowering the floor alone does not promote supplemental behavior to an authenticator.
+The legacy `allowBehaviorOnlySuccess` property is retained for ABI compatibility.
+Behavior cannot authorize at any trust floor, including COMPATIBILITY.
+Supply a stable account ID as described in the [Behavior integration guide](../../biometric-custom-behavior/README.md).
 
 ## Lifetime and enforcement
 
@@ -75,6 +64,6 @@ Setting only `allowBehaviorOnlySuccess=true` does not lower `TRUSTED_CAPTURE`. W
 - The actual software manager is checked before invoking its SDK and again before delivering success.
 - Canonical policy, enrollment and supplemental-role fields overwrite caller and prepared-provider extras. A private request snapshot of trust fields survives retries and cannot be modified through the extras passed to the SDK.
 - The role comes from the immutable admitted-factor set; a formerly admitted behavior factor cannot downgrade its capture and relabel itself supplemental to bypass the floor.
-- The existing low-level `LegacyBiometric` entry point without a Builder operation context keeps its previous contract. This Builder policy is not a global process-wide policy.
+- The existing low-level `LegacyBiometric` entry point without a Builder operation context rejects Behavior and keeps its previous contract for other providers. This Builder policy is not a global process-wide policy.
 
-No existing `AuthenticationResult` constructor/copy fields were changed. The supplemental callback is optional. Applications that relied on raw compatibility software or behavior-only authentication must opt into the corresponding policy explicitly.
+No existing `AuthenticationResult` constructor/copy fields were changed. The supplemental callback is optional. Applications that used behavior-only authentication must provide a primary route.

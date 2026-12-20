@@ -32,21 +32,22 @@ import kotlin.concurrent.withLock
 object BiometricErrorLockoutPermanentFix {
     private const val TS_PREF = "user_unlock_device"
     private const val PENDING_RESET = "pending_provider_reset"
-    private const val PENDING_CREDENTIAL_RESET = "pending_credential_reset"
+    // Keep the persisted key for compatibility with pending credential resets.
+    private const val PENDING_RESET_ID = "pending_credential_reset"
+    private const val BOOT_RESET_PREFIX = "boot:"
     private val preferences = getPreferences("BiometricCompat_ErrorLockoutPermanentFix")
     private val store = BiometricLockoutPreferences(preferences)
     private val resetLock = ReentrantLock()
     private val processId by lazy { UUID.randomUUID().toString() }
 
-    internal val pendingCredentialReset: String?
-        get() = preferences.getString(PENDING_CREDENTIAL_RESET, null)
+    internal val pendingResetId: String?
+        get() = preferences.getString(PENDING_RESET_ID, null)
 
-    private fun bootId(): String {
-        val boot = runCatching {
-            Settings.Global.getInt(AndroidContext.appContext.contentResolver, Settings.Global.BOOT_COUNT)
-        }.getOrNull()
-        return boot?.takeIf { it >= 0 }?.toString() ?: processId
-    }
+    private fun bootCount(): Int? = runCatching {
+        Settings.Global.getInt(AndroidContext.appContext.contentResolver, Settings.Global.BOOT_COUNT)
+    }.getOrNull()?.takeIf { it >= 0 }
+
+    private fun bootId(): String = bootCount()?.toString() ?: processId
 
     fun setBiometricSensorPermanentlyLocked(type: BiometricType) {
         setBiometricSensorPermanentlyLocked(type) { true }
@@ -55,7 +56,7 @@ object BiometricErrorLockoutPermanentFix {
     internal fun setBiometricSensorPermanentlyLocked(type: BiometricType, isActive: () -> Boolean) {
         val key = TS_PREF + "-" + type.name
         val uptimeKey = "$key-uptime"
-        store.record(key, uptimeKey, isActive = isActive, afterReset = { pendingCredentialReset }) {
+        store.record(key, uptimeKey, isActive = isActive, afterReset = { pendingResetId }) {
             putBoolean(key, false)
             putLong(uptimeKey, SystemClock.uptimeMillis())
         }
@@ -69,7 +70,7 @@ object BiometricErrorLockoutPermanentFix {
     }
 
     fun resetBiometricSensorPermanentlyLocked() = resetLock.withLock {
-        resetLocked(afterBoot = false, credentialId = "${bootId()}:${UUID.randomUUID()}") { true }
+        resetLocked(afterBoot = false, operationId = "${bootId()}:${UUID.randomUUID()}") { true }
     }
 
     internal fun resetBiometricSensorPermanentlyLocked(isActive: () -> Boolean) {
@@ -80,43 +81,60 @@ object BiometricErrorLockoutPermanentFix {
 
     // BOOT_COMPLETED may cold-start only our receiver, before the providers have been discovered.
     internal fun resetAfterBoot() = resetLock.withLock {
-        resetLocked(afterBoot = true) { true }
+        resetBootLockouts()
     }
 
     internal fun resetIfRebooted(): Boolean = resetLock.withLock {
         val pending = store.read { getBoolean(PENDING_RESET, false) }
         if (!pending && !isRebootDetected()) return false
-        // Legacy markers and credentials from an earlier boot must preserve temporary timers.
-        val credentialId = if (pending) pendingCredentialReset?.takeIf { marker ->
-            val operation = marker.substringAfter(':', "")
-            marker.substringBefore(':') == bootId() &&
-                runCatching { UUID.fromString(operation).toString() == operation }.getOrDefault(false)
-        } else null
-        resetLocked(afterBoot = credentialId == null, credentialId = credentialId) { true }
+        val boot = bootCount()
+        val marker = if (pending) pendingResetId else null
+        val owner = marker?.substringBefore(':')
+        val operation = marker?.substringAfter(':', "")
+        val validCredential = operation != null &&
+            runCatching { UUID.fromString(operation).toString() == operation }.getOrDefault(false)
+        val previousBoot = owner?.toIntOrNull()
+        if (validCredential && (previousBoot == null || boot == null || previousBoot == boot)) {
+            // Keep later failures tied to the same operation. Only a known same boot (or
+            // the original process) authorizes clearing temporary timers as well.
+            val sameBoot = owner == processId || (boot != null && owner == boot.toString())
+            resetLocked(afterBoot = !sameBoot, operationId = marker) { true }
+        } else {
+            resetBootLockouts(boot)
+        }
         true
     }
 
-    private fun markPending(credentialId: String?, isActive: () -> Boolean, durable: Boolean) =
-        store.record(PENDING_RESET, PENDING_CREDENTIAL_RESET, isActive = isActive, durable = durable) {
+    private fun resetBootLockouts(boot: Int? = bootCount()) {
+        // A retry can run in another process. Keep its identity even when BOOT_COUNT is unavailable.
+        val operationId = pendingResetId?.takeIf { marker ->
+            val previous = marker.removePrefix(BOOT_RESET_PREFIX).substringBefore(':').toIntOrNull()
+            marker.startsWith(BOOT_RESET_PREFIX) && (boot == null || previous == null || previous == boot)
+        } ?: "$BOOT_RESET_PREFIX${boot ?: "unknown"}:${UUID.randomUUID()}"
+        resetLocked(afterBoot = true, operationId = operationId) { true }
+    }
+
+    private fun markPending(operationId: String?, isActive: () -> Boolean, durable: Boolean) =
+        store.record(PENDING_RESET, PENDING_RESET_ID, isActive = isActive, durable = durable) {
             putBoolean(PENDING_RESET, true)
-            putString(PENDING_CREDENTIAL_RESET, credentialId)
+            putString(PENDING_RESET_ID, operationId)
         }
 
     private fun resetLocked(
         afterBoot: Boolean,
         persistPendingReset: Boolean = true,
-        credentialId: String? = null,
+        operationId: String? = null,
         isActive: () -> Boolean
     ) {
         if (!isActive()) return
         // Publish the operation and snapshot under the same lock as new permanent failures.
         val permanentBefore = store.read {
-            if (persistPendingReset && !markPending(credentialId, isActive, durable = true)) return@read null
-            store.snapshot(credentialId)
+            if (persistPendingReset && !markPending(operationId, isActive, durable = true)) return@read null
+            store.snapshot(operationId)
         } ?: return
-        val temporaryBefore = if (afterBoot) null else BiometricLockoutFix.snapshotDeviceLockout(credentialId)
-        val pendingBefore = pendingCredentialReset
-        if (!LegacyBiometric.resetSoftwarePermanentLockOutForDevice(afterBoot, isActive, credentialId)) return
+        val temporaryBefore = if (afterBoot) null else BiometricLockoutFix.snapshotDeviceLockout(operationId)
+        val pendingBefore = pendingResetId
+        if (!LegacyBiometric.resetSoftwarePermanentLockOutForDevice(afterBoot, isActive, operationId)) return
         if (temporaryBefore != null) BiometricLockoutFix.clearDeviceLockout(temporaryBefore, isActive)
         try {
             store.clear(permanentBefore, isActive, durable = true)

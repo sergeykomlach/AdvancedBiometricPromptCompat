@@ -22,26 +22,28 @@ internal fun evaluateTypingIntegrity(
     startedAtMs: Long,
     nowMs: Long,
     maxInterEventGapMs: Long,
-    latestRelevantEventAtMs: Long? = null
+    latestRelevantEventAtMs: Long? = null,
+    hardwareTyping: Boolean = false
 ): BehaviorInputIntegrityDecision {
     if (downs.isEmpty() || downs.size != ups.size || phraseLength < 0) {
         return BehaviorInputIntegrityDecision.NON_MONOTONIC_TIMESTAMPS
     }
-    if (downs.first() < startedAtMs || ups.last() > nowMs) {
+    val latestRelease = ups.max()
+    if (downs.first() < startedAtMs || latestRelease > nowMs) {
         return BehaviorInputIntegrityDecision.NON_MONOTONIC_TIMESTAMPS
     }
     if (downs.zip(ups).any { (down, up) -> up < down }) {
         return BehaviorInputIntegrityDecision.NEGATIVE_DWELL
     }
     if (downs.zipWithNext().any { (left, right) -> right < left } ||
-        ups.zipWithNext().any { (left, right) -> right < left }
+        (!hardwareTyping && ups.zipWithNext().any { (left, right) -> right < left })
     ) {
         return BehaviorInputIntegrityDecision.NON_MONOTONIC_TIMESTAMPS
     }
     if (latestRelevantEventAtMs != null && !latestRelevantEventAtMs.isBetween(startedAtMs, nowMs)) {
         return BehaviorInputIntegrityDecision.NON_MONOTONIC_TIMESTAMPS
     }
-    val lastEventAtMs = maxOf(downs.last(), ups.last(), latestRelevantEventAtMs ?: ups.last())
+    val lastEventAtMs = maxOf(latestRelease, latestRelevantEventAtMs ?: latestRelease)
     if (nowMs - lastEventAtMs > maxInterEventGapMs) {
         return BehaviorInputIntegrityDecision.STALE_CAPTURE
     }
@@ -56,7 +58,8 @@ internal fun evaluateBehaviorSampleIntegrity(
     sample: BehaviorSample,
     startedAtMs: Long,
     nowMs: Long,
-    maxInterEventGapMs: Long
+    maxInterEventGapMs: Long,
+    source: BehaviorSource? = null
 ): BehaviorInputIntegrityDecision {
     if (sample.mode != BehaviorMode.TYPING) {
         val signature = evaluateSignatureIntegrity(sample.strokePoints, startedAtMs, nowMs, false)
@@ -66,7 +69,8 @@ internal fun evaluateBehaviorSampleIntegrity(
     return evaluateTypingIntegrity(
         sample.keyDownTimesMs, sample.keyUpTimesMs, sample.phrase?.length ?: 0,
         startedAtMs, nowMs, maxInterEventGapMs,
-        sample.strokePoints.lastOrNull()?.timestampMs.takeIf { sample.mode == BehaviorMode.COMBINED }
+        sample.strokePoints.lastOrNull()?.timestampMs.takeIf { sample.mode == BehaviorMode.COMBINED },
+        hardwareTyping = source?.hardwareTyping == true
     )
 }
 

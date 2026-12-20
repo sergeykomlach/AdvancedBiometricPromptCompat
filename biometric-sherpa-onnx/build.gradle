@@ -4,7 +4,55 @@ apply plugin: 'kotlin-android'
 def localSherpaOnnxAar = rootProject.ext.sherpaOnnxSdkAar
 rootProject.ext.registerVendorSdkVerification(project, [localSherpaOnnxAar])
 
+// Both optional AARs ship these types in their historical JVM packages. Share the
+// implementation without requiring either voice provider at the other's runtime.
+def sharedVoiceFiles = [
+    'GmmVoiceModel.kt',
+    'VoiceAudioPreprocessor.kt',
+    'VoiceAutoCaptureController.kt',
+    'VoiceAutoCaptureSession.kt',
+    'VoiceBackendPlan.kt',
+    'VoiceCaptureDecision.kt',
+    'VoiceCaptureOrchestrator.kt',
+    'VoiceEngine.kt',
+    'VoiceEnhancementBackend.kt',
+    'VoiceEnrollmentStatus.kt',
+    'VoiceLockoutOutcome.kt',
+    'VoiceOutcomePolicy.kt',
+    'VoicePromptData.kt',
+    'VoicePromptMessageResolver.kt',
+    'VoicePromptState.kt',
+    'VoiceRecordingLifetime.kt',
+    'VoiceReplayPolicy.kt',
+    'VoiceSample.kt',
+    'VoiceSampleTrustPolicy.kt',
+    'VoiceScorer.kt',
+    'VoiceSignalConditioner.kt',
+    'VoiceStreamingDetector.kt',
+    'VoiceTemplateMatcher.kt',
+    'VoiceTemplateStore.kt',
+]
+def generatedVoice = layout.buildDirectory.dir('generated/sources/sharedVoice/main')
+def generateVoice = tasks.register('generateSherpaVoiceSources', Sync) {
+    from(rootProject.file('biometric-custom-voice/src/main/java/dev/skomlach/biometric/compat/engine/internal/voice')) {
+        include sharedVoiceFiles
+        into 'dev/skomlach/biometric/compat/engine/internal/sherpaonnx'
+        filteringCharset = 'UTF-8'
+        filter { String line ->
+            switch (line) {
+                case 'package dev.skomlach.biometric.compat.engine.internal.voice':
+                    return 'package dev.skomlach.biometric.compat.engine.internal.sherpaonnx'
+                case 'import dev.skomlach.biometric.custom.voice.R':
+                    return 'import dev.skomlach.biometric.sherpaonnx.R'
+                default: return line
+            }
+        }
+    }
+    into generatedVoice
+}
+
 android {
+    sourceSets.main.java.srcDir(files(generatedVoice).builtBy(generateVoice))
     defaultConfig {
         minSdkVersion minSDK
         targetSdkVersion targetSDK
@@ -36,3 +84,8 @@ ext {
 }
 
 apply from: "${rootProject.projectDir}/scripts/publish-mavencentral.gradle"
+
+// The source archive reads raw srcDirs and does not retain the task dependency.
+tasks.matching { it.name in ['preBuild', 'androidSourcesJar'] || it.name.startsWith('dokka') }.configureEach {
+    dependsOn generateVoice
+}

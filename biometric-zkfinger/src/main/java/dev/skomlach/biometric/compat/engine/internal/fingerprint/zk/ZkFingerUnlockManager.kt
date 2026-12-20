@@ -192,7 +192,7 @@ class ZkFingerUnlockManager(
 
     private fun prepareOnWorker(callback: PreparationCallback) {
         try {
-            if (sdkOrNull() == null) {
+            if (sdkOrNull()?.hasNativeRuntime() != true) {
                 callback.onPreparationError(
                     CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
                     localized(R.string.biometriccompat_zkfinger_help_sensor_unavailable)
@@ -245,7 +245,7 @@ class ZkFingerUnlockManager(
     override val biometricType: BiometricType = BiometricType.BIOMETRIC_FINGERPRINT
     override val supportsStagedEnrollment: Boolean = true
 
-    override fun isHardwareDetected(): Boolean = sdkOrNull() != null && findSupportedDevice() != null
+    override fun isHardwareDetected(): Boolean = findSupportedDevice() != null && sdkOrNull()?.hasNativeRuntime() == true
 
     override fun hasEnrolledBiometric(): Boolean = getEnrolls().isNotEmpty()
 

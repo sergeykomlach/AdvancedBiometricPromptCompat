@@ -3,6 +3,7 @@ package dev.skomlach.biometric.compat.engine.internal.behavior
 import android.content.Context
 import android.content.SharedPreferences
 import dev.skomlach.common.storage.EncryptedSharedPreferences
+import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 import dev.skomlach.common.storage.SharedPreferenceProvider
 import org.junit.Assert.*
 import org.junit.Test
@@ -28,20 +29,18 @@ class BehaviorProtectedStoreTest {
                 else -> null
             }
         }
-        val prefs = EncryptedSharedPreferences::class.java.declaredConstructors.single {
-            it.parameterCount == 5 && it.parameterTypes[0] == SharedPreferences::class.java
-        }.apply { isAccessible = true }.newInstance(backing, "behavior-corrupt-value", fence,
-            emptyList<() -> SharedPreferenceProvider.EncryptionConfig?>(), config) as SharedPreferences
-        prefs.edit().putString("template_broken", "will-be-corrupted").putString("other", "kept").commit()
-        val encryptedKey = backing.all.keys.filter { it.startsWith("e3_") }.first { encrypted ->
-            // Identify the template using the valid protected read before damaging ciphertext.
-            val value = backing.getString(encrypted, null)
-            backing.edit().remove(encrypted).commit()
-            val isTemplate = !prefs.contains("template_broken")
-            backing.edit().putString(encrypted, value).commit()
-            isTemplate
+        val prefs = EncryptedSharedPreferences::class.java.getDeclaredConstructor(
+            SharedPreferences::class.java, String::class.java, fenceType, List::class.java, Function0::class.java
+        ).newInstance(backing, "behavior-corrupt-value", fence,
+            emptyList<() -> SharedPreferenceProvider.EncryptionConfig?>(), config)
+        assertTrue(prefs.edit().putString("template_broken", "will-be-corrupted").commit())
+        val encryptedKey = backing.all.keys.single { it.startsWith("e3_") }
+        assertTrue(prefs.edit().putString("other", "kept").commit())
+        assertTrue(backing.edit().putString(encryptedKey, "not-valid-ciphertext").commit())
+        assertThrows(ProtectedStorageUnavailableException::class.java) {
+            prefs.getString("template_broken", null)
         }
-        backing.edit().putString(encryptedKey, "not-valid-ciphertext").commit()
+        assertTrue(prefs.contains("template_broken"))
         BehaviorTemplateStore { prefs }.remove(null)
         assertFalse(prefs.contains("template_broken"))
         assertEquals("kept", prefs.getString("other", null))

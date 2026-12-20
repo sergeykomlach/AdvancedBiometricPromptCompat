@@ -19,8 +19,20 @@ import java.time.Duration
 import java.util.concurrent.Executor
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29], manifest = Config.NONE)
+@Config(sdk = [29], manifest = Config.NONE, shadows = [CaptureInputManager::class])
 class BehaviorManagerSecurityTest {
+    private companion object {
+        // Robolectric rewinds elapsedRealtime between methods. The real replay history spans the process.
+        var previousElapsed = 0L
+    }
+
+    @org.junit.Before fun advancePastPreviousClock() {
+        context.connectInput(SCREEN, android.view.InputDevice.SOURCE_TOUCHSCREEN)
+        context.connectInput(KEYBOARD, android.view.InputDevice.SOURCE_KEYBOARD,
+            android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(previousElapsed + 1L))
+    }
+
     private val context = RuntimeEnvironment.getApplication()
     private val cancel = CancellationSignal()
     private val flag = BiometricPromptCompat::class.java.getDeclaredField("reference")
@@ -30,10 +42,18 @@ class BehaviorManagerSecurityTest {
     private fun sample(phrase: String) = BehaviorSample(BehaviorMode.TYPING, phrase,
         listOf(0L, 120L, 270L, 420L, 610L), listOf(60L, 190L, 345L, 500L, 705L), emptyList())
 
-    private fun manager(sample: BehaviorSample, worker: Executor = Executor(Runnable::run)): BehaviorBiometricManager {
+    private fun manager(sample: BehaviorSample?, worker: Executor = Executor(Runnable::run),
+        source: BehaviorSource = BehaviorSource.KEYS): BehaviorBiometricManager {
         val id = java.util.UUID.randomUUID().toString()
         val store = BehaviorTemplateStore { context.getSharedPreferences("templates_$id", Context.MODE_PRIVATE) }
-        store.save("profile", sample)
+        if (sample != null) {
+            val session = store.newWorkSession()
+            try {
+                store.save(null, (1L..3L).map { delta ->
+                    sample.copy(keyUpTimesMs = sample.keyUpTimesMs.map { it + delta })
+                }, "owner", source, session)
+            } finally { session.complete() }
+        }
         return BehaviorBiometricManager(context, store, worker).also { manager ->
             // Exercise the real manager with real preferences, without pretending to emulate Keystore.
             manager.javaClass.getDeclaredField("prefs\$delegate").apply { isAccessible = true }.set(manager,
@@ -44,19 +64,30 @@ class BehaviorManagerSecurityTest {
     private fun prepared(sample: BehaviorSample, enrollment: Boolean = false): Bundle {
         val token = BehaviorCaptureSessionRegistry.start(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis())
         org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(800))
-        return sealBehaviorExtras(null, sample, enrollment, token, SystemClock.elapsedRealtime())!!
+        return sealBehaviorExtras(Bundle().apply { putString(BehaviorAccount.EXTRA_ID, "owner") },
+            sample, enrollment, token, SystemClock.elapsedRealtime(), BehaviorSource.KEYS)!!
     }
 
-    private class Result : AbstractSoftwareBiometricManager.AuthenticationCallback() {
+    private class Result(private val onGood: () -> Unit = {}) :
+        AbstractSoftwareBiometricManager.AuthenticationCallback() {
+        override fun onAuthenticationHelp(helpMsgId: Int, helpString: CharSequence?) {
+            if (helpMsgId == AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ACQUIRED_GOOD) onGood()
+        }
         var successes = 0
+        var errorCode: Int? = null
         var errors = 0
         var cancellations = 0
         override fun onAuthenticationCancelled() { cancellations++ }
         override fun onAuthenticationSucceeded(result: AbstractSoftwareBiometricManager.AuthenticationResult?) { successes++ }
-        override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) { errors++ }
+        override fun onAuthenticationError(errMsgId: Int, errString: CharSequence?) { errorCode = errMsgId; errors++ }
     }
 
-    @After fun cleanup() { cancel.cancel(); flag.set(originalFlag); shadowOf(Looper.getMainLooper()).idle() }
+    @After fun cleanup() {
+        cancel.cancel()
+        flag.set(originalFlag)
+        shadowOf(Looper.getMainLooper()).idle()
+        previousElapsed = SystemClock.elapsedRealtime()
+    }
 
     @Test fun replacementCancelsDelayedResultWithoutDetachingTheNextRequest() {
         val enrolled = sample("alpha")
@@ -80,6 +111,20 @@ class BehaviorManagerSecurityTest {
         assertEquals(0, first.successes + first.errors + second.successes + second.errors)
     }
 
+    @Test fun overlappingHardwareKeysSurviveProfileStorageReplayChecksAndAuthentication() {
+        val probe = sample("order").copy(keyUpTimesMs = listOf(235L, 190L, 345L, 770L, 705L))
+        val actual = manager(probe, source = BehaviorSource.HARDWARE)
+        val token = BehaviorCaptureSessionRegistry.start(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis())
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(800))
+        val extras = checkNotNull(sealBehaviorExtras(Bundle().apply { putString(BehaviorAccount.EXTRA_ID, "owner") },
+            probe, false, token, SystemClock.elapsedRealtime(), BehaviorSource.HARDWARE))
+        val result = Result()
+        actual.authenticate(null, 0, cancel, result, null, extras)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        assertEquals(1, result.successes)
+        assertEquals(0, result.errors)
+    }
+
     @Test fun realManagerUsesSealedSampleInsteadOfSubstitutedRawInput() {
         val enrolled = sample("alpha")
         val extras = prepared(enrolled).apply {
@@ -90,8 +135,68 @@ class BehaviorManagerSecurityTest {
         val result = Result()
         manager(enrolled).authenticate(null, 0, cancel, result, null, extras)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
-        assertEquals(1, result.successes)
+        assertEquals("error=${result.errorCode}", 1, result.successes)
         assertEquals(0, result.errors)
+    }
+
+    @Test fun enrollmentIsAtomicAndOnlyItsOwnMeasuredSourceCanMatch() {
+        val actual = manager(null)
+        val base = sample("omega")
+        fun attempt(enroll: Boolean, offset: Long, previous: List<BehaviorSample> = emptyList()): Result {
+            val token = BehaviorCaptureSessionRegistry.start(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis())
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(800))
+            val extras = Bundle().apply {
+                putString(BehaviorAccount.EXTRA_ID, "scope")
+                if (enroll) putAll(actual.getEnrollBundle("fresh"))
+            }
+            val probe = base.copy(keyUpTimesMs = base.keyUpTimesMs.map { it + offset })
+            val sealed = sealBehaviorExtras(extras, probe, enroll, token, SystemClock.elapsedRealtime(),
+                BehaviorSource.KEYS, previous)!!
+            val result = Result()
+            actual.authenticate(null, 0, CancellationSignal(), result, null, sealed)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+            return result
+        }
+        assertEquals(1, attempt(true, 0).errors)
+        assertTrue(actual.getEnrolls().isEmpty())
+        val previous = listOf(base, base.copy(keyUpTimesMs = base.keyUpTimesMs.map { it + 1 }))
+        assertEquals(1, attempt(true, 2, previous).successes)
+        assertEquals(listOf("fresh"), actual.getEnrolls().toList())
+        assertEquals(1, attempt(false, 4).successes)
+        actual.remove(Bundle().apply { putString(BehaviorAccount.EXTRA_ID, "another") })
+        assertEquals(listOf("fresh"), actual.getEnrolls().toList())
+        actual.remove(Bundle().apply { putString(BehaviorAccount.EXTRA_ID, "scope") })
+        assertTrue(actual.getEnrolls().isEmpty())
+    }
+
+    @Test fun anotherAccountOrMissingAccountCannotConsumeAnOwnersCapture() {
+        for (other in listOf("other", null, "owner ")) {
+            val enrolled = sample("bravo")
+            val payload = prepared(enrolled).apply { putString(BehaviorAccount.EXTRA_ID, other) }
+            val result = Result()
+            manager(enrolled).authenticate(null, 0, CancellationSignal(), result, null, payload)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+            assertEquals(0, result.successes)
+            assertEquals(1, result.errors)
+            assertNull(BehaviorCaptureSessionRegistry.token(payload.getLong(EXTRA_BEHAVIOR_SESSION_NONCE)))
+        }
+    }
+
+    @Test fun sameInputCannotMatchAnotherAccountsProfileOrAnotherSource() {
+        val enrolled = sample("hotel")
+        val actual = manager(enrolled)
+        for ((id, source) in listOf("other" to BehaviorSource.KEYS, "owner" to BehaviorSource.HARDWARE)) {
+            val token = BehaviorCaptureSessionRegistry.start(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis())
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(800))
+            val payload = sealBehaviorExtras(Bundle().apply { putString(BehaviorAccount.EXTRA_ID, id) },
+                enrolled.copy(keyUpTimesMs = enrolled.keyUpTimesMs.map { it + source.ordinal }), false,
+                token, SystemClock.elapsedRealtime(), source)!!
+            val result = Result()
+            actual.authenticate(null, 0, CancellationSignal(), result, null, payload)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+            assertEquals(0, result.successes)
+            assertEquals(1, result.errors)
+        }
     }
 
     @Test fun roleMismatchCannotFallbackToValidRawInput() {
@@ -108,6 +213,66 @@ class BehaviorManagerSecurityTest {
         assertEquals(1, result.errors)
     }
 
+    @Test fun losingTheRequiredSourceDuringResultDelayRejectsTheMatch() {
+        val enrolled = sample("quick")
+        val actual = manager(enrolled)
+        val result = Result()
+        actual.authenticate(null, 0, cancel, result, null, prepared(enrolled))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, result.errors)
+        assertEquals(0, result.successes)
+        context.captureDevices().removeInputDevice(SCREEN)
+        // A physical keyboard remains available, but the sample came from measured touch keys.
+        assertTrue(actual.isHardwareDetected())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        assertEquals(0, result.successes)
+        assertEquals(1, result.errors)
+        assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, result.errorCode)
+    }
+
+    @Test fun settingsChangeInGoodCallbackRejectsQueuedSuccess() {
+        val enrolled = sample("tulip")
+        val result = Result { dev.skomlach.common.protection.A11yDetection.clearCache() }
+        manager(enrolled).authenticate(null, 0, cancel, result, null, prepared(enrolled))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        assertEquals(0, result.successes)
+        assertEquals(1, result.errors)
+        assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, result.errorCode)
+    }
+
+    @Test fun sourceLossInGoodCallbackRejectsQueuedSuccess() {
+        val enrolled = sample("maple")
+        val result = Result { context.captureDevices().removeInputDevice(SCREEN) }
+        manager(enrolled).authenticate(null, 0, cancel, result, null, prepared(enrolled))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        assertEquals(0, result.successes)
+        assertEquals(1, result.errors)
+        assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, result.errorCode)
+    }
+
+    @Test fun cancellationInGoodCallbackWinsOverQueuedSuccess() {
+        val enrolled = sample("birch")
+        val result = Result { cancel.cancel() }
+        manager(enrolled).authenticate(null, 0, cancel, result, null, prepared(enrolled))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        assertEquals(1, result.cancellations)
+        assertEquals(0, result.successes + result.errors)
+    }
+
+    @Test fun accessibilityChangeBetweenMatchAndDeliveryRejectsSuccess() {
+        val enrolled = sample("brisk")
+        val result = Result()
+        manager(enrolled).authenticate(null, 0, cancel, result, null, prepared(enrolled))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, result.errors)
+        assertEquals(0, result.successes)
+        dev.skomlach.common.protection.A11yDetection.clearCache()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        assertEquals(0, result.successes)
+        assertEquals(1, result.errors)
+        assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE, result.errorCode)
+    }
+
     @Test fun knownHookBetweenMatchingAndDelayedDeliveryRejectsSuccess() {
         val enrolled = sample("delta")
         val result = Result()
@@ -121,18 +286,33 @@ class BehaviorManagerSecurityTest {
 
     @Test fun workerUsesOwnedInputAfterCallerClearsItsBundle() {
         val enrolled = sample("tango")
-        val downs = enrolled.keyDownTimesMs.toLongArray()
-        val ups = enrolled.keyUpTimesMs.toLongArray()
-        val extras = buildBehaviorExtras(null, enrolled.mode, enrolled.phrase, downs, ups, floatArrayOf(), false)
+        val extras = prepared(enrolled)
         val tasks = ArrayDeque<Runnable>()
         val result = Result()
         manager(enrolled, Executor(tasks::addLast)).authenticate(null, 0, cancel, result, null, extras)
+        extras.clear()
+        tasks.removeFirst().run()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        assertEquals(1, result.successes)
+        assertEquals(0, result.errors)
+    }
+
+    @Test fun matchingRawPayloadCannotAuthenticateEvenWithARawProfile() {
+        val enrolled = sample("tango")
+        val downs = enrolled.keyDownTimesMs.toLongArray()
+        val ups = enrolled.keyUpTimesMs.toLongArray()
+        val extras = buildBehaviorExtras(null, enrolled.mode, enrolled.phrase, downs, ups, floatArrayOf(), false)
+            .apply { putString(BehaviorAccount.EXTRA_ID, "owner") }
+        val tasks = ArrayDeque<Runnable>()
+        val result = Result()
+        manager(enrolled, Executor(tasks::addLast), BehaviorSource.RAW)
+            .authenticate(null, 0, cancel, result, null, extras)
         extras.clear()
         downs.fill(0L)
         ups.fill(0L)
         tasks.removeFirst().run()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
-        assertEquals(1, result.successes)
-        assertEquals(0, result.errors)
+        assertEquals(0, result.successes)
+        assertEquals(1, result.errors)
     }
 }

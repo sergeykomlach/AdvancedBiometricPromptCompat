@@ -8,10 +8,24 @@ import java.util.concurrent.ConcurrentHashMap
 
 internal const val EXTRA_BEHAVIOR_SESSION_NONCE = "behavior.session_nonce"
 
+/** The host selects an opaque account ID from its authenticated session, never from user input. */
+object BehaviorAccount {
+    const val EXTRA_ID = "behavior.account_id"
+    private val valid = Regex("[A-Za-z0-9_.-]{1,80}")
+    internal fun validate(value: String?) = value?.takeIf(valid::matches)
+    internal fun read(bundle: Bundle?): String? = validate(bundle?.getString(EXTRA_ID))
+}
+
+internal class BehaviorCaptureData(
+    val account: String?,
+    val source: BehaviorSource,
+    val samples: List<BehaviorSample>
+)
+
 internal object BehaviorCaptureSessionRegistry {
     private val random = SecureRandom()
     private data class Capture(val token: BehaviorCaptureSessionToken,
-        var sample: BehaviorSample? = null, var enrollment: Boolean = false)
+        var data: BehaviorCaptureData? = null, var enrollment: Boolean = false)
     private val activeSessions = ConcurrentHashMap<Long, Capture>()
     private const val MAX_CAPTURE_DURATION_MS = 30_000L
 
@@ -27,29 +41,36 @@ internal object BehaviorCaptureSessionRegistry {
     }
 
     fun seal(token: BehaviorCaptureSessionToken, sample: BehaviorSample,
-        enrollment: Boolean, nowMs: Long): Boolean {
+        enrollment: Boolean, nowMs: Long, account: String?, source: BehaviorSource,
+        previous: List<BehaviorSample>): Boolean {
+        if (!enrollment && previous.isNotEmpty() || previous.size >= BehaviorMatcher.REQUIRED) return false
         val normalized = sample.normalizedForMode()
         if (!normalized.hasValidStructure() || !normalized.hasRequiredDataForMode() ||
-            normalized.qualityIssue() != BehaviorQualityIssue.NONE) return false
+            normalized.qualityIssue(source) != BehaviorQualityIssue.NONE) return false
         val snapshot = normalized.copy(
             keyDownTimesMs = java.util.Collections.unmodifiableList(ArrayList(normalized.keyDownTimesMs)),
             keyUpTimesMs = java.util.Collections.unmodifiableList(ArrayList(normalized.keyUpTimesMs)),
             strokePoints = java.util.Collections.unmodifiableList(ArrayList(normalized.strokePoints)))
+        val samples = previous + snapshot
+        if (!BehaviorMatcher.consistent(samples, source)) return false
         return synchronized(this) {
             val capture = activeSessions[token.nonce] ?: return@synchronized false
-            if (capture.token != token || capture.sample != null ||
+            if (capture.token != token || capture.data != null ||
                 decision(token, nowMs, MAX_CAPTURE_DURATION_MS) != BehaviorCaptureSessionDecision.ACTIVE) return@synchronized false
-            capture.sample = snapshot
+            capture.data = BehaviorCaptureData(account, source, samples)
             capture.enrollment = enrollment
             true
         }
     }
 
-    @Synchronized fun consumeSample(nonce: Long, nowMs: Long, enrollment: Boolean): BehaviorSample? {
+    fun consumeSample(nonce: Long, nowMs: Long, enrollment: Boolean): BehaviorSample? =
+        consumeCapture(nonce, nowMs, enrollment)?.samples?.last()
+
+    @Synchronized fun consumeCapture(nonce: Long, nowMs: Long, enrollment: Boolean): BehaviorCaptureData? {
         val capture = activeSessions.remove(nonce) ?: return null
         if (capture.enrollment != enrollment ||
             decision(capture.token, nowMs, MAX_CAPTURE_DURATION_MS) != BehaviorCaptureSessionDecision.ACTIVE) return null
-        return capture.sample
+        return capture.data
     }
 
     @Synchronized fun consume(
@@ -80,8 +101,10 @@ internal object BehaviorCaptureSessionRegistry {
 
 /** Only this opaque handle crosses the core prompt/provider extras boundary. */
 internal fun sealBehaviorExtras(existing: Bundle?, sample: BehaviorSample, enroll: Boolean,
-    token: BehaviorCaptureSessionToken, nowMs: Long): Bundle? {
-    if (!BehaviorCaptureSessionRegistry.seal(token, sample, enroll, nowMs)) return null
+    token: BehaviorCaptureSessionToken, nowMs: Long, source: BehaviorSource = BehaviorSource.RAW,
+    previous: List<BehaviorSample> = emptyList()): Bundle? {
+    if (!BehaviorCaptureSessionRegistry.seal(token, sample, enroll, nowMs, BehaviorAccount.read(existing),
+            source, previous)) return null
     return Bundle(existing ?: Bundle()).apply {
         clearBehaviorInput(this)
         putLong(EXTRA_BEHAVIOR_SESSION_NONCE, token.nonce)

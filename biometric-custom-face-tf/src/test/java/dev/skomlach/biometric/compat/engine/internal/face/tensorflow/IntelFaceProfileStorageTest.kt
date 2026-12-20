@@ -1,6 +1,9 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.PermissionInfo
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.RectF
@@ -21,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.UUID
@@ -120,6 +124,16 @@ class IntelFaceProfileStorageTest {
             assertEquals(legacyJson, legacy.getString(REGISTERED_TEMPLATES_PREF_KEY, null))
             // An earlier Intel profile must not authorize cleanup for an uncommitted replacement.
             assertTrue(model.registerNew("sameName", recognition(256)))
+            shadowOf(context.packageManager).addPermissionInfo(PermissionInfo().apply {
+                name = Manifest.permission.CAMERA
+                protectionLevel = PermissionInfo.PROTECTION_DANGEROUS
+            })
+            shadowOf(context).grantPermissions(Manifest.permission.CAMERA)
+            assertTrue(manager.hasEnrolledBiometric())
+            shadowOf(context).denyPermissions(Manifest.permission.CAMERA)
+            assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.CAMERA))
+            assertFalse(dev.skomlach.common.permissions.PermissionUtils.INSTANCE.hasSelfPermissions(Manifest.permission.CAMERA))
+            assertTrue(manager.hasEnrolledBiometric())
             readPublishedSnapshot()
             assertEquals(legacyJson, legacy.getString(REGISTERED_TEMPLATES_PREF_KEY, null))
             intel.edit().putInt("failed_attempts", 2).commit()

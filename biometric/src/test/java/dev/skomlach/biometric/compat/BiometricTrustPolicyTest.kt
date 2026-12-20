@@ -54,14 +54,17 @@ class BiometricTrustPolicyTest {
         assertFalse(policy.permitsAuthentication(face, false, controlled, false))
     }
 
-    @Test fun behaviorNeedsBothExplicitRoleAndCompatibleFloor() {
+    @Test fun behaviorCanOnlySupplySupplementalEvidenceEvenWithLegacyOptIn() {
         val profile = SoftwareBiometricSecurityProfile.passiveCompatibility(behavior)
         assertFalse(BiometricTrustPolicy(minimumTrust = BiometricTrustLevel.COMPATIBILITY)
             .permitsAuthentication(behavior, false, profile, false))
         assertFalse(BiometricTrustPolicy(allowBehaviorOnlySuccess = true)
             .permitsAuthentication(behavior, false, profile, false))
-        assertTrue(BiometricTrustPolicy(BiometricTrustLevel.COMPATIBILITY, true)
-            .permitsAuthentication(behavior, false, profile, false))
+        val legacy = BiometricTrustPolicy(BiometricTrustLevel.COMPATIBILITY, true)
+        assertFalse(legacy.permitsAuthentication(behavior, false, profile, false))
+        assertTrue(legacy.permitsExecution(behavior, false, profile, false, supplemental = true))
+        assertFalse(legacy.permitsAuthentication(behavior, false,
+            controlled.copy(biometricType = behavior), true))
     }
 
     @Test fun systemMinimumRejectsVendorClaimsAndAllowsHardwareRoutes() {

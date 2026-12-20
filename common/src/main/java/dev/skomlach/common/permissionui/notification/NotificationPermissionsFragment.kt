@@ -24,7 +24,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build.VERSION
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.FragmentActivity
@@ -33,6 +32,7 @@ import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.logging.LogCat
 import dev.skomlach.common.permissions.PermissionUtils
 import dev.skomlach.common.permissionui.OwnedResultFragment
+import dev.skomlach.common.permissionui.SettingsLauncher
 import dev.skomlach.common.permissionui.resolveApplicationTitle
 import dev.skomlach.common.themes.SystemMonetDialogs
 import dev.skomlach.common.translate.LocalizationHelper
@@ -137,48 +137,7 @@ class NotificationPermissionsFragment : OwnedResultFragment<Unit>() {
                 closeFragment()
             },
             positiveText = getString(android.R.string.ok),
-            onPositive = {
-                if (VERSION.SDK_INT >= 26) {
-                    try {
-                        if (safeStartActivity(
-                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context?.packageName),
-
-                                )
-                        )
-                            return@showAlertDialog
-                    } catch (e: Throwable) {
-                        LogCat.logException(e)
-                    }
-                }
-
-                try {
-                    val launchIntent = Intent()
-                    launchIntent.action = Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                    launchIntent.putExtra("app_package", context?.packageName)
-                    launchIntent.putExtra("app_uid", context?.applicationInfo?.uid)
-
-                    if (intentCanBeResolved(launchIntent)) {
-                        if (safeStartActivity(launchIntent))
-                            return@showAlertDialog
-                    }
-                } catch (e: Throwable) {
-                    LogCat.logException(e)
-                }
-                try {
-                    val i = Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
-                    i.addCategory(Intent.CATEGORY_DEFAULT)
-                    if (intentCanBeResolved(i)) {
-                        if (safeStartActivity(i))
-                            return@showAlertDialog
-                    }
-                } catch (e: Throwable) {
-                    LogCat.logException(e)
-                }
-                closeFragment()
-
-
-            })
+            onPositive = { openSettings(null) })
     }
 
     private val channelNotification = {
@@ -204,52 +163,7 @@ class NotificationPermissionsFragment : OwnedResultFragment<Unit>() {
                 closeFragment()
             },
             positiveText = getString(android.R.string.ok),
-            onPositive = {
-                if (VERSION.SDK_INT >= 26) {
-                    try {
-                        val channelId = arguments?.getString(CHANNEL_ID)
-                        if (safeStartActivity(
-                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                    putExtra(Settings.EXTRA_APP_PACKAGE, context?.packageName)
-                                    if (shouldIncludeNotificationChannelId(getOneUiVersion()))
-                                        putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
-                                }
-                            )
-                        )
-
-                            return@showAlertDialog
-                    } catch (e: Throwable) {
-                        LogCat.logException(e)
-                    }
-                }
-                try {
-                    val launchIntent = Intent()
-                    launchIntent.action = Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                    launchIntent.putExtra("app_package", context?.packageName)
-                    launchIntent.putExtra("app_uid", context?.applicationInfo?.uid)
-
-                    if (intentCanBeResolved(launchIntent)) {
-                        if (safeStartActivity(launchIntent))
-                            return@showAlertDialog
-                    }
-                } catch (e: Throwable) {
-                    LogCat.logException(e)
-                }
-                try {
-                    val i = Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
-                    i.addCategory(Intent.CATEGORY_DEFAULT)
-                    if (intentCanBeResolved(i)) {
-                        if (safeStartActivity(i))
-                            return@showAlertDialog
-                    }
-                } catch (e: Throwable) {
-                    LogCat.logException(e)
-                }
-                closeFragment()
-
-            })
-
-
+            onPositive = { openSettings(arguments?.getString(CHANNEL_ID)) })
     }
 
     override fun launchRequest() {
@@ -278,26 +192,15 @@ class NotificationPermissionsFragment : OwnedResultFragment<Unit>() {
         completeRequest(Unit)
     }
 
-    private fun safeStartActivity(
-        intent: Intent
-    ): Boolean {
-        try {
-            if (intentCanBeResolved(intent)) {
-                startForResult.launch(intent)
-                return true
-            }
-        } catch (throwable: Throwable) {
-            LogCat.logException(throwable)
+    private fun openSettings(channelId: String?) {
+        val host = activity
+        if (host == null) return closeFragment()
+        val version = if (channelId.isNullOrBlank() || VERSION.SDK_INT < 26) "" else getOneUiVersion()
+        val opened = SettingsLauncher.notifications(host, channelId, version) {
+            startForResult.launch(it)
         }
-        return false
+        if (!opened) closeFragment()
     }
-
-    private fun intentCanBeResolved(intent: Intent): Boolean {
-        val pm = context?.packageManager
-        val pkgAppsList = pm?.queryIntentActivities(intent, 0) ?: emptyList()
-        return pkgAppsList.isNotEmpty()
-    }
-
 }
 
 /**

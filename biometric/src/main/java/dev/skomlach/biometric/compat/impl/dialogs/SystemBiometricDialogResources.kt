@@ -44,7 +44,7 @@ internal object SystemBiometricDialogResources {
 
     // Application and Activity configurations may have different window tokens, even when their
     // resource qualifiers match. Such tokens must not defeat startup prefetch.
-    @RequiresApi(Build.VERSION_CODES.N)
+    @RequiresApi(Build.VERSION_CODES.P)
     private fun key(c: Configuration, displayMinDp: Int, twoPane: Boolean) =
         listOf(Build.FINGERPRINT, displayMinDp, twoPane, c.densityDpi, c.fontScale,
         c.orientation, c.screenWidthDp, c.screenHeightDp, c.smallestScreenWidthDp,

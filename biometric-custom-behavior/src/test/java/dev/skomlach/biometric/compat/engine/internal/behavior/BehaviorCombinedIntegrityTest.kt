@@ -26,6 +26,23 @@ class BehaviorCombinedIntegrityTest {
         assertEquals(BehaviorInputIntegrityDecision.NON_MONOTONIC_TIMESTAMPS, evaluate(future))
     }
 
+    @Test fun nestedReleasesUseTheLatestEventOnlyForPhysicalKeyboards() {
+        val nested = sample(1_500L).copy(keyUpTimesMs = listOf(80L, 200L, 360L, 2_650L, 2_500L))
+        fun check(source: BehaviorSource, now: Long) =
+            evaluateBehaviorSampleIntegrity(nested, 0L, now, 2_000L, source)
+        assertEquals(2_650L, nested.metrics().typingDurationMs)
+        for (source in listOf(BehaviorSource.HARDWARE_FINGER, BehaviorSource.HARDWARE_STYLUS)) {
+            assertEquals(BehaviorInputIntegrityDecision.ACCEPT, check(source, 4_600L))
+            assertEquals(BehaviorInputIntegrityDecision.STALE_CAPTURE, check(source, 4_651L))
+            assertEquals(BehaviorInputIntegrityDecision.NON_MONOTONIC_TIMESTAMPS, check(source, 2_600L))
+            assertEquals(BehaviorQualityIssue.NONE, nested.qualityIssue(source))
+        }
+        for (source in listOf(BehaviorSource.KEYS_FINGER, BehaviorSource.TEXT_STYLUS, BehaviorSource.RAW)) {
+            assertEquals(BehaviorInputIntegrityDecision.NON_MONOTONIC_TIMESTAMPS, check(source, 4_600L))
+            assertEquals(BehaviorQualityIssue.TYPING_SAMPLE_TOO_SHORT, nested.qualityIssue(source))
+        }
+    }
+
     @Test fun typingAfterDrawingAlsoKeepsCombinedCaptureFresh() {
         val fresh = sample(1_500L).copy(
             keyDownTimesMs = listOf(3_800L, 3_920L, 4_060L, 4_220L, 4_400L),

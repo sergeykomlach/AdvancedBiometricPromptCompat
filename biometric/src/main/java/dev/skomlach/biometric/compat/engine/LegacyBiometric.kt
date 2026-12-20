@@ -144,12 +144,12 @@ object LegacyBiometric {
     }
 
     internal fun resetSoftwarePermanentLockOutForDevice(
-        afterBoot: Boolean, isActive: () -> Boolean, credentialId: String?
+        afterBoot: Boolean, isActive: () -> Boolean, operationId: String?
     ): Boolean =
         synchronized(softwareMaintenanceLock) {
             if (!isActive()) return@synchronized false
             SoftwareBiometricPromptRegistry.maintain(AndroidContext.appContext, onlyIfDiscovered = afterBoot) {
-                if (isActive()) it.resetPermanentLockOutDurably(isActive, preserveTemporary = afterBoot, credentialId = credentialId)
+                if (isActive()) it.resetPermanentLockOutDurably(isActive, preserveTemporary = afterBoot, operationId = operationId)
             } && isActive()
         }
 

@@ -10,6 +10,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BiometricSensorAccessTest {
+    @Test fun directCameraOnlyResolvesCamera2Absence() {
+        var attached = true
+        val provider = object : DirectCameraProvider {
+            override fun hasDirectCamera() = attached
+        }
+        for (status in SensorAccess.entries) {
+            val expected = if (status == SensorAccess.UNAVAILABLE) SensorAccess.NO_BLOCK_REPORTED else status
+            assertEquals(expected, status.forCamera { provider })
+            assertEquals(status, status.forCamera { null })
+        }
+        attached = false
+        assertEquals(SensorAccess.UNAVAILABLE, SensorAccess.UNAVAILABLE.forCamera { provider })
+    }
+
     private val face = SelectedBiometricRoute(
         BiometricType.BIOMETRIC_FACE, BiometricProviderType.SOFTWARE, false, listOf(CAMERA)
     )

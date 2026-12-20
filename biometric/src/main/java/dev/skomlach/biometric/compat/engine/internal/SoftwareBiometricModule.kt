@@ -357,7 +357,10 @@ class SoftwareBiometricModule internal constructor(
     ) {
         readOwnedAuthStatus(dispatchBackground, dispatchMain,
             { isAuthenticationActive(listener) && sessionGuard.isActive(sessionToken) },
-            ::requireReadableEnrollment
+            {
+                // A cached route may outlive a USB reader, a keyboard or a camera.
+                isHardwarePresent.also { present -> if (present) requireReadableEnrollment() }
+            }
         ) { readable ->
             launchPreparedAuthentication(biometricCryptoObject, listener, restartPredicate, sessionToken, input, readable)
         }
@@ -370,7 +373,7 @@ class SoftwareBiometricModule internal constructor(
         restartPredicate: RestartPredicate?,
         sessionToken: SoftwareBiometricSessionToken,
         input: Bundle?,
-        readable: Result<Unit>
+        readable: Result<Boolean>
     ) {
         if (!isAuthenticationActive(listener)) return
         val originalSignal = originalCancellationSignal
@@ -378,6 +381,17 @@ class SoftwareBiometricModule internal constructor(
         // A delayed retry must not rebind the newer session's cancellation signal or SDK.
         if (!sessionGuard.isActive(sessionToken) || originalSignal?.isCanceled != false) return
         d("$name.authenticate - $biometricMethod; Crypto=$biometricCryptoObject")
+        if (readable.getOrNull() == false) {
+            if (!sessionGuard.tryTerminate(sessionToken, SoftwareBiometricTerminalState.FAILED)) return
+            timeoutHandler.removeCallbacks(sessionTimeout)
+            try {
+                listener?.onFailure(tag(), AuthenticationFailureReason.HARDWARE_UNAVAILABLE,
+                    startAuthenticationFailureDescription())
+            } finally {
+                originalSignal.cancel()
+            }
+            return
+        }
         manager?.let {
             try {
                 val request = input?.let(::Bundle)
@@ -538,6 +552,8 @@ class SoftwareBiometricModule internal constructor(
             listener?.onCanceled(tag(), AuthenticationFailureReason.CANCELED, null)
         }
     ) {
+        internal fun bindCaptureSource(source: Any): Boolean = sessionGuard.bindCaptureSource(sessionToken, source)
+
         private val trustContextSnapshot = requestTrustContext
         private val skipTimeout =
             context.resources.getInteger(android.R.integer.config_shortAnimTime)

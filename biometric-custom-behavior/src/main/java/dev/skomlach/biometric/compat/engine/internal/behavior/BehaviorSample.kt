@@ -173,12 +173,14 @@ data class BehaviorSample(
         }
     }
 
-    fun qualityIssue(): BehaviorQualityIssue {
+    fun qualityIssue(): BehaviorQualityIssue = qualityIssue(null)
+
+    internal fun qualityIssue(source: BehaviorSource?): BehaviorQualityIssue {
         return when (mode) {
-            BehaviorMode.TYPING -> typingQualityIssue()
+            BehaviorMode.TYPING -> typingQualityIssue(source)
             BehaviorMode.SIGNATURE -> signatureQualityIssue()
             BehaviorMode.COMBINED -> {
-                val typingIssue = typingQualityIssue()
+                val typingIssue = typingQualityIssue(source)
                 if (typingIssue != BehaviorQualityIssue.NONE) {
                     typingIssue
                 } else {
@@ -190,7 +192,7 @@ data class BehaviorSample(
 
     fun metrics(): BehaviorSampleMetrics {
         val typingDurationMs = if (keyDownTimesMs.isNotEmpty() && keyUpTimesMs.isNotEmpty()) {
-            keyUpTimesMs.last() - keyDownTimesMs.first()
+            keyUpTimesMs.max() - keyDownTimesMs.first()
         } else {
             0L
         }
@@ -224,7 +226,7 @@ data class BehaviorSample(
         )
     }
 
-    private fun typingQualityIssue(): BehaviorQualityIssue {
+    private fun typingQualityIssue(source: BehaviorSource?): BehaviorQualityIssue {
         val normalizedPhrase = phrase?.trim().orEmpty()
         if (normalizedPhrase.length < MIN_PRODUCTION_TYPING_CHARS) {
             return BehaviorQualityIssue.TYPING_PHRASE_TOO_SHORT
@@ -235,15 +237,15 @@ data class BehaviorSample(
             return BehaviorQualityIssue.TYPING_SAMPLE_TOO_SHORT
         }
         if (keyDownTimesMs.zipWithNext().any { (left, right) -> right < left } ||
-            keyUpTimesMs.zipWithNext().any { (left, right) -> right < left } ||
-            keyDownTimesMs.zip(keyUpTimesMs).any { (down, up) -> up <= down }
+            (source?.hardwareTyping != true && keyUpTimesMs.zipWithNext().any { (left, right) -> right < left }) ||
+            keyDownTimesMs.zip(keyUpTimesMs).any { (down, up) -> if (source?.external == true) up != down else up <= down }
         ) {
             return BehaviorQualityIssue.TYPING_SAMPLE_TOO_SHORT
         }
         if (kotlin.math.abs(normalizedPhrase.length - keyDownTimesMs.size) > MAX_TYPING_EVENT_GAP) {
             return BehaviorQualityIssue.TYPING_EVENT_MISMATCH
         }
-        val durationMs = keyUpTimesMs.last() - keyDownTimesMs.first()
+        val durationMs = keyUpTimesMs.max() - keyDownTimesMs.first()
         if (durationMs < MIN_TYPING_DURATION_MS ||
             durationMs.toDouble() / keyDownTimesMs.size < MIN_AVERAGE_TYPING_STEP_MS
         ) {

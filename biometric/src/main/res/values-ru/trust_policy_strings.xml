@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_authentication_trust_required">Этот способ аутентификации не соответствует требованиям безопасности для этой операции.</string>
+</resources>

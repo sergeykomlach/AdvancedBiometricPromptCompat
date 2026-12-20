@@ -77,7 +77,11 @@ class AuthenticationTrustIntegrationTest {
         assertEquals(BiometricTrustPolicy(), builder.getBiometricTrustPolicy())
         flow("endAuthFlow", 11L)
         assertEquals(weaker, builder.getBiometricTrustPolicy())
-        assertTrue(permits(BundleBuilder.create(builder), behavior))
+        val next = BundleBuilder.create(builder)
+        assertFalse(permits(next, behavior))
+        val compatibilityFace = SoftwareBiometricSecurityProfile.passiveCompatibility(BiometricType.BIOMETRIC_FACE)
+        assertTrue(permits(next, compatibilityFace))
+        assertFalse(permits(active, compatibilityFace))
         assertFalse(permits(active, behavior))
     }
 
@@ -98,6 +102,11 @@ class AuthenticationTrustIntegrationTest {
         assertTrue(permits(bundle, face, true))
         assertFalse(permits(bundle, face, false))
         assertFalse(permits(bundle, SoftwareBiometricSecurityProfile.passiveCompatibility(BiometricType.BIOMETRIC_FACE)))
+    }
+
+    @Test fun unscopedLegacyRequestCannotPromoteBehavior() {
+        assertFalse(permits(Bundle(), behavior))
+        assertTrue(permits(Bundle(), face))
     }
 
     @Test fun malformedOrPartialContextFailsClosed() {

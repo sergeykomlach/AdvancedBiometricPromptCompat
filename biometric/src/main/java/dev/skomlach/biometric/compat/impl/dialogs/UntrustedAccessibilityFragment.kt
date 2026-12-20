@@ -35,12 +35,8 @@ import dev.skomlach.common.themes.SystemMonetDialogs
 
 internal const val CREDENTIAL_STATUS_TIMEOUT_MS = 5_000L
 
-internal fun trustedCredentialAccessibilityGeneration(context: Context): Long? {
-    val generation = A11yDetection.settingsGeneration
-    return generation.takeIf {
-        A11yDetection.shouldWeTrustA11y(context) && it == A11yDetection.settingsGeneration
-    }
-}
+internal fun trustedCredentialAccessibilityGeneration(context: Context): Long? =
+    A11yDetection.trustedGeneration(context)
 
 class UntrustedAccessibilityFragment : OwnedResultFragment<Boolean>() {
     companion object {

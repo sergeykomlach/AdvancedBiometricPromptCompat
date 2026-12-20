@@ -13,6 +13,7 @@ android {
         //targetSdkPreview targetSDK
         targetSdkVersion targetSDK
         multiDexEnabled true
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles "proguard-project-biometric.pro"
     }
 
@@ -52,6 +53,8 @@ dependencies {
     testImplementation project(":" + libArtifactId_biometric_api)
     testImplementation libs.junit
     testImplementation libs.robolectric
+    androidTestImplementation libs.junit
+    androidTestImplementation libs.androidx.test.runner
 }
 
 // Publishing

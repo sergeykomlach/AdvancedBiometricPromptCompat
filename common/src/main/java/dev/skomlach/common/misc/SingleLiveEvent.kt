@@ -19,8 +19,8 @@
 
 package dev.skomlach.common.misc
 
+import android.os.Looper
 import androidx.annotation.MainThread
-import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.MediatorLiveData
@@ -81,7 +81,7 @@ class SingleLiveEvent<T> : MediatorLiveData<T>() {
     }
 
     private fun checkMainThread() {
-        check(ArchTaskExecutor.getInstance().isMainThread) { "LiveData requires the main thread" }
+        check(Looper.getMainLooper().isCurrentThread) { "LiveData requires the main thread" }
     }
 
     private inner class ObserverWrapper(

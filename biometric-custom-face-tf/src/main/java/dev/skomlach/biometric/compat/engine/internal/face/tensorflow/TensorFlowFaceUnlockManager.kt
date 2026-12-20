@@ -24,15 +24,20 @@ import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkScope
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkerCallback
 import dev.skomlach.biometric.compat.custom.newSoftwareBiometricWorker
+import dev.skomlach.biometric.compat.DirectCameraProvider
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.CaptureContinuityProvider
+import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.FaceCameraPreparations
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.IFrameProvider
 import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.RealCameraProvider
+import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.UsbCameraAccess
+import dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider.UvcPermissionRequest
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
 import dev.skomlach.biometric.custom.face.tf.BuildConfig
 import dev.skomlach.biometric.custom.face.tf.R
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.logging.LogCat
 import dev.skomlach.common.misc.ExecutorHelper
+import dev.skomlach.common.permissions.PermissionUtils
 import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 import dev.skomlach.common.storage.SharedPreferenceProvider.getProtectedPreferences
 import dev.skomlach.common.translate.LocalizationHelper
@@ -49,7 +54,7 @@ import kotlin.math.min
  */
 class TensorFlowFaceUnlockManager(
     private val context: Context
-) : AbstractSoftwareBiometricManager() {
+) : AbstractSoftwareBiometricManager(), DirectCameraProvider {
 
     override val priority: Int = PRIORITY_BELOW_SYSTEM_HARDWARE
     override val securityProfile: SoftwareBiometricSecurityProfile
@@ -173,6 +178,8 @@ class TensorFlowFaceUnlockManager(
     private var runningProvider: IFrameProvider? = null
     private val isSessionActive = AtomicBoolean(false)
     private val retired = AtomicBoolean(false)
+    private val cameraPreparations = FaceCameraPreparations()
+    private var usbPreparation: UvcPermissionRequest? = null
     private val spoofWindow by lazy {
         FaceAntiSpoofingWindow(
             effectiveConfig.antiSpoofingWindowSize,
@@ -302,8 +309,12 @@ class TensorFlowFaceUnlockManager(
 
     internal fun closeRuntime() {
         if (!retired.compareAndSet(false, true)) return
-        synchronized(this) { cancelPendingOperation?.invoke() }
+        synchronized(this) {
+            cameraPreparations.take()
+            cancelPendingOperation?.invoke()
+        }
         worker.execute {
+            usbPreparation?.cancel()
             stopAuthentication()
             if (faceDetectorState.isInitialized()) {
                 runCatching { faceDetector?.close() }.onFailure { LogCat.logException(it) }
@@ -332,7 +343,11 @@ class TensorFlowFaceUnlockManager(
     @Synchronized
     fun setFrameProvider(provider: IFrameProvider) {
         cancelPendingOperation?.invoke()
-        worker.execute { stopAuthentication() }
+        cameraPreparations.invalidate()
+        worker.execute {
+            usbPreparation?.cancel()
+            stopAuthentication()
+        }
         this.frameProvider = provider
     }
 
@@ -445,15 +460,19 @@ class TensorFlowFaceUnlockManager(
     override val biometricType: BiometricType = BiometricType.BIOMETRIC_FACE
     override val supportsStagedEnrollment: Boolean = true
 
+    @Synchronized
     override fun prepareForAuthentication(callback: PreparationCallback) {
+        val provider = frameProvider
+        val attempt = cameraPreparations.begin(provider)
         val mainHandler = Handler(Looper.getMainLooper())
+        fun active() = !retired.get() && cameraPreparations.owns(attempt)
         fun deliver(action: () -> Unit) {
             mainHandler.post {
-                if (retired.get()) callback.onPreparationCanceled() else action()
+                if (active()) action() else callback.onPreparationCanceled()
             }
         }
         worker.execute {
-            if (retired.get()) {
+            if (!active()) {
                 mainHandler.post { callback.onPreparationCanceled() }
                 return@execute
             }
@@ -470,8 +489,15 @@ class TensorFlowFaceUnlockManager(
                     }
                     return@execute
                 }
+                usbPreparation?.cancel()
                 val recognition = detector
-                if (recognition == null || faceDetector == null || !frameProvider.isHardwareSupported()) {
+                val source = (provider as? RealCameraProvider)?.selectCaptureCamera()
+                fun prepared() {
+                    if (cameraPreparations.confirm(attempt, source)) callback.onPrepared()
+                    else callback.onPreparationCanceled()
+                }
+                val available = if (provider is RealCameraProvider) source != null else provider.isHardwareSupported()
+                if (recognition == null || faceDetector == null || !available) {
                     deliver {
                         callback.onPreparationError(
                             CUSTOM_BIOMETRIC_ERROR_HW_NOT_PRESENT,
@@ -510,7 +536,31 @@ class TensorFlowFaceUnlockManager(
                     return@execute
                 }
 
-                deliver { callback.onPrepared() }
+                val usb = source?.usb
+                if (usb == null) {
+                    deliver { prepared() }
+                } else if (!active()) {
+                    deliver { callback.onPreparationCanceled() }
+                } else {
+                    lateinit var request: UvcPermissionRequest
+                    request = UvcPermissionRequest(context.applicationContext, usb, worker, callback) { result ->
+                        if (usbPreparation === request) usbPreparation = null
+                        deliver {
+                            when {
+                                result == UsbCameraAccess.CANCELLED ->
+                                    callback.onPreparationCanceled()
+                                result == UsbCameraAccess.GRANTED -> prepared()
+                                result == UsbCameraAccess.DENIED -> callback.onPreparationError(
+                                    CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS,
+                                    context.getString(R.string.biometriccompat_tf_face_help_model_no_camera_permissions))
+                                else -> callback.onPreparationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
+                                    context.getString(R.string.biometriccompat_tf_face_help_model_error_generic))
+                            }
+                        }
+                    }
+                    usbPreparation = request
+                    request.start()
+                }
             } catch (e: Throwable) {
                 LogCat.logException(e)
                 deliver {
@@ -526,12 +576,16 @@ class TensorFlowFaceUnlockManager(
         }
     }
 
+    @JvmSynthetic
+    override fun hasDirectCamera(): Boolean =
+        (frameProvider as? RealCameraProvider)?.selectCaptureCamera()?.usb != null
+
     override fun isHardwareDetected(): Boolean {
         return recognitionModelAvailable && frameProvider.isHardwareCapabilityAvailable()
     }
 
-    override fun hasEnrolledBiometric(): Boolean = getEnrolls().isNotEmpty() &&
-        dev.skomlach.common.permissions.PermissionUtils.INSTANCE.hasSelfPermissions(Manifest.permission.CAMERA)
+    override fun hasEnrolledBiometric(): Boolean = getEnrolls().isNotEmpty()
+
     override fun getManagers(): Set<Any> = emptySet()
 
     override fun remove(extra: Bundle?) {
@@ -624,6 +678,7 @@ class TensorFlowFaceUnlockManager(
         val workerCallback = SoftwareBiometricWorkerCallback(operation, resultHandler, callback, releaseOperation)
         val arguments = extra?.let(::Bundle)
         val provider = frameProvider
+        val preparation = cameraPreparations.take()
         val requestedId = sanitizeEnrollmentTag(arguments?.getString(ENROLLMENT_TAG_KEY))
         val cancelAttempt = {
             workerCallback.onAuthenticationCancelled()
@@ -671,7 +726,7 @@ class TensorFlowFaceUnlockManager(
                 }
             }
             try {
-                authenticateWithStorage(arguments, provider, requestedId)
+                authenticateWithStorage(arguments, provider, requestedId, preparation, callback)
             } catch (error: ProtectedStorageUnavailableException) {
                 onProtectedStorageUnavailable(error)
             } catch (error: Exception) {
@@ -686,7 +741,10 @@ class TensorFlowFaceUnlockManager(
         }
     }
 
-    private fun authenticateWithStorage(extra: Bundle?, provider: IFrameProvider, requestedId: String?) {
+    private fun authenticateWithStorage(
+        extra: Bundle?, provider: IFrameProvider, requestedId: String?,
+        preparation: FaceCameraPreparations.Attempt?, callback: AuthenticationCallback?
+    ) {
         isSessionActive.set(true)
         clearAntiSpoofingWindow()
         processedFrameCounter = 0
@@ -700,13 +758,18 @@ class TensorFlowFaceUnlockManager(
         val camera = provider as? RealCameraProvider
         val captureSource = camera?.selectCaptureCamera()
         val hardwareSupported = if (camera != null) captureSource != null else provider.isHardwareSupported()
-        if (!hardwareSupported) {
+        if (!hardwareSupported || !cameraPreparations.permitsCapture(preparation, provider, captureSource, callback)) {
             // Discovery can also fail on busy, restricted or disconnected cameras.
             val reason = if (camera != null && SensorPrivacyCheck.isCameraBlocked()) {
                 R.string.biometriccompat_tf_face_help_model_camera_disabled
             } else R.string.biometriccompat_tf_face_help_model_error_generic
             onAuthenticationError(CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
                 LocalizationHelper.getLocalizedString(context, reason))
+            return
+        }
+        if (camera != null && !PermissionUtils.INSTANCE.hasSelfPermissions(Manifest.permission.CAMERA)) {
+            onAuthenticationError(CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS,
+                LocalizationHelper.getLocalizedString(context, R.string.biometriccompat_tf_face_help_model_no_camera_permissions))
             return
         }
 
@@ -724,7 +787,7 @@ class TensorFlowFaceUnlockManager(
         }
         when (
             resolveTensorFlowFacePreflightIssue(
-                isHardwareDetected = recognitionModelAvailable && provider.isHardwareCapabilityAvailable(),
+                isHardwareDetected = recognitionModelAvailable && (captureSource != null || provider.isHardwareCapabilityAvailable()),
                 usesRealCameraProvider = usesRealCameraProvider,
                 isCameraBlocked = usesRealCameraProvider && SensorPrivacyCheck.isCameraBlocked(),
                 isCameraInUse = usesRealCameraProvider && SensorPrivacyCheck.isCameraInUse(),

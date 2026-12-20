@@ -6,6 +6,9 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.Observer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -14,6 +17,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], manifest = Config.NONE)
 class SingleLiveEventTest {
+    @Test
+    fun backgroundRemovalFailsBeforeChangingTheRegisteredObserver() {
+        val event = SingleLiveEvent<Int>()
+        val values = mutableListOf<Int>()
+        val observer = Observer<Int> { values.add(it) }
+        event.observeForever(observer)
+        val removal = FutureTask {
+            assertThrows(IllegalStateException::class.java) { event.removeObserver(observer) }
+        }
+        Thread(removal).start()
+        removal.get(5, TimeUnit.SECONDS)
+        event.value = 1
+        event.removeObserver(observer)
+        assertEquals(listOf(1), values)
+        assertFalse(event.hasObservers())
+    }
+
     @Test
     fun repeatedForeverRegistrationUsesTheSameWrapper() {
         val event = SingleLiveEvent<Int>()

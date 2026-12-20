@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_authentication_trust_required">此驗證方式不符合這項操作的安全性要求。</string>
+</resources>

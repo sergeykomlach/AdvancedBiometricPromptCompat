@@ -17,6 +17,7 @@ import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class TrustedTimeProviderTest {
@@ -66,6 +67,8 @@ class OfflineTimerTest {
         val reader = TrustedClock({ context }, { task, delay -> pending.add(task to delay) }) {}
         reader.restore()
         assertEquals(1, pending.size)
+        assertNull(reader.currentTimeOrNull())
+        assertThrows(IllegalStateException::class.java) { reader.nowMillis() }
         val retry = pending.removeFirst()
         assertTrue(retry.second > 0)
         context.unavailable = false
@@ -73,6 +76,24 @@ class OfflineTimerTest {
         retry.first.run()
         assertEquals(sample + 2_000, reader.nowMillis())
         assertTrue(pending.isEmpty())
+    }
+
+    @Test fun failedReadsNeverAuthorizeWallTimeAndDoNotPreventOnlineRecovery() {
+        val app = RuntimeEnvironment.getApplication()
+        val context = object : ContextWrapper(app) {
+            override fun getNoBackupFilesDir(): File = throw IOException("Storage unavailable")
+        }
+        val pending = ArrayDeque<Runnable>()
+        var monitorStarted = false
+        val reader = TrustedClock({ context }, { task, _ -> pending.add(task) }) { monitorStarted = true }
+        reader.initialize()
+        assertTrue(monitorStarted)
+        repeat(3) { pending.removeFirst().run() }
+        assertNull(reader.currentTimeOrNull())
+        assertThrows(IllegalStateException::class.java) { reader.nowMillis() }
+        assertTrue(pending.isEmpty())
+        reader.accept(1_900_000_000_000L)
+        assertEquals(1_900_000_000_000L, reader.nowMillis())
     }
 
     @Test fun delayedReadCannotReplaceANewerServerSample() {
@@ -117,10 +138,16 @@ class OfflineTimerTest {
     @Test fun missingOrTruncatedFileDoesNotScheduleReads() {
         val app = RuntimeEnvironment.getApplication()
         val pending = ArrayDeque<Runnable>()
-        fun restore() = TrustedClock({ app }, { task, _ -> pending.add(task) }) {}.restore()
-        restore()
-        File(app.noBackupFilesDir, "biometric-server-time-v1").writeBytes(byteArrayOf(1))
-        restore()
+        val directory = app.getDir("first-use", Context.MODE_PRIVATE)
+        val context = object : ContextWrapper(app) {
+            override fun getNoBackupFilesDir(): File = directory
+        }
+        fun restore() = TrustedClock({ context }, { task, _ -> pending.add(task) }) {}.also { it.restore() }
+        val before = System.currentTimeMillis()
+        val first = restore().nowMillis()
+        assertTrue(first in before..System.currentTimeMillis())
+        File(directory, "biometric-server-time-v1").writeBytes(byteArrayOf(1))
+        assertNull(restore().currentTimeOrNull())
         assertTrue(pending.isEmpty())
     }
 

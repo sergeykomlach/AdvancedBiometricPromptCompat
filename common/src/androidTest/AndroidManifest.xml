@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Each first access needs a separate process without the default Startup provider. -->
+        <activity
+            android:name="dev.skomlach.common.contextprovider.ReadActivityFirst"
+            android:exported="false"
+            android:process=":read_activity" />
+        <activity
+            android:name="dev.skomlach.common.contextprovider.ObserveResumeFirst"
+            android:exported="false"
+            android:process=":observe_resume" />
+        <activity
+            android:name="dev.skomlach.common.contextprovider.ObserveConfigurationFirst"
+            android:exported="false"
+            android:process=":observe_config" />
+    </application>
+</manifest>

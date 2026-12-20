@@ -83,6 +83,8 @@ object TrustedTimeProvider {
         Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime()
     }
 
+    @JvmSynthetic
+    internal fun currentTimeOrNull() = clock.currentTimeOrNull()
     internal fun initialize() = clock.initialize()
     internal fun needsSample() = clock.needsSample()
     internal fun accept(utc: Long, isCurrent: () -> Boolean) = clock.accept(utc, isCurrent)
@@ -104,6 +106,7 @@ internal class TrustedClock(
     @Volatile private var anchor: ServerTime? = null
     @Volatile private var boot = -1
     @Volatile private var initialized = false
+    @Volatile private var firstUse = false
     private val starting = AtomicBoolean()
     @Volatile private var nextSample = 0L
     private val storage by lazy {
@@ -130,7 +133,7 @@ internal class TrustedClock(
             }
             return null
         }
-        val sample = anchor ?: return System.currentTimeMillis()
+        val sample = anchor ?: return if (firstUse) System.currentTimeMillis() else null
         return sample.utc + (SystemClock.elapsedRealtime() - sample.elapsed)
     }
 
@@ -164,7 +167,10 @@ internal class TrustedClock(
         } catch (_: EOFException) {
             return // Truncated records cannot be restored.
         } catch (error: Exception) {
-            if (error is FileNotFoundException && sampleMissing()) return
+            if (error is FileNotFoundException && sampleMissing()) {
+                firstUse = true
+                return
+            }
             val delay = STORAGE_RETRY_DELAYS.getOrNull(attempt) ?: return
             scheduleStorage(Runnable { restoreSample(attempt + 1) }, delay)
             return
@@ -178,7 +184,7 @@ internal class TrustedClock(
         val file = storage.baseFile
         val directory = file.parentFile ?: return false
         directory.isDirectory && directory.canRead() && directory.canExecute() &&
-            !file.exists() && !File("${file.path}.bak").exists()
+            !file.exists() && !File("${file.path}.bak").exists() && !File("${file.path}.new").exists()
     }.getOrDefault(false)
 
     private fun readSample() = DataInputStream(storage.openRead()).use {

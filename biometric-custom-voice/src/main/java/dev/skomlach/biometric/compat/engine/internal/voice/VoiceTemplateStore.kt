@@ -271,7 +271,7 @@ class VoiceTemplateStore internal constructor(
         // All persistence stays inside this lock; inference/training remains outside.
         val operationScope = SoftwareBiometricWorkScope(nonBlockingCancellation = true)
         val storageLock = operationScope.lock
-        const val STORAGE_NAME = "voice_templates"
+        const val STORAGE_NAME = VOICE_TEMPLATE_STORAGE_NAME
         const val TEMPLATE_PREFIX = "template_"
         const val IDENTITY_PREFIX = "identity_"
         const val FORMAT_VERSION_V1 = "v1"

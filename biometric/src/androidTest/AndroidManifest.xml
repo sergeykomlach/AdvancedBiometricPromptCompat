@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Keep both startup providers in the default process. -->
+        <receiver
+            android:name="dev.skomlach.biometric.compat.AndroidContextFallbackReceiver"
+            android:exported="false"
+            android:process=":context_fallback" />
+    </application>
+</manifest>

@@ -11,6 +11,13 @@
 - Ignore build/, .gradle/, generated/, .idea/, and other generated
   directories unless the task explicitly concerns them.
 
+## AndroidContext initialization
+
+- Use private Android APIs only when no Application is cached or supplied.
+  Lifecycle properties must register callbacks even when read first. Test
+  each entry point in a separate process without Startup or a prior read
+  of `appInstance` or `appContext`.
+
 ## Face authentication discovery
 
 - Check the Android face feature explicitly. For OEM features, match known
@@ -26,6 +33,16 @@
 - A bound service must release its own attempt on terminal failure even if
   a direct caller omits the cancellation signal. Test that a late callback
   cannot stop a replacement request.
+
+## Biometric retries and input
+
+- Keep the selected capture source bound to the whole authentication request,
+  including automatic retries. Test source replacement between attempts and
+  allow a fresh request to select its own source.
+- Preserve the operation ID when retrying lockout maintenance without reliable
+  evidence of a reboot. Check newer failures in both lockout stores.
+- Test overlapping hardware keys with per-key and most-recent-press Android
+  down times. Keep key identity and chronological event checks in both cases.
 
 ## Build restrictions
 

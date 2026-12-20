@@ -3,7 +3,6 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.graphics.Matrix
@@ -65,10 +64,11 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
     private var backgroundHandler: Handler? = null
     private var mlKitDetector: FaceDetector? = null
 
-    private val cameraManager: CameraManager =
-        context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-    @Volatile private var lastDiscovery: CameraDiscovery? = null
+    private val cameraManager = context.getSystemService(CameraManager::class.java)
+    private var usbCapture: UvcCapture? = null
     @Volatile private var sessionSource: FaceCameraSource? = null
+    // UI trust queries use the last discovery. Availability and actual capture always enumerate again.
+    @Volatile private var discoveredTrust: Boolean? = null
     private var cameraDevice: CameraDevice? = null
     private var imageReader: ImageReader? = null
     private var imageLifetime: FrameResourceLifetime? = null
@@ -168,6 +168,8 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
             SensorPrivacyCheck.notifySelfCameraClosed()
         }
         handler?.removeCallbacksAndMessages(null)
+        usbCapture?.close()
+        usbCapture = null
         if (BuildConfig.DEBUG && controls != null) handler?.post { controls.report() }
         thread?.quitSafely()
         // An in-flight detector still owns its image and releases it before closing the reader.
@@ -176,25 +178,10 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
 
     override fun isHardwareSupported(): Boolean = selectCaptureCamera() != null
 
-    internal fun reportsTrustedCapture(): Boolean {
-        val discovery = lastDiscovery ?: discoverCamera()
-        return (sessionSource ?: discovery.source)?.trusted == true
-    }
+    internal fun reportsTrustedCapture(): Boolean =
+        sessionSource?.trusted ?: discoveredTrust ?: (selectCaptureCamera()?.trusted == true)
 
-    internal fun selectCaptureCamera(): FaceCameraSource? = discoverCamera().source
-
-    override fun isHardwareCapabilityAvailable(): Boolean {
-        val discovery = lastDiscovery ?: discoverCamera()
-        val packageManager = context.packageManager
-        return try {
-                    packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT) ||
-                    packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_EXTERNAL) ||
-                    packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST) ||
-                    discovery.cameraIdsPresent || cameraManager.cameraIdList.isNotEmpty()
-        } catch (_: Exception) {
-            false
-        }
-    }
+    override fun isHardwareCapabilityAvailable(): Boolean = isHardwareSupported()
 
     @SuppressLint("MissingPermission")
     private fun startCamera(source: FaceCameraSource?) {
@@ -215,6 +202,12 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
                 return
             }
 
+            selected.usb?.let {
+                sessionSource = selected
+                startUsbCapture(it)
+                return
+            }
+            val cameraManager = checkNotNull(cameraManager)
             val cameraId = selected.cameraId
             val characteristics = cameraManager.getCameraCharacteristics(cameraId)
             if (!selected.matches(cameraId, characteristics.lensFacing, characteristics.hardwareLevel)) {
@@ -594,27 +587,69 @@ class RealCameraProvider(private val context: Context) : IFrameProvider, Capture
         }
     }
 
-    private fun discoverCamera(): CameraDiscovery {
-        val cameraIds = try {
-            cameraManager.cameraIdList
-        } catch (_: Exception) {
-            emptyArray()
-        }
-        val sources = cameraIds.mapNotNull { id ->
-            try {
-                val characteristics = cameraManager.getCameraCharacteristics(id)
-                FaceCameraSource.from(id, characteristics.lensFacing, characteristics.hardwareLevel)
-                    ?.takeIf { hasUsablePreviewOutput(characteristics) }
-            } catch (_: Exception) {
-                // An external camera may have disconnected during enumeration.
-                null
-            }
-        }
-        return CameraDiscovery(FaceCameraSource.preferred(sources), cameraIds.isNotEmpty())
-            .also { lastDiscovery = it }
+    private fun startUsbCapture(target: UvcAttachment) {
+        lateinit var capture: UvcCapture
+        fun ownsSession() = usbCapture === capture && captureOwner?.isActive != false
+        capture = UvcCapture(context.applicationContext, target, checkNotNull(backgroundHandler),
+            checkNotNull(mlKitDetector), stabilizeStartup,
+            active = { synchronized(this) { ownsSession() } },
+            onFrame = { bitmap, faces ->
+                synchronized(this) {
+                    var transferred = false
+                    if (ownsSession()) onFrame?.invoke(faces) {
+                        transferred = true
+                        FaceFrame(bitmap)
+                    }
+                    transferred
+                }
+            },
+            onGap = { synchronized(this) { if (ownsSession()) onDiscontinuity?.invoke() } },
+            onFailure = { status ->
+                synchronized(this) {
+                    if (ownsSession()) {
+                        if (status == UsbCameraAccess.DENIED) {
+                            failCapture(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_NO_PERMISSIONS,
+                                R.string.biometriccompat_tf_face_help_model_no_camera_permissions)
+                        } else failCapture()
+                    }
+                }
+            })
+        usbCapture = capture
+        capture.start()
     }
 
-    private data class CameraDiscovery(val source: FaceCameraSource?, val cameraIdsPresent: Boolean)
+    internal fun selectCaptureCamera(): FaceCameraSource? {
+        val selected = try {
+            val manager = cameraManager
+            var allowUsb = true
+            val ids = try {
+                manager?.cameraIdList.orEmpty()
+            } catch (error: CameraAccessException) {
+                if (error.reason != CameraAccessException.CAMERA_DISCONNECTED) throw error
+                emptyArray()
+            }
+            val sources = ids.mapNotNull { id ->
+                try {
+                    val characteristics = checkNotNull(manager).getCameraCharacteristics(id)
+                    FaceCameraSource.from(id, characteristics.lensFacing, characteristics.hardwareLevel)
+                        ?.takeIf { hasUsablePreviewOutput(characteristics) }
+                } catch (error: Exception) {
+                    // A broken auxiliary camera must not veto another usable Camera2 source.
+                    if (error !is IllegalArgumentException &&
+                        (error !is CameraAccessException || error.reason != CameraAccessException.CAMERA_DISCONNECTED)
+                    ) allowUsb = false
+                    null
+                }
+            }
+            FaceCameraSource.preferred(sources) ?:
+                if (allowUsb) UvcAttachment.find(context)?.let(FaceCameraSource::direct) else null
+        } catch (_: Exception) {
+            // Busy, disabled or unreadable Camera2 must not silently switch a request to USB.
+            null
+        }
+        discoveredTrust = selected?.trusted == true
+        return selected
+    }
 
     private val CameraCharacteristics.lensFacing: Int?
         get() = get(CameraCharacteristics.LENS_FACING)

@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat.engine.internal.behavior
 
 import android.app.Activity
 import android.os.Bundle
+import android.view.InputDevice
 import android.text.InputType
 import android.widget.EditText
 import dev.skomlach.biometric.compat.*
@@ -11,12 +12,16 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowSystemClock
-import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29], manifest = Config.NONE)
+@Config(sdk = [29], manifest = Config.NONE, shadows = [CaptureInputManager::class])
 class BehaviorCaptureBindingTest {
+    @org.junit.Before fun connectDevices() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        app.connectInput(KEYBOARD, InputDevice.SOURCE_KEYBOARD, InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+        app.connectInput(SCREEN, InputDevice.SOURCE_TOUCHSCREEN)
+    }
+
     @Test fun concurrentBindingsCannotRestorePrivacySettingsWhileAnotherCaptureUsesTheField() {
         BiometricPromptCompat.apiEnabled(false)
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
@@ -61,6 +66,47 @@ class BehaviorCaptureBindingTest {
         }
     }
 
+    @Test fun enrollmentRequiresThreeConsistentTextCapturesAndRestartsDiscardProgress() {
+        BiometricPromptCompat.apiEnabled(false)
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val input = EditText(activity.get())
+        activity.get().setContentView(input)
+        val builder = BiometricPromptCompat.Builder(BiometricAuthRequest.default()).setBehaviorTypingView(input)
+            .setExtras(Bundle().apply { putString(BehaviorAccount.EXTRA_ID, "customer-1") })
+        var payload: Bundle? = null
+        try {
+            BehaviorCaptureBinding(builder, BehaviorMode.TYPING, true, onReady = { payload = it }).use { binding ->
+                binding.start()
+                fun type(delta: Long): Boolean {
+                    input.text.clear()
+                    repeat(5) { input.typePhysicalKey(it, delta) }
+                    return binding.submit()
+                }
+                assertFalse(type(0))
+                assertEquals(1, binding.collectedSamples)
+                assertFalse(type(0))
+                assertEquals(1, binding.collectedSamples)
+                binding.restart()
+                assertEquals(0, binding.collectedSamples)
+                assertFalse(type(1))
+                assertFalse(type(2))
+                assertNull(payload)
+                assertTrue(type(3))
+                val nonce = payload!!.getLong(EXTRA_BEHAVIOR_SESSION_NONCE)
+                val batch = BehaviorCaptureSessionRegistry.consumeCapture(nonce,
+                    android.os.SystemClock.elapsedRealtime(), true)!!
+                assertEquals("customer-1", batch.account)
+                assertEquals(BehaviorSource.HARDWARE, batch.source)
+                assertEquals(3, batch.samples.size)
+                assertTrue(batch.samples.all { it.keyDownTimesMs.zip(it.keyUpTimesMs).all { (down, up) -> down < up } })
+            }
+        } finally {
+            builder.release()
+            activity.pause().stop().destroy()
+            BiometricPromptCompat.apiEnabled(true)
+        }
+    }
+
     @Test fun consumerCanCaptureAndSubmitWithoutLibraryUi() {
         BiometricPromptCompat.apiEnabled(false)
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
@@ -76,10 +122,7 @@ class BehaviorCaptureBindingTest {
             BehaviorCaptureBinding(builder, BehaviorMode.TYPING, onReady = { payload = it; calls++ }).use { binding ->
                 binding.start()
                 assertEquals(0, input.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
-                "abcde".forEachIndexed { index, _ ->
-                    ShadowSystemClock.advanceBy(Duration.ofMillis(110L + index * 17L))
-                    input.append("abcde"[index].toString())
-                }
+                repeat(5) { input.typePhysicalKey(it) }
                 assertTrue(binding.submit())
                 binding.submit()
                 assertEquals(1, calls)

@@ -35,6 +35,17 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
+internal fun allNetworksRequest(): NetworkRequest = NetworkRequest.Builder().apply {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        clearCapabilities()
+    } else {
+        // Before API 30 remove the three defaults explicitly, including the VPN exclusion.
+        removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+        removeCapability(NetworkCapabilities.NET_CAPABILITY_TRUSTED)
+        removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+    }
+}.build()
+
 class ConnectionStateListener {
     private val registry = NetworkRouteRegistry<Network> { it.networkHandle }
     private val lifecycleLock = Any()
@@ -194,7 +205,7 @@ class ConnectionStateListener {
             registry.activate(epoch)
             val all = callback(epoch, tracksDefault = false)
             try {
-                val request = NetworkRequest.Builder().clearCapabilities().build()
+                val request = allNetworksRequest()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     manager?.registerNetworkCallback(request, all, ExecutorHelper.handler)
                 } else manager?.registerNetworkCallback(request, all)

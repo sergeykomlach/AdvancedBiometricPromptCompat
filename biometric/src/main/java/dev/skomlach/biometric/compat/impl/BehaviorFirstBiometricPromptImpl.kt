@@ -47,6 +47,7 @@ internal class BehaviorFirstBiometricPromptImpl(
                     backend.authenticate(object : BiometricPromptCompat.AuthenticationCallback() {
                         override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
                             if (!active()) return
+                            super.onSucceeded(confirmed)
                             if (builder.getBiometricAuthRequest().confirmation == BiometricConfirmation.ALL && missing.isNotEmpty()) {
                                 listener.onFailed(missing.mapTo(LinkedHashSet()) {
                                     AuthenticationResult(it, reason = AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED)

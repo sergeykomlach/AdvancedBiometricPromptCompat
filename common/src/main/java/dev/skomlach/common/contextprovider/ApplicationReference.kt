@@ -10,11 +10,14 @@ internal class ApplicationReference<T : Any>(
     @Volatile private var ready = false
     private var initializing = false
 
-    fun getOrNull(): T? {
+    fun getOrNull(): T? = getOrNull(null)
+
+    @JvmSynthetic
+    internal fun getOrNull(provided: T?): T? {
         if (ready) return application
         return synchronized(this) {
             val resolved = application ?: try {
-                resolve()?.also { application = it }
+                (provided ?: resolve())?.also { application = it }
             } catch (error: Throwable) {
                 onError(error)
                 null

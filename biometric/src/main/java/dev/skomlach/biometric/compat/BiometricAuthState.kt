@@ -19,6 +19,7 @@
 
 package dev.skomlach.biometric.compat
 
+import androidx.annotation.RestrictTo
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModuleState
 import dev.skomlach.biometric.compat.crypto.AppFlowCryptoRegistry
@@ -426,7 +427,9 @@ internal fun <T> readOwnedAuthStatus(
     })
 }
 
-internal fun <T> readOwnedAuthStatusWithDeadline(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+@JvmSynthetic
+fun <T> readOwnedAuthStatusWithDeadline(
     dispatchBackground: (Runnable) -> Unit,
     dispatchMain: (Runnable) -> Unit,
     scheduleDeadline: (Runnable) -> Unit,

@@ -4,7 +4,6 @@ import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 
 import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
@@ -84,7 +83,7 @@ class VoiceBiometricManager(
     }
 
     override fun isHardwareDetected(): Boolean {
-        return context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE) &&
+        return context.hasVoiceInputHardware() &&
             engine.isAvailable()
     }
 

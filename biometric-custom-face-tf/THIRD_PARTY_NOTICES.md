@@ -1,5 +1,12 @@
 # Third-party notices
 
+## USB video capture
+
+FaceTF depends on [DroidUVC 0.2.1](https://repo.maven.apache.org/maven2/io/github/mikimn/droiduvc/0.2.1/)
+by Miki Mints (Apache-2.0). The [upstream project](https://github.com/mikimn/polaroid)
+uses libuvc. Its Android archive supplies the native USB driver for arm64-v8a and x86_64.
+The driver is loaded only for direct USB capture.
+
 ## MiniFASNetV2 liveness asset
 
 FaceTF uses LiteRT Community's [MiniFASNetV2 2.7× conversion](https://huggingface.co/litert-community/Silent-Face-Anti-Spoofing-LiteRT/blob/8a432bb71f31068a76238f059521f2a3d419faf3/silentface.tflite)

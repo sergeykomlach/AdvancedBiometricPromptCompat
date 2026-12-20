@@ -45,16 +45,18 @@ internal class DeviceCacheRefresh {
         scope: CoroutineScope,
         refreshes: List<suspend () -> Boolean>,
         onCompleted: () -> Unit = {},
-        now: () -> Long = TrustedTimeProvider::nowMillis
+        now: () -> Long? = TrustedTimeProvider::currentTimeOrNull
     ): Job? {
         // A successful check for the basename cache cannot certify the URL-scoped files.
         val timestampKey = "timestampCacheV${DataProviders.CACHE_FORMAT_VERSION}"
+        val current = now() ?: return null
         val checked = preferences.getLong(timestampKey, 0L)
         if (checked != 0L && preferences.getString("checkedCatalogueRevision", null) == BuildConfig.DEVICE_CATALOGUE_REVISION &&
-            now() - checked in 0..TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_CACHE_DAYS)) return null
+            current - checked in 0..TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_CACHE_DAYS)) return null
         return start(scope, refreshes, onCompleted) {
+            val completedAt = now() ?: return@start
             preferences.edit {
-                putLong(timestampKey, now())
+                putLong(timestampKey, completedAt)
                 putString("checkedCatalogueRevision", BuildConfig.DEVICE_CATALOGUE_REVISION)
             }
         }

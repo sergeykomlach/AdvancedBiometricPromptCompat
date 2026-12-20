@@ -78,6 +78,7 @@ import dev.skomlach.biometric.compat.BiometricFallbackAction
 import dev.skomlach.biometric.compat.R
 import dev.skomlach.biometric.compat.supportsSystemFallbackOptions
 import dev.skomlach.biometric.compat.utils.FingerprintSensorDetector
+import dev.skomlach.biometric.compat.utils.BiometricTouchGuard
 import dev.skomlach.biometric.compat.utils.ScreenProtection
 import dev.skomlach.biometric.compat.utils.WindowFocusChangedListener
 import dev.skomlach.biometric.compat.utils.activityView.biometricTextTimeout
@@ -563,8 +564,10 @@ class BiometricPromptCompatDialog : DialogFragment() {
                 }
             }
 
+            private val touchGuard = BiometricTouchGuard()
+
             override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-                foregroundVisibility?.visible == false || super.dispatchTouchEvent(event)
+                touchGuard.dispatch(event, foregroundVisibility?.visible != false) { super.dispatchTouchEvent(it) }
 
             override fun cancel() {
                 // Dialog.cancel() dismisses the window before OnCancelListener is delivered.

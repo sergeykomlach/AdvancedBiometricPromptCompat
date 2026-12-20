@@ -13,6 +13,7 @@ enum class BiometricTrustLevel {
 /** Frozen for each authentication operation; enrollment and cryptographic binding stay separate. */
 data class BiometricTrustPolicy(
     val minimumTrust: BiometricTrustLevel = BiometricTrustLevel.TRUSTED_CAPTURE,
+    /** Retained for binary compatibility. Behavior can only contribute supplemental evidence. */
     val allowBehaviorOnlySuccess: Boolean = false
 ) {
     internal fun permitsSelectedAuthenticationRoute(
@@ -37,8 +38,8 @@ data class BiometricTrustPolicy(
         trustedCapture: Boolean
     ): Boolean {
         if (type == BiometricType.BIOMETRIC_ANY) return false
-        if (type == BiometricType.BIOMETRIC_BEHAVIOR && !allowBehaviorOnlySuccess) return false
-        if (systemBiometric) return type != BiometricType.BIOMETRIC_BEHAVIOR
+        if (type == BiometricType.BIOMETRIC_BEHAVIOR) return false
+        if (systemBiometric) return true
         if (profile == null || !profile.isValid() || profile.biometricType != type) return false
         return when (minimumTrust) {
             BiometricTrustLevel.COMPATIBILITY -> true

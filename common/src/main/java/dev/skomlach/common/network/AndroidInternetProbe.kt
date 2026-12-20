@@ -165,6 +165,8 @@ internal class AndroidInternetProbe(private val networkFor: (NetworkState) -> Ne
         private val callbacks = Executor { it.run() }
         fun lookup(network: Network) = AsyncDnsLookup { host, complete ->
             val cancellation = CancellationSignal()
+            // DnsResolver.query documents a bitmask, but QueryFlag lacks IntDef(flag = true).
+            @Suppress("WrongConstant")
             DnsResolver.getInstance().query(network, host,
                 DnsResolver.FLAG_NO_CACHE_LOOKUP or DnsResolver.FLAG_NO_RETRY, callbacks, cancellation,
                 object : DnsResolver.Callback<List<java.net.InetAddress>> {

@@ -1,6 +1,9 @@
 package dev.skomlach.biometric.compat.custom
 
 import android.content.SharedPreferences
+import android.provider.Settings
+import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
+import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.utils.pendingResetPreferences
 import org.junit.Assert.assertEquals
@@ -90,6 +93,50 @@ class AbstractSoftwareBiometricManagerLockoutTest {
                 lockoutDurationMs = 30_000L
             )
         )
+    }
+
+    @Test fun bootRetryPreservesNewSoftwarePermanentLockout() {
+        val prefs = FakeSharedPreferences()
+        val manager = TestManager(prefs)
+        val pending = pendingResetPreferences()
+        val operation = "boot:7:${java.util.UUID.randomUUID()}"
+        pending.edit().putBoolean("pending_provider_reset", true)
+            .putString("pending_credential_reset", operation).commit()
+        try {
+            manager.resetPermanentLockOutDurably({ true }, true, operation)
+            manager.forceImmediateLockout(prefs, 5, 1, 30_000)
+            manager.resetPermanentLockOutDurably({ true }, true, operation)
+            assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT,
+                manager.currentLockoutError(prefs, 5, 1, 30_000))
+        } finally {
+            pending.edit().remove("pending_provider_reset").remove("pending_credential_reset").commit()
+        }
+    }
+
+    @Test fun uncertainBootRetryKeepsTheSoftwareLockoutRecordedAfterCredentialConfirmation() {
+        val registry = SoftwareBiometricPromptRegistry
+        val runtimes = registry.javaClass.getDeclaredField("cachedRuntimes").apply { isAccessible = true }
+        val previous = runtimes.get(registry)
+        val prefs = FakeSharedPreferences()
+        val manager = TestManager(prefs)
+        val pending = pendingResetPreferences()
+        val resolver = AndroidContext.appContext.contentResolver
+        val oldBoot = Settings.Global.getString(resolver, Settings.Global.BOOT_COUNT)
+        try {
+            runtimes.set(registry, listOf(SoftwareBiometricRuntime(555, manager, null, 0)))
+            Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, -1)
+            pending.edit().putBoolean("pending_provider_reset", true)
+                .putString("pending_credential_reset", "8:${java.util.UUID.randomUUID()}").commit()
+            manager.forceImmediateLockout(prefs, 5, 1, 30_000)
+            assertTrue(BiometricErrorLockoutPermanentFix.resetIfRebooted())
+            assertTrue(!pending.contains("pending_provider_reset"))
+            assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT,
+                manager.currentLockoutError(prefs, 5, 1, 30_000))
+        } finally {
+            runtimes.set(registry, previous)
+            pending.edit().remove("pending_provider_reset").remove("pending_credential_reset").commit()
+            Settings.Global.putString(resolver, Settings.Global.BOOT_COUNT, oldBoot)
+        }
     }
 
     @Test fun repeatedCredentialResetCannotClearAFailureAfterConfirmation() {

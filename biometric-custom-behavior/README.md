@@ -14,29 +14,67 @@ crypto authentication.
 
 For production integration, keep behavior supplemental and follow the
 [security contract](../docs/security/behavior-production-security.md) covering
-instrumentation, raw compatibility input, backups, identity boundaries and release evidence.
+instrumentation, input provenance, backups, identity boundaries and release evidence.
 
-Pass samples through `BiometricPromptCompat.Builder.setExtras(...)` using keys
-from `BehaviorSample`:
+## Integration and migration
+
+Choose an opaque, stable ID from the authenticated host session. Use the same value
+when enrolling and verifying. IDs contain 1–80 ASCII letters, digits, dots, underscores
+or hyphens and are case-sensitive. Never use a password, OTP, email or display name.
+Cancel and close the current operation before switching accounts.
 
 ```kotlin
-// Compatibility input example only: collect fresh real events for each attempt.
-// Use the built-in EXPLICIT UI for strict session-bound capture.
-val extras = Bundle().apply {
-    putString(BehaviorSample.EXTRA_BEHAVIOR_MODE, BehaviorMode.TYPING.name)
-    putString(BehaviorSample.EXTRA_BEHAVIOR_PHRASE, "sample")
-    putLongArray(BehaviorSample.EXTRA_BEHAVIOR_KEY_DOWNS, longArrayOf(0, 120, 275, 430, 610, 810))
-    putLongArray(BehaviorSample.EXTRA_BEHAVIOR_KEY_UPS, longArrayOf(60, 190, 350, 515, 700, 915))
-}
+builder.setExtras((builder.getExtras() ?: Bundle()).apply {
+    putString(BehaviorAccount.EXTRA_ID, opaqueAccountId)
+})
 ```
 
-For enrollment, call the normal enrollment flow and provide the same extras.
-For authentication, provide a fresh probe sample in the same format. Repeating
-enrollment with the same enrollment tag stores up to five recent samples within a 262,144-character serialized limit. Older
-samples are pruned before writing to keep the profile readable. This
-improves tolerance for natural behavior variance. Authentication evaluates the
-recent templates with a small top-k aggregation, similar to lightweight KNN
-matching, instead of trusting a single best sample.
+Collect three distinct, consistent samples of the same non-secret phrase and/or
+signature in one enrollment. The built-in prompt shows progress. With
+`BehaviorCaptureBinding`, clear the host field between samples and read
+`collectedSamples` after each submit. Only the last step calls onReady.
+Restart, cancellation, a tool change or a new enrollment mode discards progress.
+The provider saves one complete record under the core's provisional tag.
+Confirm the primary credential independently before enrolling or removing a profile.
+
+One profile is permitted per account, mode and capture source. Re-enrollment
+requires explicit removal. On a worker, use `templateNamesForAccount(id)` and
+`removeForAccount(id, tag)` for selected records, or `removeForAccount(id)` for
+that account. Unscoped administrative removal is device-wide. Unowned v1/v2 records
+remain exportable and removable. They require re-enrollment to be usable.
+The old single-sample save method only writes unowned compatibility records.
+
+Only a live, sealed capture can enroll or authenticate. Existing RAW and TEXT
+profiles, including combined text profiles, remain available for administration
+and removal. Re-enroll with measured keys. The legacy saveForAccount method
+stores RAW samples and cannot create an authenticating profile.
+
+## Device and input requirements
+
+Use `BehaviorBiometricManager(context).isHardwareSupported(mode)` before
+enrollment. On a worker, use `manager.isAvailable(opaqueAccountId, mode)` to
+check for a published profile compatible with the connected inputs. Pass
+`touchKeys = false` to both queries for a binding without the library keyboard.
+The queries describe input capability and profile compatibility. Lockout and
+capture security checks still apply during authentication.
+
+After initialization, `BiometricManagerCompat.isBiometricAvailable` for
+`BIOMETRIC_BEHAVIOR` describes the device across all accounts. The explicit
+prompt restricts its choices to the current account. Separate typing and
+signature profiles cannot enable Combined. A physical-keyboard profile
+requires a physical keyboard even on a touchscreen.
+
+- A direct touchscreen or pen display enables signatures and the library's
+  touch keyboard. A mouse or touchpad alone cannot provide these measurements.
+- A physical text keyboard also enables typing. A keyboard-only device offers
+  Typing. Combined needs both typing and direct signature input.
+- The library checks connected inputs again on restart and submission. Restart
+  after connecting a new input device. With no suitable devices the provider
+  is unavailable. Keep an independent primary authentication method accessible.
+- Input must supply measured presses and releases. Dictation, IME text commits,
+  paste, autofill and programmatic text changes cannot supply typing evidence.
+  Android 11+ must verify physical key and touch boundary events. Android 7–10
+  can check the device, source, flags and event sequence only.
 
 Built-in and binding capture are session-bound and time-limited. Only an opaque
 handle crosses Builder/provider extras; the registry holds a defensive sample
@@ -57,8 +95,7 @@ user to finish a signature after typing while rejecting stale or future events.
 Replay admission is shared across manager instances for 30 seconds and normalizes
 timestamp origins. A bounded history rejects recent authentication duplicates even
 when other samples intervene; a full history rejects new admissions until entries
-expire. Repeated enrollment remains allowed, but its payload cannot immediately be
-reused for authentication. Fingerprints remain in process memory and are not logged.
+expire. An enrollment sample cannot immediately be reused for authentication. Fingerprints remain in process memory and are not logged.
 
 Exact-duplicate rejection is not liveness or fuzzy replay protection. Raw
 compatibility input cannot establish freshness or origin. The store also limits
@@ -80,6 +117,7 @@ Alternatively, let the library collect samples from consumer-owned views:
 
 ```kotlin
 BiometricPromptCompat.Builder(request, activity)
+    .setExtras(Bundle().apply { putString(BehaviorAccount.EXTRA_ID, opaqueAccountId) })
     .setBehaviorAuthMode(BehaviorAuthMode.EXPLICIT)
     .setBehaviorTypingView(passphraseEditText)
     .setBehaviorSignatureContainer(signatureContainer)
@@ -100,15 +138,16 @@ Signature ignores unused typing data; Typing ignores unused signature data in
 matching, persisted templates, and replay identity.
 The built-in typing fragment uses a compact touch keyboard so the module can
 capture real key down/up timings instead of relying on soft-keyboard text change
-events. Consumer-owned typing views remain a compatibility path: their
-`TextWatcher`-derived timing is not treated as equivalent to strict built-in
-raw-event capture.
+events. Physical keyboards and touch keys use separate profiles. Each
+attempt keeps one typing device. The monitored field must be empty before
+typing, including after Restart. The user can clear a caller-owned field.
 
 For an existing application screen with its own submit/restart buttons, collect
 without opening a library window:
 
 ```kotlin
 val builder = BiometricPromptCompat.Builder(request, activity)
+    .setExtras(Bundle().apply { putString(BehaviorAccount.EXTRA_ID, opaqueAccountId) })
     .setBehaviorTypingView(passphraseEditText)
     .setBehaviorSignatureContainer(signatureContainer)
 val capture = BehaviorCaptureBinding(
@@ -116,26 +155,31 @@ val capture = BehaviorCaptureBinding(
     onReady = { builder.build().authenticate(callback) },
     onError = { message -> showInputError(message) }
 )
-capture.start()
+// Omit keyboardContainer for signature only or with a physical keyboard.
+submitButton.isEnabled = false
+capture.startAsync(keyboardContainer) { submitButton.isEnabled = true }
 submitButton.setOnClickListener { capture.submit() }
 restartButton.setOnClickListener { capture.restart() }
 // Close after the auth result/cancellation, or when the caller screen is destroyed.
 // Keep it open until the manager consumes its single-use session token.
 ```
 
+Prefer `startAsync` to check accessibility services off the main thread. Wait for
+`onInputReady` before typing or signing each sample, including after restart.
+Use `onReady` for the final result and `onError` for errors. In this mode
+`submit()` can return false while validation is pending. The synchronous
+`start()` and `start(keyboardContainer)` retain their immediate submit contract.
+
 Both integration paths suppress text suggestions, autocorrect, autocomplete and
 Android Autofill while monitoring. `AutoCompleteTextView` adapters are detached
-temporarily. Input class/variation, password transformation, text, selection and
-IME actions are preserved; owned changes are restored on close. IME privacy flags
-are best effort and do not replace sample quality/integrity checks.
+temporarily. The binding disables automatic soft keyboard display and restores the host's
+input settings on close. Any input filters must preserve the measured characters.
 
-Authentication runs behavior capture first. By default it is supplemental:
-either outcome proceeds to eligible authentication providers. `Confirmation.ANY`
+Authentication runs behavior capture first. It is always supplemental and either outcome proceeds to eligible authentication providers. `Confirmation.ANY`
 accepts any eligible provider; `Confirmation.ALL` requires all admitted primary
 factors. Supplemental behavior neither authorizes nor vetoes their result.
-Behavior-only authentication requires both `allowBehaviorOnlySuccess=true` and
-`minimumTrust=BiometricTrustLevel.COMPATIBILITY` on `BiometricTrustPolicy`.
-The role option alone never lowers the trust floor. Supplemental evidence is
+The legacy `allowBehaviorOnlySuccess` switch is retained for ABI compatibility and has no effect.
+Supplemental evidence is
 available through the optional `AuthenticationCallback.onSupplementalResult`;
 it is not part of the authenticated result set. Explicit cancellation cancels
 the whole operation.
@@ -144,7 +188,7 @@ its existing confirmation and rollback rules; Silent does not open capture UI.
 The operation's existing permission/model preflight still runs before authentication.
 
 See [the trust policy](../docs/security/biometric-trust-policy.md) for capability
-levels, policy snapshots, provider fallback and explicit lower-assurance opt-in.
+levels, policy snapshots and provider fallback.
 
 The current implementation intentionally avoids bundling TensorFlow Lite or
 Python/SciPy. Public Android references for keystroke and online-signature

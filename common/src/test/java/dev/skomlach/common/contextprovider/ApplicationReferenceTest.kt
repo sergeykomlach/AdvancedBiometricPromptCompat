@@ -10,6 +10,30 @@ import org.junit.Test
 
 class ApplicationReferenceTest {
     @Test
+    fun explicitStartupSkipsHiddenLookupAndRegistersOnlyOnce() {
+        val app = Any()
+        var registrations = 0
+        val reference = ApplicationReference<Any>(
+            { error("Unexpected hidden API access") },
+            { assertSame(app, it); registrations++ },
+            { throw it }
+        )
+        assertSame(app, reference.getOrNull(app))
+        assertSame(app, reference.getOrNull(Any()))
+        assertSame(app, reference.getOrNull())
+        assertEquals(1, registrations)
+    }
+
+    @Test
+    fun explicitApplicationRecoversFromAnEarlyUnavailableLookup() {
+        val app = Any()
+        val reference = ApplicationReference<Any>({ null }, {}, { throw it })
+        assertNull(reference.getOrNull())
+        assertSame(app, reference.getOrNull(app))
+        assertSame(app, reference.getOrNull())
+    }
+
+    @Test
     fun unavailableApplicationIsRetriedWithoutCachingNull() {
         var available: Any? = null
         var registrations = 0
