@@ -1,0 +1,8 @@
+--- a/vendor/etc/init/fpc_fingerprint@2.1_HIDL-service.rc
++++ b/vendor/etc/init/fpc_fingerprint@2.1_HIDL-service.rc
+@@ -5,4 +5,5 @@ service fps_hal
+     class late_start
++    restart_period 60
+     user system
+     group system input
+     socket fpc_oem stream 0660 system system
