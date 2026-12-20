@@ -54,7 +54,7 @@ object SharedPreferenceProvider {
     fun getProtectedPreferences(name: String): SharedPreferences {
         return protectedPreferencesCache.getOrPut(name) {
             val context = appContext
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || context.isDeviceProtectedStorage) {
+            if (context.isDeviceProtectedStorage) {
                 return@getOrPut EncryptedSharedPreferences(context, name)
             }
             EncryptedSharedPreferences(context.createDeviceProtectedStorageContext(), name).withCredentialSource {
@@ -213,11 +213,8 @@ object SharedPreferenceProvider {
             }
 
             private fun getKeyStoreBackedEncryptionConfig(): EncryptionConfig {
-                check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) { "Keystore AES requires API 23" }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    val userManager = appContext.getSystemService(Context.USER_SERVICE) as? UserManager
-                    check(userManager?.isUserUnlocked == true) { "Protected key material requires an unlocked user" }
-                }
+                val userManager = appContext.getSystemService(Context.USER_SERVICE) as? UserManager
+                check(userManager?.isUserUnlocked == true) { "Protected key material requires an unlocked user" }
                 val directory = getDataDir()
                 val material = File(directory, KEYSTORE_MATERIAL)
                 val passwordExists = File(directory, KEYSTORE_WRAPPED_KEY).exists()

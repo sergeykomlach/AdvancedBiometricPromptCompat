@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.util.TypedValue
+import dev.skomlach.common.misc.externalResourceId
 
 /** Reads configured hardware placement, never infers hardware from shared UDFPS UI assets. */
 internal object FingerprintSensorDetector {
@@ -26,7 +27,7 @@ internal object FingerprintSensorDetector {
     }
 
     private fun read(res: Resources): FingerprintSensorEvidence {
-        fun id(name: String, type: String) = res.getIdentifier(name, type, "android")
+        fun id(name: String, type: String) = res.externalResourceId(name, type, "android")
         val udfps = attempt {
             val resourceId = id("config_udfps_sensor_props", "array")
             if (resourceId == 0) null else res.obtainTypedArray(resourceId).let { a ->

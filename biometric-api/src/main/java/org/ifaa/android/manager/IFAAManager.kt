@@ -64,19 +64,11 @@ abstract class IFAAManager {
         var sIfaaVer = 0
         var sIsFod = false
 
-        /**
-         * load so to communicate from REE to TEE
-         */
         init {
-            sIfaaVer = 1
-            if (VERSION.SDK_INT >= 28) {
-                sIfaaVer = IFAA_VERSION_V4
-            } else if (sIsFod) {
-                sIfaaVer = IFAA_VERSION_V3
-            } else if (VERSION.SDK_INT >= 24) {
-                sIfaaVer = IFAA_VERSION_V2
-            } else {
-                System.loadLibrary("teeclientjni") //teeclientjni for TA test binary //ifaateeclient
+            sIfaaVer = when {
+                VERSION.SDK_INT >= 28 -> IFAA_VERSION_V4
+                sIsFod -> IFAA_VERSION_V3
+                else -> IFAA_VERSION_V2
             }
         }
     }

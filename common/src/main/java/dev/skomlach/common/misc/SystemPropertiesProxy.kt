@@ -19,18 +19,21 @@
 
 package dev.skomlach.common.misc
 
+import android.annotation.SuppressLint
 import android.content.Context
 
 /**
  * This class cannot be instantiated
  */
 object SystemPropertiesProxy {
-    private val systemPropertiesClass: Class<*>? by lazy {
-        try {
-            Class.forName("android.os.SystemProperties")
-        } catch (e: Exception) {
-            null
-        }
+    private val systemPropertiesClass by lazy(::findSystemProperties)
+
+    // Read-only OEM properties have no public equivalent. Missing access returns the caller's default.
+    @SuppressLint("PrivateApi")
+    private fun findSystemProperties(): Class<*>? = try {
+        Class.forName("android.os.SystemProperties")
+    } catch (_: Exception) {
+        null
     }
 
     private val getMethod by lazy {

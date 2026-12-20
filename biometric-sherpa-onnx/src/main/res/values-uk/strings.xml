@@ -24,8 +24,8 @@
     <string name="biometriccompat_voice_button_content_description">Захоплення голосу</string>
     <string name="biometriccompat_voice_overlay_title_enroll">Запишіть голосовий зразок</string>
     <string name="biometriccompat_voice_overlay_title_auth">Підтвердьте свій голос</string>
-    <string name="biometriccompat_voice_overlay_hint_enroll">Запишіть %1$d природних зразків свого голосу. Говоріть 2-4 секунди щоразу.</string>
-    <string name="biometriccompat_voice_overlay_hint_auth">Запишіть один природний голосовий зразок. Говоріть 2-4 секунди.</string>
+    <string name="biometriccompat_voice_overlay_hint_enroll">Запишіть %1$d природних зразків свого голосу. Говоріть 2–4 секунди щоразу.</string>
+    <string name="biometriccompat_voice_overlay_hint_auth">Запишіть один природний голосовий зразок. Говоріть 2–4 секунди.</string>
     <string name="biometriccompat_voice_overlay_phrase">Фраза: %1$s</string>
     <string name="biometriccompat_voice_record_start">Почати запис</string>
     <string name="biometriccompat_voice_record_stop">Зупинити запис</string>
@@ -44,9 +44,9 @@
     <string name="biometriccompat_voice_auto_detected">Голос виявлено</string>
     <string name="biometriccompat_voice_auto_enroll_recording_started">Голосовий зразок %1$d із %2$d: запис розпочато</string>
     <string name="biometriccompat_voice_auto_sample_saved">Голосовий зразок %1$d із %2$d збережено</string>
-    <string name="biometriccompat_voice_status_recording">Запис голосового зразка...</string>
+    <string name="biometriccompat_voice_status_recording">Запис голосового зразка…</string>
     <string name="biometriccompat_voice_status_checking">Перевірка голосу</string>
-    <string name="biometriccompat_voice_prompt_enroll_first_instruction">Щоб зареєструвати голос, природно промовте кодову фразу протягом 2-4 секунд. Спроба %1$d із %2$d.</string>
+    <string name="biometriccompat_voice_prompt_enroll_first_instruction">Щоб зареєструвати голос, природно промовте кодову фразу протягом 2–4 секунд. Спроба %1$d із %2$d.</string>
     <string name="biometriccompat_voice_prompt_enroll_repeat_instruction">Повторіть ту саму кодову фразу ще раз. Спроба %1$d із %2$d.</string>
     <string name="biometriccompat_voice_prompt_auth_instruction">Природно промовте свою кодову фразу.</string>
     <string name="biometriccompat_voice_prompt_processing">Обробка голосового зразка</string>

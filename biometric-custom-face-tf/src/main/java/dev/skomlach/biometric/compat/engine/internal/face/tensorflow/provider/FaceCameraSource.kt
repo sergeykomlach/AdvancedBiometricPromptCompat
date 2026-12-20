@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow.provider
 
+import android.annotation.SuppressLint
 import android.hardware.camera2.CameraCharacteristics
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.AuthenticationCallback
 import dev.skomlach.biometric.compat.engine.internal.SoftwareBiometricModule
@@ -11,6 +12,8 @@ internal data class FaceCameraSource private constructor(
     val usb: UvcAttachment? = null
 ) {
     val trusted: Boolean
+        // Reject the external hardware value even on backports. It is an inlined camera metadata value.
+        @SuppressLint("InlinedApi")
         get() = usb == null && lensFacing == CameraCharacteristics.LENS_FACING_FRONT && hardwareLevel != null &&
                 hardwareLevel != CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL
 

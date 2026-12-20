@@ -21,7 +21,7 @@ package dev.skomlach.biometric.compat.utils
 
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.biometric.R
+import androidx.core.content.edit
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.common.contextprovider.AndroidContext.appContext
 import dev.skomlach.common.device.DeviceModelManager
@@ -37,7 +37,7 @@ object DevicesWithKnownBugs {
     private val capabilityCache by lazy {
         BiometricCapabilityCache(
             read = { preferences.getString(it, null) },
-            write = { key, value -> preferences.edit().putString(key, value).apply() }
+            write = { key, value -> preferences.edit { putString(key, value) } }
         )
     }
 
@@ -69,17 +69,16 @@ object DevicesWithKnownBugs {
     private val isOnePlusWithBiometricBug: Boolean
         get() = (isOnePlus && !Utils.isAtLeastS) && hasUnderDisplayFingerprint
 
+    // Device prefixes checked against AndroidX Biometric 1.4.0. Its resource array is private.
+    private val instantDismissModels = listOf(
+        "SM-A50", "SM-G973", "SM-G975", "SM-G977", "SM-G770", "SM-N970", "SM-N971",
+        "SM-N975", "SM-N976", "SM-N770", "SC-03L", "SC-04L", "SC-05L", "SC-01M",
+        "SCV41", "SCV42", "SCV45"
+    )
+
     val isHideDialogInstantly: Boolean
-        get() {
-            val modelPrefixes =
-                appContext.resources.getStringArray(R.array.hide_fingerprint_instantly_prefixes)
-            for (modelPrefix in modelPrefixes) {
-                if (Build.MODEL.startsWith(modelPrefix)) {
-                    return true
-                }
-            }
-            return isOnePlus && Utils.isAtLeastS && hasUnderDisplayFingerprint
-        }
+        get() = instantDismissModels.any { Build.MODEL.startsWith(it) } ||
+            (isOnePlus && Utils.isAtLeastS && hasUnderDisplayFingerprint)
 
 
     private val isSamsungVendorDevice: Boolean

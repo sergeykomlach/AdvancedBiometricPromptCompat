@@ -20,6 +20,7 @@
 package dev.skomlach.biometric.compat.impl.dialogs
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.app.UiModeManager
@@ -377,7 +378,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
         onBack: () -> Unit,
         onSelected: (BiometricFallbackAction) -> Unit
     ): Boolean {
-        if (!isBiometricPageActive) return false
+        if (!supportsSystemFallbackOptions() || !isBiometricPageActive) return false
         val root = rootView as? LinearLayout ?: return false
         val card = root.findViewById<View>(R.id.dialogLayout)
         val page = BiometricFallbackView(root.context, actions, systemFallbackCopy, onBack, onSelected)
@@ -491,6 +492,8 @@ class BiometricPromptCompatDialog : DialogFragment() {
         return object : FrameLayout(inflater.context) {
             private val slop = ViewConfiguration.get(context).scaledWindowTouchSlop
 
+            // This non-actionable container relays outside gestures to Dialog. The cancel button owns the click.
+            @SuppressLint("ClickableViewAccessibility")
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 val panel = getChildAt(0)
                 if (!isCancelable || event.y in (panel.y - slop)..(panel.y + panel.height + slop)) {
@@ -592,8 +595,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
                     AppCompatDelegate.MODE_NIGHT_NO
                 }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) delegate.localNightMode =
-                NIGHT_MODE
+            delegate.localNightMode = NIGHT_MODE
             this.setCanceledOnTouchOutside(true)
             this.setOnShowListener(onShowDialogInterface)
             ScreenProtection.applyProtectionInWindow(window)
@@ -780,7 +782,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     }
 
     private fun applySystemFallbackStyle() {
-        if (!useSystemFallbackStyle) return
+        if (!useSystemFallbackStyle || !supportsSystemFallbackOptions()) return
         val button = negativeButton ?: return
         val holder = button.parent as LinearLayout
         val bar = holder.parent as LinearLayout
@@ -801,7 +803,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     }
 
     private fun updateSystemFallbackColors() {
-        if (!useSystemFallbackStyle) return
+        if (!useSystemFallbackStyle || !supportsSystemFallbackOptions()) return
         val card = rootView?.findViewById<View>(R.id.dialogLayout) ?: return
         val context = card.context
         card.backgroundTintList = null
@@ -867,7 +869,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
         val gravity = when {
             page != null -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             placement != null -> placement.gravity
-            side != null -> Gravity.BOTTOM or (if (authOnLeft == true) Gravity.LEFT else Gravity.RIGHT)
+            side != null -> Gravity.BOTTOM or (if (authOnLeft == true) PHYSICAL_LEFT else PHYSICAL_RIGHT)
             isInScreenLayout -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
             else -> style?.gravity ?: Gravity.BOTTOM
         }

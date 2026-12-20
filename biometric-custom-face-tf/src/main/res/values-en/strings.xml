@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometric not registered</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">Register your face again to continue.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Blurry face. Turn toward the light and hold the phone still.</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Fake face detected</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Could not verify liveness. Try again in even light.</string>
     <string name="biometriccompat_tf_face_help_model_retry">Face not recognized. Try again</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Too many faces. There should only be one face</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Look straight ahead</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">Too dark</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">Face a light source</string>
     <string name="biometriccompat_tf_face_help_move_closer">Move closer to the camera</string>
     <string name="biometriccompat_tf_face_help_center_face">Center your face so it fits fully in the frame</string>
     <string name="biometriccompat_tf_face_help_show_face">Keep your whole face visible</string>

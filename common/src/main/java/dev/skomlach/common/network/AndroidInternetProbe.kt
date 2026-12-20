@@ -20,7 +20,6 @@ package dev.skomlach.common.network
 
 import android.net.DnsResolver
 import android.net.Network
-import android.net.SSLCertificateSocketFactory
 import android.os.Build
 import android.os.CancellationSignal
 import androidx.annotation.RequiresApi
@@ -134,15 +133,10 @@ internal class AndroidInternetProbe(private val networkFor: (NetworkState) -> Ne
     }
 
     private fun secureSocket(raw: Socket, host: String, port: Int, timeout: Int): Socket {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-            // This factory's hostname overload performs trust + hostname verification on API 23.
-            @Suppress("DEPRECATION")
-            return SSLCertificateSocketFactory.getDefault(timeout, null).createSocket(raw, host, port, true)
-        }
         val tls = tlsFactory.createSocket(raw, host, port, true) as SSLSocket
         try {
             tls.soTimeout = timeout
-            Api24Tls.verifyHostname(tls)
+            tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
             tls.startHandshake()
             return tls
         } catch (e: Exception) {
@@ -150,13 +144,6 @@ internal class AndroidInternetProbe(private val networkFor: (NetworkState) -> Ne
             try { raw.close() } catch (_: IOException) { }
             try { tls.close() } catch (_: IOException) { }
             throw e
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.N)
-    private object Api24Tls {
-        fun verifyHostname(socket: SSLSocket) {
-            socket.sslParameters = socket.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
         }
     }
 

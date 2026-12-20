@@ -75,19 +75,11 @@ internal fun Rect.toWindowBoundsPx(): WindowBoundsPx {
 }
 
 private fun isActivityInMultiWindow(activity: Activity?): Boolean {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        runCatching { activity?.isInMultiWindowMode == true }.getOrDefault(false)
-    } else {
-        false
-    }
+    return runCatching { activity?.isInMultiWindowMode == true }.getOrDefault(false)
 }
 
 private fun isActivityInPictureInPicture(activity: Activity?): Boolean {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        runCatching { activity?.isInPictureInPictureMode == true }.getOrDefault(false)
-    } else {
-        false
-    }
+    return runCatching { activity?.isInPictureInPictureMode == true }.getOrDefault(false)
 }
 
 internal fun isActivityLaunchedFromBubble(activity: Activity?): Boolean {

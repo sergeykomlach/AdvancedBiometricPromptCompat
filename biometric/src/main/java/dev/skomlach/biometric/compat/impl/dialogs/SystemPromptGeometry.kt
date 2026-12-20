@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.TextView
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.R
@@ -52,7 +53,7 @@ internal class SystemPromptGeometry(private val builder: BiometricPromptCompat.B
             lastKey = key
             estimate = null
             val themed = ContextThemeWrapper(context, R.style.Theme_BiometricPromptDialog)
-            val root = LayoutInflater.from(themed).inflate(R.layout.biometric_prompt_dialog_content, null, false)
+            val root = LayoutInflater.from(themed).inflate(R.layout.biometric_prompt_dialog_content, FrameLayout(themed), false)
             // The local camera SurfaceView is MATCH_PARENT; it is not SystemUI content and would
             // otherwise inflate the AT_MOST measurement to the entire display height.
             root.findViewById<View>(R.id.auth_preview).visibility = View.GONE

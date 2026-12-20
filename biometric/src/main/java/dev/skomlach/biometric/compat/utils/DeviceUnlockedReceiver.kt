@@ -23,7 +23,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import androidx.core.content.ContextCompat
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
@@ -51,10 +50,8 @@ class DeviceUnlockedReceiver : BroadcastReceiver() {
             try {
                 val filter = IntentFilter()
                 filter.addAction(Intent.ACTION_USER_PRESENT)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    filter.addAction(Intent.ACTION_MANAGED_PROFILE_UNLOCKED)
-                    filter.addAction(Intent.ACTION_USER_UNLOCKED)
-                }
+                filter.addAction(Intent.ACTION_MANAGED_PROFILE_UNLOCKED)
+                filter.addAction(Intent.ACTION_USER_UNLOCKED)
                 BroadcastTools.registerGlobalBroadcastIntent(
                     appContext,
                     DeviceUnlockedReceiver(),
@@ -72,8 +69,8 @@ class DeviceUnlockedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
         val isBoot = action in BOOT_ACTIONS
-        val isUnlock = action == Intent.ACTION_USER_PRESENT || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
-            (action == Intent.ACTION_MANAGED_PROFILE_UNLOCKED || action == Intent.ACTION_USER_UNLOCKED))
+        val isUnlock = action == Intent.ACTION_USER_PRESENT ||
+            action == Intent.ACTION_MANAGED_PROFILE_UNLOCKED || action == Intent.ACTION_USER_UNLOCKED
         if (!isBoot && !isUnlock) return
         val pending = goAsync()
         ExecutorHelper.startOnBackground {

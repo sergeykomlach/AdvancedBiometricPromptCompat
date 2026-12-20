@@ -116,16 +116,14 @@ object LegacyBiometric {
         add(BiometricMethod.FINGERPRINT_SOTERAPI)
         add(BiometricMethod.FINGERPRINT_API23)
 
-        if (Build.VERSION.SDK_INT >= 24) {
-            add(BiometricMethod.FACE_SOTERAPI)
-            add(BiometricMethod.FACE_OPPO)
-            add(BiometricMethod.FACE_SAMSUNG)
-            add(BiometricMethod.IRIS_SAMSUNG)
-        }
-        if (Build.VERSION.SDK_INT in 24..33) {
+        add(BiometricMethod.FACE_SOTERAPI)
+        add(BiometricMethod.FACE_OPPO)
+        add(BiometricMethod.FACE_SAMSUNG)
+        add(BiometricMethod.IRIS_SAMSUNG)
+        if (Build.VERSION.SDK_INT <= 33) {
             add(BiometricMethod.FACE_MIUI)
         }
-        if (Build.VERSION.SDK_INT in 21..28) {
+        if (Build.VERSION.SDK_INT <= 28) {
             add(BiometricMethod.FACE_HUAWEI)
             add(BiometricMethod.FACE_HIHONOR)
         }

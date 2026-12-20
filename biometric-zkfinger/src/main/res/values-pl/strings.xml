@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_zkfinger_help_timeout">Upłynął czas uwierzytelniania odciskiem palca</string>
+    <string name="biometriccompat_zkfinger_help_canceled_by_new_operation">Anulowano z powodu rozpoczęcia nowej operacji</string>
+    <string name="biometriccompat_zkfinger_help_sensor_not_found">Czytnik linii papilarnych nie jest podłączony</string>
+    <string name="biometriccompat_zkfinger_help_usb_permission_denied">Odmówiono dostępu USB do czytnika linii papilarnych</string>
+    <string name="biometriccompat_zkfinger_help_sensor_unavailable">Czytnik linii papilarnych jest niedostępny</string>
+    <string name="biometriccompat_zkfinger_help_not_registered">Nie zarejestrowano odcisku palca</string>
+    <string name="biometriccompat_zkfinger_help_already_registered">Ten odcisk palca jest już zarejestrowany</string>
+    <string name="biometriccompat_zkfinger_help_same_finger_required">Podczas rejestracji za każdym razem skanuj ten sam palec</string>
+    <string name="biometriccompat_zkfinger_help_scan_again">Zeskanuj palec ponownie</string>
+    <string name="biometriccompat_zkfinger_help_enroll_start">Wymagana liczba skanów: %1$d</string>
+    <string name="biometriccompat_zkfinger_help_enroll_progress">Przyjęte skany: %1$d/%2$d. Unieś i ponownie przyłóż ten sam palec</string>
+    <string name="biometriccompat_zkfinger_help_enroll_finalizing">Kończenie rejestracji odcisku palca</string>
+    <string name="biometriccompat_zkfinger_help_template_error">Nie udało się przetworzyć wzorca odcisku palca</string>
+    <string name="biometriccompat_zkfinger_help_too_many_attempts_try_later">Czytnik linii papilarnych jest zablokowany. Spróbuj ponownie później</string>
+    <string name="biometriccompat_zkfinger_help_too_many_attempts_permanent">Czytnik linii papilarnych jest trwale zablokowany</string>
+    <string name="biometriccompat_zkfinger_prompt_start_auth">Przyłóż palec do czytnika linii papilarnych</string>
+    <string name="biometriccompat_zkfinger_prompt_start_enroll">Przyłóż palec do czytnika, aby zarejestrować odcisk</string>
+</resources>

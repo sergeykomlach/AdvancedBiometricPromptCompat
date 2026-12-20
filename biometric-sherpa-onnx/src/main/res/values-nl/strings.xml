@@ -24,8 +24,8 @@
     <string name="biometriccompat_voice_button_content_description">Spraakopname</string>
     <string name="biometriccompat_voice_overlay_title_enroll">Stemmonster opnemen</string>
     <string name="biometriccompat_voice_overlay_title_auth">Bevestig je stem</string>
-    <string name="biometriccompat_voice_overlay_hint_enroll">Neem %1$d natuurlijke stemmonsters van je stem op. Spreek elke keer 2-4 seconden.</string>
-    <string name="biometriccompat_voice_overlay_hint_auth">Neem één natuurlijk stemmonster op. Spreek 2-4 seconden.</string>
+    <string name="biometriccompat_voice_overlay_hint_enroll">Neem %1$d natuurlijke stemmonsters van je stem op. Spreek elke keer 2–4 seconden.</string>
+    <string name="biometriccompat_voice_overlay_hint_auth">Neem één natuurlijk stemmonster op. Spreek 2–4 seconden.</string>
     <string name="biometriccompat_voice_overlay_phrase">Zin: %1$s</string>
     <string name="biometriccompat_voice_record_start">Opname starten</string>
     <string name="biometriccompat_voice_record_stop">Opname stoppen</string>
@@ -44,9 +44,9 @@
     <string name="biometriccompat_voice_auto_detected">Stem gedetecteerd</string>
     <string name="biometriccompat_voice_auto_enroll_recording_started">Stemmonster %1$d van %2$d: opname gestart</string>
     <string name="biometriccompat_voice_auto_sample_saved">Stemmonster %1$d van %2$d opgeslagen</string>
-    <string name="biometriccompat_voice_status_recording">Stemmonster opnemen...</string>
+    <string name="biometriccompat_voice_status_recording">Stemmonster opnemen…</string>
     <string name="biometriccompat_voice_status_checking">Stem controleren</string>
-    <string name="biometriccompat_voice_prompt_enroll_first_instruction">Om je stem te registreren, spreek je codezin 2-4 seconden lang op natuurlijke wijze uit. Poging %1$d van %2$d.</string>
+    <string name="biometriccompat_voice_prompt_enroll_first_instruction">Om je stem te registreren, spreek je codezin 2–4 seconden lang op natuurlijke wijze uit. Poging %1$d van %2$d.</string>
     <string name="biometriccompat_voice_prompt_enroll_repeat_instruction">Herhaal dezelfde codezin nogmaals. Poging %1$d van %2$d.</string>
     <string name="biometriccompat_voice_prompt_auth_instruction">Spreek je codezin op natuurlijke wijze uit.</string>
     <string name="biometriccompat_voice_prompt_processing">Stemmonster wordt verwerkt</string>

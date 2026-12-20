@@ -21,9 +21,7 @@ package dev.skomlach.biometric.compat.impl
 
 import android.os.SystemClock
 import android.annotation.SuppressLint
-import android.annotation.TargetApi
 import android.content.Context
-import android.os.Build
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.Spanned
@@ -111,8 +109,6 @@ fun CharSequence.toColoredText(context: Context, colorRes: Int): CharSequence {
         )
     }
 }
-
-@TargetApi(Build.VERSION_CODES.P)
 
 class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Builder) :
     IBiometricPromptImpl, AuthCallback {

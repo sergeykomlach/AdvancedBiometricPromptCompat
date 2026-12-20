@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_tf_face_help_timeout">Čas pro ověření vypršel</string>
+    <string name="biometriccompat_tf_face_help_canceled_by_new_operation">Zrušeno kvůli zahájení nové operace</string>
+    <string name="biometriccompat_tf_face_help_model_not_available">Modely pro detekci obličeje nejsou dostupné</string>
+    <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Chybí identifikátor registrace</string>
+    <string name="biometriccompat_tf_face_help_model_not_registered">Biometrické údaje nejsou zaregistrovány</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Pokračujte opětovnou registrací obličeje.</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Obličej je rozmazaný. Otočte se ke světlu a držte telefon v klidu.</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Nepodařilo se ověřit, že je před fotoaparátem živá osoba. Zkuste to znovu při rovnoměrném osvětlení.</string>
+    <string name="biometriccompat_tf_face_help_model_retry">Obličej nebyl rozpoznán. Zkuste to znovu</string>
+    <string name="biometriccompat_tf_face_help_model_too_many_faces">Příliš mnoho obličejů. V záběru smí být jen jeden obličej</string>
+    <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Dívejte se přímo před sebe</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">Otočte se obličejem ke světlu</string>
+    <string name="biometriccompat_tf_face_help_move_closer">Přibližte se k fotoaparátu</string>
+    <string name="biometriccompat_tf_face_help_center_face">Umístěte obličej doprostřed záběru tak, aby byl vidět celý</string>
+    <string name="biometriccompat_tf_face_help_show_face">Dbejte na to, aby byl vidět celý obličej</string>
+    <string name="biometriccompat_tf_face_help_model_no_camera_permissions">Tato funkce vyžaduje oprávnění k přístupu k fotoaparátu.</string>
+    <string name="biometriccompat_tf_face_help_model_no_front_camera">Chybí přední fotoaparát</string>
+    <string name="biometriccompat_tf_face_help_model_camera_low_res">Nízké rozlišení fotoaparátu</string>
+    <string name="biometriccompat_tf_face_help_model_camera_locked_out">Fotoaparát je zablokovaný</string>
+    <string name="biometriccompat_tf_face_help_model_camera_disabled">Fotoaparát je vypnutý</string>
+    <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Odemykání obličejem je zablokováno. Zkuste to později</string>
+    <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Odemykání obličejem je trvale zablokováno</string>
+    <string name="biometriccompat_tf_face_help_model_already_registered">Tento obličej je už zaregistrován</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">Před registrací dalšího obličeje odeberte uložený obličej</string>
+    <string name="biometriccompat_tf_face_help_model_not_detected">Obličej není vidět. Držte telefon ve výši očí</string>
+    <string name="biometriccompat_tf_face_help_camera_error">Chyba fotoaparátu (%1$d)</string>
+    <string name="biometriccompat_tf_face_help_model_error_generic">Fotoaparát pro rozpoznávání obličeje není dostupný</string>
+    <string name="biometriccompat_tf_face_help_untrusted_capture">Je vyžadován snímek z důvěryhodného fotoaparátu</string>
+    <string name="biometriccompat_tf_face_prompt_start_auth">Nastavte obličej před fotoaparát</string>
+    <string name="biometriccompat_tf_face_prompt_start_enroll">Pro nastavení odemykání obličejem se podívejte do fotoaparátu</string>
+    <string name="biometriccompat_tf_face_challenge_instruction">Pro ověření, že jste před fotoaparátem, %1$s</string>
+    <string name="biometriccompat_tf_face_challenge_center">se podívejte přímo před sebe</string>
+    <string name="biometriccompat_tf_face_challenge_left">otočte hlavu mírně doleva</string>
+    <string name="biometriccompat_tf_face_challenge_right">otočte hlavu mírně doprava</string>
+</resources>

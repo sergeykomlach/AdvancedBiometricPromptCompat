@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">Sinh trắc học chưa được đăng ký</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">Hãy đăng ký lại khuôn mặt để tiếp tục.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Khuôn mặt bị mờ. Hãy quay mặt về phía ánh sáng và giữ yên điện thoại.</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Đã phát hiện khuôn mặt giả</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Không thể xác nhận có người thật trước camera. Hãy thử lại ở nơi có ánh sáng đều.</string>
     <string name="biometriccompat_tf_face_help_model_retry">Không nhận ra khuôn mặt. Hãy thử lại</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Có quá nhiều khuôn mặt. Chỉ được có một khuôn mặt</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Nhìn thẳng về phía trước</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">Quá tối</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">Quay mặt về phía nguồn sáng</string>
     <string name="biometriccompat_tf_face_help_move_closer">Di chuyển lại gần máy ảnh hơn</string>
     <string name="biometriccompat_tf_face_help_center_face">Đưa khuôn mặt vào giữa khung hình để thấy rõ toàn bộ khuôn mặt</string>
     <string name="biometriccompat_tf_face_help_show_face">Giữ cho toàn bộ khuôn mặt nằm trong khung hình</string>

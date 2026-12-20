@@ -20,8 +20,8 @@
 package dev.skomlach.common.misc
 
 import android.database.Cursor
-import android.net.Uri
 import android.util.Base64
+import androidx.core.net.toUri
 import dev.skomlach.common.contextprovider.AndroidContext.appContext
 import dev.skomlach.common.logging.LogCat
 import java.io.BufferedReader
@@ -42,7 +42,7 @@ object DeviceSettings {
         try {
             val subSettings = arrayOf("system", "global", "secure")
             for (sub in subSettings) {
-                val u = Uri.parse("content://settings/$sub")
+                val u = "content://settings/$sub".toUri()
                 val mCur = appContext
                     .contentResolver
                     .query(

@@ -37,6 +37,7 @@ import dev.skomlach.common.R
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.contextprovider.getFixedContext
 import dev.skomlach.common.logging.LogCat
+import dev.skomlach.common.misc.externalResourceId
 import java.lang.ref.WeakReference
 
 class MultiWindowSupport private constructor(
@@ -73,18 +74,8 @@ class MultiWindowSupport private constructor(
             val resources = ctx.resources
             val configuration = AndroidContext.appConfiguration ?: resources.configuration
             val config = Configuration(configuration)
-            return if (Build.VERSION.SDK_INT >= 17) {
-                val res = ctx.createConfigurationContext(config).resources
-                res.getBoolean(R.bool.biometric_compat_is_tablet) || res.configuration.screenWidthDp >= 600
-            } else {
-                val oldConfig = Configuration(configuration)
-                resources.updateConfiguration(config, resources.displayMetrics)
-                val flag =
-                    resources.getBoolean(R.bool.biometric_compat_is_tablet) || resources.configuration.screenWidthDp >= 600
-                resources.updateConfiguration(oldConfig, resources.displayMetrics)
-                flag
-            }
-
+            val res = ctx.createConfigurationContext(config).resources
+            return res.getBoolean(R.bool.biometric_compat_is_tablet) || res.configuration.screenWidthDp >= 600
         }
     }
 
@@ -238,15 +229,14 @@ class MultiWindowSupport private constructor(
         return Point(bounds.width, bounds.height)
     }
 
-    fun getNavBarDividerHeight(): Int {
-        val res = hostContext.resources
-        val id = res.getIdentifier(
-            "navigation_bar_divider_height",
-            "dimen",
-            "android"
-        )
-        return if (id > 0) res.getDimensionPixelSize(id) else 0
+    // Only used before window insets are available. OEM dimension resources can be absent.
+    private fun systemDimension(name: String): Int {
+        val resources = hostContext.resources
+        val id = resources.externalResourceId(name, "dimen", "android")
+        return if (id != 0) resources.getDimensionPixelSize(id) else 0
     }
+
+    fun getNavBarDividerHeight(): Int = systemDimension("navigation_bar_divider_height")
 
     val navigationBarHeight: Int
         get() {
@@ -254,25 +244,13 @@ class MultiWindowSupport private constructor(
             if (!hasNavBar()) {
                 return 0
             }
-            val resources = hostContext.resources
-            val orientation = screenOrientation
-            val isSmartphone = !isHostTablet
-            val resourceId: Int = if (!isSmartphone) {
-                resources.getIdentifier(
-                    if (orientation == Configuration.ORIENTATION_PORTRAIT) "navigation_bar_height" else "navigation_bar_height_landscape",
-                    "dimen",
-                    "android"
-                )
-            } else {
-                resources.getIdentifier(
-                    if (orientation == Configuration.ORIENTATION_PORTRAIT) "navigation_bar_height" else "navigation_bar_width",
-                    "dimen",
-                    "android"
-                )
+            val resource = when {
+                screenOrientation == Configuration.ORIENTATION_PORTRAIT -> "navigation_bar_height"
+                isHostTablet -> "navigation_bar_height_landscape"
+                else -> "navigation_bar_width"
             }
-            return if (resourceId > 0) {
-                resources.getDimensionPixelSize(resourceId) + getNavBarDividerHeight()
-            } else 0
+            val height = systemDimension(resource)
+            return if (height > 0) height + getNavBarDividerHeight() else 0
         }
     val navigationBarWidth: Int
         get() {
@@ -280,25 +258,11 @@ class MultiWindowSupport private constructor(
             if (!hasNavBar()) {
                 return 0
             }
-            val resources = hostContext.resources
-            val orientation = screenOrientation
-            val isSmartphone = !isHostTablet
-            val resourceId: Int = if (!isSmartphone) {
-                resources.getIdentifier(
-                    if (orientation == Configuration.ORIENTATION_PORTRAIT) "navigation_bar_height_landscape" else "navigation_bar_height",
-                    "dimen",
-                    "android"
-                )
-            } else {
-                resources.getIdentifier(
-                    if (orientation == Configuration.ORIENTATION_PORTRAIT) "navigation_bar_width" else "navigation_bar_height",
-                    "dimen",
-                    "android"
-                )
-            }
-            return if (resourceId > 0) {
-                resources.getDimensionPixelSize(resourceId)
-            } else 0
+            return systemDimension(when {
+                screenOrientation != Configuration.ORIENTATION_PORTRAIT -> "navigation_bar_height"
+                isHostTablet -> "navigation_bar_height_landscape"
+                else -> "navigation_bar_width"
+            })
         }
 
     fun hasNavBar(): Boolean {
@@ -319,7 +283,7 @@ class MultiWindowSupport private constructor(
         val hasHomeKey = KeyCharacterMap.deviceHasKey(KeyEvent.KEYCODE_HOME)
         val hasNoCapacitiveKeys = !hasMenuKey && !hasBackKey && !hasHomeKey
         val resources = hostContext.resources
-        val id = resources.getIdentifier("config_showNavigationBar", "bool", "android")
+        val id = resources.externalResourceId("config_showNavigationBar", "bool", "android")
         val hasOnScreenNavBar = id > 0 && resources.getBoolean(id)
         return hasOnScreenNavBar || hasNoCapacitiveKeys
     }
@@ -328,20 +292,8 @@ class MultiWindowSupport private constructor(
     val statusBarHeight: Int
         get() {
             currentWindowState().statusBarInsets?.let { return maxOf(it.top, it.bottom) }
-            // status bar height
-            var statusBarHeight = 0
-            val resourceId =
-                hostContext.resources.getIdentifier(
-                    "status_bar_height",
-                    "dimen",
-                    "android"
-                )
-            if (resourceId > 0) {
-                statusBarHeight = hostContext.resources.getDimensionPixelSize(resourceId)
-            }
-            return statusBarHeight
-        }//This should be close, as lower API devices should not have window navigation bars//this may not be 100% accurate, but it's all we've got//reflection for this weird in-between time
-
+            return systemDimension("status_bar_height")
+        }
 
     //new pleasant way to get real metrics
     val realScreenSize: Point

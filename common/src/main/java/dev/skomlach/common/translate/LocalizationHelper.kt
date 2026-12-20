@@ -21,10 +21,10 @@ package dev.skomlach.common.translate
 
 import android.content.Context
 import android.content.res.Configuration
-import android.os.Build
 import android.os.Looper
 import androidx.annotation.StringRes
 import androidx.annotation.WorkerThread
+import androidx.core.content.edit
 import androidx.core.os.ConfigurationCompat
 import androidx.core.os.LocaleListCompat
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -402,7 +402,7 @@ object LocalizationHelper {
                     put(text, result)
                 }.toString())
 
-                pref.edit().putStringSet(pairKey, set).apply()
+                pref.edit { putStringSet(pairKey, set) }
             } catch (e: Throwable) {
                 logFailure(e)
             }
@@ -541,11 +541,7 @@ object LocalizationHelper {
             val res = appContext.resources
             val config = Configuration(res.configuration)
             ConfigurationCompat.setLocales(config, LocaleListCompat.create(locale))
-            if (Build.VERSION.SDK_INT >= 17) {
-                appContext.createConfigurationContext(config)
-            } else {
-                appContext
-            }
+            appContext.createConfigurationContext(config)
         }
     }
 
@@ -565,17 +561,6 @@ object LocalizationHelper {
         id: Int,
         locale: Locale
     ): String {
-        return if (Build.VERSION.SDK_INT >= 17) {
-            getLocalizedContext(currentContext, locale).getString(id)
-        } else {
-            val res = currentContext.resources
-            val oldConfig = Configuration(res.configuration)
-            val config = Configuration(res.configuration)
-            config.locale = locale
-            res.updateConfiguration(config, res.displayMetrics)
-            val s = currentContext.getString(id)
-            res.updateConfiguration(oldConfig, res.displayMetrics)
-            s
-        }
+        return getLocalizedContext(currentContext, locale).getString(id)
     }
 }

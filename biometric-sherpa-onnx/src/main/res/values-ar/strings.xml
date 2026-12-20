@@ -24,8 +24,8 @@
     <string name="biometriccompat_voice_button_content_description">التقاط الصوت</string>
     <string name="biometriccompat_voice_overlay_title_enroll">تسجيل عينة صوتية</string>
     <string name="biometriccompat_voice_overlay_title_auth">أكّد صوتك</string>
-    <string name="biometriccompat_voice_overlay_hint_enroll">سجّل %1$d عينات طبيعية من صوتك. تحدث لمدة 2-4 ثوانٍ في كل مرة.</string>
-    <string name="biometriccompat_voice_overlay_hint_auth">سجّل عينة صوتية طبيعية واحدة. تحدث لمدة 2-4 ثوانٍ.</string>
+    <string name="biometriccompat_voice_overlay_hint_enroll">سجّل %1$d عينات طبيعية من صوتك. تحدث لمدة 2–4 ثوانٍ في كل مرة.</string>
+    <string name="biometriccompat_voice_overlay_hint_auth">سجّل عينة صوتية طبيعية واحدة. تحدث لمدة 2–4 ثوانٍ.</string>
     <string name="biometriccompat_voice_overlay_phrase">العبارة: %1$s</string>
     <string name="biometriccompat_voice_record_start">بدء التسجيل</string>
     <string name="biometriccompat_voice_record_stop">إيقاف التسجيل</string>
@@ -44,9 +44,9 @@
     <string name="biometriccompat_voice_auto_detected">تم اكتشاف الصوت</string>
     <string name="biometriccompat_voice_auto_enroll_recording_started">العينة الصوتية %1$d من %2$d: بدأ التسجيل</string>
     <string name="biometriccompat_voice_auto_sample_saved">تم حفظ العينة الصوتية %1$d من %2$d</string>
-    <string name="biometriccompat_voice_status_recording">جارٍ تسجيل العينة الصوتية...</string>
+    <string name="biometriccompat_voice_status_recording">جارٍ تسجيل العينة الصوتية…</string>
     <string name="biometriccompat_voice_status_checking">جارٍ التحقق من الصوت</string>
-    <string name="biometriccompat_voice_prompt_enroll_first_instruction">لتسجيل صوتك، قل عبارة الرمز الخاصة بك بشكل طبيعي لمدة 2-4 ثوانٍ. المحاولة %1$d من %2$d.</string>
+    <string name="biometriccompat_voice_prompt_enroll_first_instruction">لتسجيل صوتك، قل عبارة الرمز الخاصة بك بشكل طبيعي لمدة 2–4 ثوانٍ. المحاولة %1$d من %2$d.</string>
     <string name="biometriccompat_voice_prompt_enroll_repeat_instruction">أعد تكرار عبارة الرمز نفسها مرة أخرى. المحاولة %1$d من %2$d.</string>
     <string name="biometriccompat_voice_prompt_auth_instruction">قل عبارة الرمز الخاصة بك بشكل طبيعي.</string>
     <string name="biometriccompat_voice_prompt_processing">جارٍ معالجة العينة الصوتية</string>

@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.impl.dialogs
 
+import android.annotation.SuppressLint
 import android.view.Gravity
 import android.view.Surface
 import dev.skomlach.biometric.compat.utils.UdfpsSensorLocation
@@ -43,23 +44,29 @@ internal fun UdfpsSensorLocation.onDisplay(
     return DialogBounds(centerX - reach, centerY - reach, centerX + reach, centerY + reach)
 }
 
+// The sensor stays on the same physical edge when the interface switches to RTL.
+@SuppressLint("RtlHardcoded")
+internal const val PHYSICAL_LEFT = Gravity.LEFT
+@SuppressLint("RtlHardcoded")
+internal const val PHYSICAL_RIGHT = Gravity.RIGHT
+
 /** Fits the whole text and action panel beside the sensor, inside the app's current window. */
 internal fun placeUdfpsDialog(
     window: DialogBounds, display: DialogBounds, sensor: DialogBounds?, rotation: Int,
     minWidth: Int, minHeight: Int, onSensorDisplay: Boolean = true
 ): UdfpsDialogPlacement {
     val preferredEdge = when (rotation) {
-        Surface.ROTATION_90 -> Gravity.RIGHT
+        Surface.ROTATION_90 -> PHYSICAL_RIGHT
         Surface.ROTATION_180 -> Gravity.TOP
-        Surface.ROTATION_270 -> Gravity.LEFT
+        Surface.ROTATION_270 -> PHYSICAL_LEFT
         else -> Gravity.BOTTOM
     }
     val occupied = if (onSensorDisplay) {
         // Without sensor coordinates leave the display half nearest the sensor edge open.
         val sensorArea = sensor ?: when (preferredEdge) {
-            Gravity.RIGHT -> display.copy(left = display.left + display.width / 2)
+            PHYSICAL_RIGHT -> display.copy(left = display.left + display.width / 2)
             Gravity.TOP -> display.copy(bottom = display.top + display.height / 2)
-            Gravity.LEFT -> display.copy(right = display.left + display.width / 2)
+            PHYSICAL_LEFT -> display.copy(right = display.left + display.width / 2)
             else -> display.copy(top = display.top + display.height / 2)
         }
         window.intersection(sensorArea)
@@ -71,8 +78,8 @@ internal fun placeUdfpsDialog(
         val candidates = listOf(
             Gravity.BOTTOM to window.copy(bottom = occupied.top),
             Gravity.TOP to window.copy(top = occupied.bottom),
-            Gravity.RIGHT to window.copy(right = occupied.left),
-            Gravity.LEFT to window.copy(left = occupied.right)
+            PHYSICAL_RIGHT to window.copy(right = occupied.left),
+            PHYSICAL_LEFT to window.copy(left = occupied.right)
         ).filter { (_, bounds) -> bounds.width > 0 && bounds.height > 0 }
         val usable = candidates.filter { (_, bounds) -> bounds.width >= minWidth && bounds.height >= minHeight }
         usable.firstOrNull { it.first == preferredEdge }
@@ -80,13 +87,13 @@ internal fun placeUdfpsDialog(
             ?: candidates.maxByOrNull { (_, bounds) -> bounds.width.toLong() * bounds.height }
             ?: (preferredEdge to window)
     }
-    val horizontal = edge == Gravity.LEFT || edge == Gravity.RIGHT
+    val horizontal = edge == PHYSICAL_LEFT || edge == PHYSICAL_RIGHT
     return UdfpsDialogPlacement(
         area.width, area.height,
         edge or (if (horizontal) Gravity.CENTER_VERTICAL else Gravity.CENTER_HORIZONTAL),
         when (edge) {
-            Gravity.RIGHT -> window.right - area.right
-            Gravity.LEFT -> area.left - window.left
+            PHYSICAL_RIGHT -> window.right - area.right
+            PHYSICAL_LEFT -> area.left - window.left
             else -> 0
         },
         when (edge) {

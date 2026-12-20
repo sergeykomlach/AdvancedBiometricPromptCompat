@@ -25,13 +25,14 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
-import android.os.Build
 import android.renderscript.Allocation
 import android.renderscript.Element
 import android.renderscript.RSRuntimeException
 import android.renderscript.RenderScript
 import android.renderscript.RenderScript.RSMessageHandler
 import android.renderscript.ScriptIntrinsicBlur
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import dev.skomlach.common.logging.LogCat
 
 internal object FastBlur {
@@ -56,7 +57,7 @@ internal object FastBlur {
             if (scratch?.width != width || scratch?.height != height) {
                 releaseAllocations()
                 scratch?.recycle()
-                scratch = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_4444)
+                scratch = createBitmap(width, height, Bitmap.Config.ARGB_4444)
                 canvas = Canvas(scratch!!)
             }
             val bitmap = scratch ?: return null
@@ -72,7 +73,7 @@ internal object FastBlur {
                     drawBitmap(source, 0f, 0f, paint)
                 } finally { restore() }
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && !useStackBlur) {
+            if (!useStackBlur) {
                 try {
                     val runtime = rs ?: RenderScript.create(context.applicationContext).also {
                         rs = it
@@ -100,7 +101,7 @@ internal object FastBlur {
             // createScaledBitmap can return its input if dimensions match. Never publish scratch.
             return if (bitmap.width == factor.width && bitmap.height == factor.height) {
                 bitmap.copy(bitmap.config ?: Bitmap.Config.ARGB_8888, false)
-            } else Bitmap.createScaledBitmap(bitmap, factor.width, factor.height, true)
+            } else bitmap.scale(factor.width, factor.height, true)
         }
 
         private fun releaseAllocations() {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_channel_id">Biometria</string>
+    <string name="biometriccompat_allow_notifications_channel_perm">Zezwól na wyświetlanie kanałów powiadomień</string>
+    <string name="biometriccompat_allow_notifications_perm">Zezwól na wyświetlanie powiadomień</string>
+    <string name="biometriccompat_permissions_request_failed">Nie można wykonać tej czynności, ponieważ nie przyznano wymaganego uprawnienia.</string>
+    <string name="biometriccompat_permissions_settings_message">Aby kontynuować, przyznaj następujące uprawnienia w ustawieniach aplikacji:\n%1$s</string>
+    <string name="biometriccompat_camera_permission_required">Ta funkcja wymaga uprawnienia do korzystania z aparatu.</string>
+    <string name="biometriccompat_request_perm">Aplikacja %1$s wymaga następującego uprawnienia:\n%2$s</string>
+    <string name="biometriccompat_grant_permissions_header_text">Prośba o dostęp</string>
+    <string name="biometriccompat_global_action_settings">Ustawienia</string>
+    <string name="biometriccompat_turn_on_settings_action">Włącz w ustawieniach</string>
+    <string name="biometriccompat_error_message_change_not_allowed">Administrator nie zezwala na tę zmianę</string>
+</resources>

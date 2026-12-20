@@ -19,8 +19,7 @@
 
 <resources>
 
-    <style name="DialogContent">
+    <style name="DialogContent" parent="BiometricCompatNoForceDark">
         <item name="android:layout_width">@dimen/dialog_width</item>
-        <item name="android:forceDarkAllowed">false</item>
     </style>
 </resources>

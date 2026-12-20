@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometrie niet geregistreerd</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">Registreer je gezicht opnieuw om door te gaan.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Gezicht onscherp. Draai naar het licht en houd de telefoon stil.</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Nepgezicht gedetecteerd</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Er kon niet worden vastgesteld of er een echt persoon voor de camera staat. Probeer het opnieuw bij gelijkmatige verlichting.</string>
     <string name="biometriccompat_tf_face_help_model_retry">Gezicht niet herkend. Probeer het opnieuw</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Te veel gezichten. Er mag maar één gezicht zijn</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Kijk recht vooruit</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">Te donker</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">Draai je gezicht naar een lichtbron</string>
     <string name="biometriccompat_tf_face_help_move_closer">Kom dichter bij de camera</string>
     <string name="biometriccompat_tf_face_help_center_face">Plaats je gezicht in het midden zodat het helemaal in beeld is</string>
     <string name="biometriccompat_tf_face_help_show_face">Houd je hele gezicht in beeld</string>

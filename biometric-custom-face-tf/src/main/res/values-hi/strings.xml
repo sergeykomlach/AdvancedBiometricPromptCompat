@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">बायोमेट्रिक पंजीकृत नहीं है</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">जारी रखने के लिए अपना चेहरा दोबारा रजिस्टर करें।</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">चेहरा धुंधला है। रोशनी की ओर मुँह करें और फ़ोन को स्थिर रखें।</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">नकली चेहरा मिला</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">यह पुष्टि नहीं हो सकी कि कैमरे के सामने कोई वास्तविक व्यक्ति है। एक समान रोशनी में फिर से कोशिश करें।</string>
     <string name="biometriccompat_tf_face_help_model_retry">चेहरा पहचाना नहीं गया। फिर से कोशिश करें</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">बहुत सारे चेहरे हैं। केवल एक चेहरा होना चाहिए</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">सीधे सामने देखें</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">बहुत अंधेरा है</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">रोशनी की ओर मुँह करें</string>
     <string name="biometriccompat_tf_face_help_move_closer">कैमरे के पास आएँ</string>
     <string name="biometriccompat_tf_face_help_center_face">अपना चेहरा फ़्रेम के बीच में रखें ताकि वह पूरा दिखाई दे</string>
     <string name="biometriccompat_tf_face_help_show_face">अपना पूरा चेहरा दिखाएँ</string>

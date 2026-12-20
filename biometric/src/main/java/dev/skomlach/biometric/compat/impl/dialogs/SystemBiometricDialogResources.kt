@@ -19,6 +19,7 @@ import dev.skomlach.biometric.compat.supportsSystemFallbackOptions
 import dev.skomlach.biometric.compat.utils.CheckBiometricUI
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.misc.ExecutorHelper
+import dev.skomlach.common.misc.externalResourceId
 import org.xmlpull.v1.XmlPullParser
 import java.util.zip.ZipFile
 
@@ -137,13 +138,14 @@ internal object SystemBiometricDialogResources {
     )
     internal data class Layout(val root: String, val elements: Map<String, Element>, val includes: Set<Int>)
 
+    @RequiresApi(Build.VERSION_CODES.P)
     private class Reader(private val context: Context, private val pkg: String, private val twoPane: Boolean) {
         private val res = context.resources
         private fun reject(reason: String): NativeDialogStyle? {
             BiometricLoggerImpl.d { "NativeDialogStyle: unsupported $reason" }
             return null
         }
-        private fun id(name: String, type: String) = res.getIdentifier(name, type, pkg)
+        private fun id(name: String, type: String) = res.externalResourceId(name, type, pkg)
         private fun dimension(name: String): Int? = id(name, "dimen").takeIf { it != 0 }?.let(res::getDimensionPixelSize)
 
         private fun isSystemPackage(): Boolean {
@@ -413,26 +415,28 @@ internal object SystemBiometricDialogResources {
                 a.recycle()
             }
         }
+
+        private companion object {
+            private fun index(attr: Int) = ATTRS.binarySearch(attr)
+
+            private fun TypedArray.optionalLayoutDimension(attr: Int): Int? =
+                if (hasValue(index(attr))) getLayoutDimension(index(attr), 0) else null
+
+            private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
+            private val ATTRS = intArrayOf(
+                android.R.attr.textAppearance, android.R.attr.layout_width, android.R.attr.layout_height,
+                android.R.attr.layout_gravity, android.R.attr.textSize, android.R.attr.gravity,
+                android.R.attr.padding, android.R.attr.paddingLeft, android.R.attr.paddingTop,
+                android.R.attr.paddingRight, android.R.attr.paddingBottom, android.R.attr.layout_margin,
+                android.R.attr.layout_marginLeft, android.R.attr.layout_marginTop, android.R.attr.layout_marginRight,
+                android.R.attr.layout_marginBottom, android.R.attr.includeFontPadding,
+                android.R.attr.paddingHorizontal, android.R.attr.paddingVertical,
+                android.R.attr.paddingStart, android.R.attr.paddingEnd,
+                android.R.attr.layout_marginStart, android.R.attr.layout_marginEnd,
+                android.R.attr.layout_marginHorizontal, android.R.attr.layout_marginVertical, android.R.attr.minHeight,
+                android.R.attr.textAllCaps, android.R.attr.textStyle, android.R.attr.fontFamily,
+                android.R.attr.letterSpacing, android.R.attr.lineHeight
+            ).sortedArray() // obtainStyledAttributes requires ascending resource IDs, not declaration order.
+        }
     }
-
-    private fun index(attr: Int) = ATTRS.binarySearch(attr)
-
-    private fun TypedArray.optionalLayoutDimension(attr: Int): Int? =
-        if (hasValue(index(attr))) getLayoutDimension(index(attr), 0) else null
-
-    private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
-    private val ATTRS = intArrayOf(
-        android.R.attr.textAppearance, android.R.attr.layout_width, android.R.attr.layout_height,
-        android.R.attr.layout_gravity, android.R.attr.textSize, android.R.attr.gravity,
-        android.R.attr.padding, android.R.attr.paddingLeft, android.R.attr.paddingTop,
-        android.R.attr.paddingRight, android.R.attr.paddingBottom, android.R.attr.layout_margin,
-        android.R.attr.layout_marginLeft, android.R.attr.layout_marginTop, android.R.attr.layout_marginRight,
-        android.R.attr.layout_marginBottom, android.R.attr.includeFontPadding,
-        android.R.attr.paddingHorizontal, android.R.attr.paddingVertical,
-        android.R.attr.paddingStart, android.R.attr.paddingEnd,
-        android.R.attr.layout_marginStart, android.R.attr.layout_marginEnd,
-        android.R.attr.layout_marginHorizontal, android.R.attr.layout_marginVertical, android.R.attr.minHeight,
-        android.R.attr.textAllCaps, android.R.attr.textStyle, android.R.attr.fontFamily,
-        android.R.attr.letterSpacing, android.R.attr.lineHeight
-    ).sortedArray() // obtainStyledAttributes requires ascending resource IDs, not declaration order.
 }

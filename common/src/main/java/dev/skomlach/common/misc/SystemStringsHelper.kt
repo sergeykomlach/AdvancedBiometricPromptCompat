@@ -21,16 +21,22 @@ package dev.skomlach.common.misc
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Resources
 import dev.skomlach.common.logging.LogCat
 
 
+/** Dynamically installed framework and OEM packages have no linkable IDs in the app's R class. */
+@JvmSynthetic
+@SuppressLint("DiscouragedApi")
+internal fun Resources.externalResourceId(name: String, type: String, namespace: String): Int {
+    if (name.isEmpty() || ':' in name || '/' in name || namespace.isBlank()) return 0
+    return getIdentifier(name, type, namespace)
+}
+
 object SystemStringsHelper {
-    @SuppressLint("DiscouragedApi")
     fun getFromSystem(context: Context, alias: String): String? {
         try {
-            // The old API accepted an R field name, not a qualified resource reference.
-            if (alias.isEmpty() || ':' in alias || '/' in alias) return null
-            val id = context.resources.getIdentifier(alias, "string", "android")
+            val id = context.resources.externalResourceId(alias, "string", "android")
             if (id == 0) return null
             val s = context.resources.getString(id)
             if (s == alias)

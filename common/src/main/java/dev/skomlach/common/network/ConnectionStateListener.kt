@@ -18,6 +18,7 @@
  */
 package dev.skomlach.common.network
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.ConnectivityManager.NetworkCallback
@@ -101,6 +102,8 @@ class ConnectionStateListener {
 
     }
 
+    // Use the full transport range on vendor backports too. hasTransport ignores unknown IDs.
+    @SuppressLint("InlinedApi")
     private fun describe(network: Network, caps: NetworkCapabilities): NetworkRoute = NetworkRoute(
         networkId = network.networkHandle,
         hasInternetCapability = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
@@ -216,19 +219,17 @@ class ConnectionStateListener {
             } catch (e: Exception) {
                 LogCat.log("ConnectionStateListener callback unavailable:${e.javaClass.simpleName}")
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                val default = callback(epoch, tracksDefault = true)
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        manager?.registerDefaultNetworkCallback(default, ExecutorHelper.handler)
-                    } else manager?.registerDefaultNetworkCallback(default)
-                    if (manager != null) {
-                        registeredCallbacks.add(default)
-                        defaultRegistered.set(true)
-                    }
-                } catch (e: Exception) {
-                    LogCat.log("ConnectionStateListener default callback unavailable:${e.javaClass.simpleName}")
+            val default = callback(epoch, tracksDefault = true)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    manager?.registerDefaultNetworkCallback(default, ExecutorHelper.handler)
+                } else manager?.registerDefaultNetworkCallback(default)
+                if (manager != null) {
+                    registeredCallbacks.add(default)
+                    defaultRegistered.set(true)
                 }
+            } catch (e: Exception) {
+                LogCat.log("ConnectionStateListener default callback unavailable:${e.javaClass.simpleName}")
             }
         }
         refreshState(forceMetadata = true)

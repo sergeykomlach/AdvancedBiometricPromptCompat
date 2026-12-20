@@ -24,8 +24,8 @@
     <string name="biometriccompat_voice_button_content_description">音声キャプチャ</string>
     <string name="biometriccompat_voice_overlay_title_enroll">音声サンプルを録音</string>
     <string name="biometriccompat_voice_overlay_title_auth">声を確認してください</string>
-    <string name="biometriccompat_voice_overlay_hint_enroll">自然な音声サンプルを %1$d 件録音してください。毎回2-4秒話してください。</string>
-    <string name="biometriccompat_voice_overlay_hint_auth">自然な音声サンプルを1件録音してください。2-4秒話してください。</string>
+    <string name="biometriccompat_voice_overlay_hint_enroll">自然な音声サンプルを %1$d 件録音してください。毎回2–4秒話してください。</string>
+    <string name="biometriccompat_voice_overlay_hint_auth">自然な音声サンプルを1件録音してください。2–4秒話してください。</string>
     <string name="biometriccompat_voice_overlay_phrase">フレーズ: %1$s</string>
     <string name="biometriccompat_voice_record_start">録音を開始</string>
     <string name="biometriccompat_voice_record_stop">録音を停止</string>
@@ -44,7 +44,7 @@
     <string name="biometriccompat_voice_auto_detected">音声を検出しました</string>
     <string name="biometriccompat_voice_auto_enroll_recording_started">音声サンプル %1$d / %2$d: 録音を開始しました</string>
     <string name="biometriccompat_voice_auto_sample_saved">音声サンプル %1$d / %2$d を保存しました</string>
-    <string name="biometriccompat_voice_status_recording">音声サンプルを録音しています...</string>
+    <string name="biometriccompat_voice_status_recording">音声サンプルを録音しています…</string>
     <string name="biometriccompat_voice_status_checking">音声を確認しています</string>
     <string name="biometriccompat_voice_prompt_enroll_first_instruction">音声を登録するには、コードフレーズを2〜4秒間自然に話してください。%2$d回中%1$d回目です。</string>
     <string name="biometriccompat_voice_prompt_enroll_repeat_instruction">同じコードフレーズをもう一度話してください。%2$d回中%1$d回目です。</string>

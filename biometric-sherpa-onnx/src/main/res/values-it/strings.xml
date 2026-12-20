@@ -24,8 +24,8 @@
     <string name="biometriccompat_voice_button_content_description">Acquisizione vocale</string>
     <string name="biometriccompat_voice_overlay_title_enroll">Registra campione vocale</string>
     <string name="biometriccompat_voice_overlay_title_auth">Conferma la tua voce</string>
-    <string name="biometriccompat_voice_overlay_hint_enroll">Registra %1$d campioni naturali della tua voce. Parla per 2-4 secondi ogni volta.</string>
-    <string name="biometriccompat_voice_overlay_hint_auth">Registra un campione vocale naturale. Parla per 2-4 secondi.</string>
+    <string name="biometriccompat_voice_overlay_hint_enroll">Registra %1$d campioni naturali della tua voce. Parla per 2–4 secondi ogni volta.</string>
+    <string name="biometriccompat_voice_overlay_hint_auth">Registra un campione vocale naturale. Parla per 2–4 secondi.</string>
     <string name="biometriccompat_voice_overlay_phrase">Frase: %1$s</string>
     <string name="biometriccompat_voice_record_start">Avvia registrazione</string>
     <string name="biometriccompat_voice_record_stop">Ferma registrazione</string>
@@ -44,9 +44,9 @@
     <string name="biometriccompat_voice_auto_detected">Voce rilevata</string>
     <string name="biometriccompat_voice_auto_enroll_recording_started">Campione vocale %1$d di %2$d: registrazione avviata</string>
     <string name="biometriccompat_voice_auto_sample_saved">Campione vocale %1$d di %2$d salvato</string>
-    <string name="biometriccompat_voice_status_recording">Registrazione del campione vocale...</string>
+    <string name="biometriccompat_voice_status_recording">Registrazione del campione vocale…</string>
     <string name="biometriccompat_voice_status_checking">Controllo della voce</string>
-    <string name="biometriccompat_voice_prompt_enroll_first_instruction">Per registrare la tua voce, pronuncia la tua frase chiave in modo naturale per 2-4 secondi. Tentativo %1$d di %2$d.</string>
+    <string name="biometriccompat_voice_prompt_enroll_first_instruction">Per registrare la tua voce, pronuncia la tua frase chiave in modo naturale per 2–4 secondi. Tentativo %1$d di %2$d.</string>
     <string name="biometriccompat_voice_prompt_enroll_repeat_instruction">Ripeti di nuovo la stessa frase chiave. Tentativo %1$d di %2$d.</string>
     <string name="biometriccompat_voice_prompt_auth_instruction">Pronuncia la tua frase chiave in modo naturale.</string>
     <string name="biometriccompat_voice_prompt_processing">Elaborazione del campione vocale</string>

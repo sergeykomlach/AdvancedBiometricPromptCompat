@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">القياسات الحيوية غير مسجلة</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">سجّل وجهك من جديد للمتابعة.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">الوجه غير واضح. اتجه نحو الضوء وثبّت الهاتف.</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">تم اكتشاف وجه مزيف</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">تعذّر التأكد من وجود شخص حي أمام الكاميرا. حاول مرة أخرى في إضاءة متجانسة.</string>
     <string name="biometriccompat_tf_face_help_model_retry">لم يتم التعرف على الوجه. حاول مرة أخرى</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">هناك وجوه كثيرة جدًا. يجب أن يكون هناك وجه واحد فقط</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">انظر مباشرة إلى الأمام</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">مظلم جدًا</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">وجّه وجهك نحو مصدر الضوء</string>
     <string name="biometriccompat_tf_face_help_move_closer">اقترب من الكاميرا</string>
     <string name="biometriccompat_tf_face_help_center_face">ضع وجهك في وسط الإطار بحيث يظهر بالكامل</string>
     <string name="biometriccompat_tf_face_help_show_face">أبقِ وجهك بالكامل ظاهرًا</string>

@@ -21,6 +21,7 @@
 
 package dev.skomlach.common.contextprovider
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks
@@ -165,6 +166,8 @@ object AndroidContext {
 }
 
 /** Last resort for processes where no Application has been supplied. */
+// Only for processes without a supplied or cached Application. Both lookups tolerate blocked access.
+@SuppressLint("PrivateApi")
 @JvmSynthetic
 internal fun platformApplicationLookup(
     findCurrentApplication: () -> Method = {

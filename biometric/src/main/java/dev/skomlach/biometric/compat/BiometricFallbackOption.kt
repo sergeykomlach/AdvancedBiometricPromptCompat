@@ -1,8 +1,11 @@
 package dev.skomlach.biometric.compat
 
+import android.annotation.SuppressLint
 import android.os.Build
 import androidx.annotation.ChecksSdkIntAtLeast
 
+// The minor-version constant is the comparison threshold. SDK_INT_FULL itself is available on API 36.
+@SuppressLint("InlinedApi")
 @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.BAKLAVA)
 internal fun supportsSystemFallbackOptions(): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&

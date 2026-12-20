@@ -20,7 +20,6 @@
 package dev.skomlach.common.misc
 
 import android.content.Context
-import android.os.Build
 import android.provider.Settings
 
 
@@ -61,7 +60,7 @@ object SettingsHelper {
             if (defaultValue != result) return result
         } catch (e: Throwable) {
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) try {
+        try {
             val result = Settings.Global.getString(context.contentResolver, secureSettingKey)
             if (defaultValue != result) return result
         } catch (e: Throwable) {
@@ -87,7 +86,7 @@ object SettingsHelper {
             if (result != defaultValue) return result
         } catch (e: Throwable) {
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) try {
+        try {
             val result =
                 Settings.Global.getLong(context.contentResolver, secureSettingKey, defaultValue)
             if (result != defaultValue) return result
@@ -114,7 +113,7 @@ object SettingsHelper {
             if (result != defaultValue) return result
         } catch (e: Throwable) {
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) try {
+        try {
             val result =
                 Settings.Global.getInt(context.contentResolver, secureSettingKey, defaultValue)
             if (result != defaultValue) return result
@@ -141,7 +140,7 @@ object SettingsHelper {
             if (result != defaultValue) return result
         } catch (e: Throwable) {
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) try {
+        try {
             val result =
                 Settings.Global.getFloat(context.contentResolver, secureSettingKey, defaultValue)
             if (result != defaultValue) return result

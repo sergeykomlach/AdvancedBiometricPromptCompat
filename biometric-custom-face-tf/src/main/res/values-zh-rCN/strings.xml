@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">生物识别未注册</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">请重新录入人脸以继续。</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">人脸模糊。请面向光源，保持手机稳定。</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">检测到伪造人脸</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">无法确认摄像头前是否为真人。请在光线均匀的环境中重试。</string>
     <string name="biometriccompat_tf_face_help_model_retry">未识别人脸。请重试</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">人脸过多。画面中只能有一张脸</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">请直视前方</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">太暗了</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">请面向光源</string>
     <string name="biometriccompat_tf_face_help_move_closer">请靠近摄像头</string>
     <string name="biometriccompat_tf_face_help_center_face">请将脸部置于画面中央，确保整张脸都在画面内</string>
     <string name="biometriccompat_tf_face_help_show_face">请确保整个脸部都在画面中</string>

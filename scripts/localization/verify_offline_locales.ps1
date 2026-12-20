@@ -7,6 +7,7 @@ param(
         "biometric-custom-behavior",
         "biometric-custom-face-tf",
         "biometric-custom-voice",
+        "biometric-sherpa-onnx",
         "biometric-zkfinger"
     )
 )
@@ -42,54 +43,65 @@ function Get-PlaceholderSet([string]$value) {
     if ([string]::IsNullOrEmpty($value)) {
         return @()
     }
-    return [regex]::Matches($value, "%\d+\$[sd]|%[sd]") | ForEach-Object { $_.Value }
+    $tokens = @([regex]::Matches($value, '%(?:\d+\$)?[sd]') | ForEach-Object { $_.Value })
+    # Explicit argument indices allow translations to reorder words. Preserve types and duplicates.
+    if ($tokens.Count -gt 1 -and !($tokens -cmatch '^%[sd]$')) {
+        return $tokens | Sort-Object -CaseSensitive
+    }
+    return $tokens
 }
 
 $errors = New-Object System.Collections.Generic.List[string]
 
 foreach ($module in $Modules) {
-    $baseFile = Join-Path $RepoRoot "$module\src\main\res\values\strings.xml"
-    if (-not (Test-Path -LiteralPath $baseFile)) {
-        $errors.Add("Missing base strings file: $baseFile")
-        continue
-    }
+    $files = @("strings.xml")
+    if ($module -eq "biometric") { $files += "trust_policy_strings.xml" }
+    $locales = $expectedLocaleDirs
+    if ($module -ne "app") { $locales += "values-pl", "values-cs" }
 
-    $baseNodes = Get-StringNodes $baseFile
-    $baseKeys = @($baseNodes | ForEach-Object { $_.name })
-
-    foreach ($localeDir in $expectedLocaleDirs) {
-        # Android resolves Indonesian as "in". Other modules still use the "id" folder.
-        $folder = if ($localeDir -eq "values-id" -and $module -in @("biometric", "biometric-custom-face-tf")) {
-            "values-in"
-        } else { $localeDir }
-        $localeFile = Join-Path $RepoRoot "$module\src\main\res\$folder\strings.xml"
-        if (-not (Test-Path -LiteralPath $localeFile)) {
-            $errors.Add("Missing locale file: $localeFile")
+    foreach ($file in $files) {
+        $baseFile = Join-Path $RepoRoot "$module\src\main\res\values\$file"
+        if (-not (Test-Path -LiteralPath $baseFile)) {
+            $errors.Add("Missing base strings file: $baseFile")
             continue
         }
-
-        $localeNodes = Get-StringNodes $localeFile
-        $localeKeys = @($localeNodes | ForEach-Object { $_.name })
-
-        $missing = $baseKeys | Where-Object { $_ -notin $localeKeys }
-        $extra = $localeKeys | Where-Object { $_ -notin $baseKeys }
-
-        if ($missing.Count -gt 0) {
-            $errors.Add("$localeFile missing keys: $($missing -join ', ')")
-        }
-        if ($extra.Count -gt 0) {
-            $errors.Add("$localeFile has extra keys: $($extra -join ', ')")
-        }
-
-        foreach ($baseNode in $baseNodes) {
-            $localeNode = $localeNodes | Where-Object { $_.name -eq $baseNode.name } | Select-Object -First 1
-            if ($null -eq $localeNode) {
+        $baseNodes = Get-StringNodes $baseFile
+        foreach ($localeDir in $locales) {
+            $folder = if ($localeDir -eq "values-id" -and $module -ne "app") {
+                "values-in"
+            } else { $localeDir }
+            $localeFile = Join-Path $RepoRoot "$module\src\main\res\$folder\$file"
+            if (-not (Test-Path -LiteralPath $localeFile)) {
+                $errors.Add("Missing locale file: $localeFile")
                 continue
             }
-            $basePlaceholders = @(Get-PlaceholderSet $baseNode.'#text')
-            $localePlaceholders = @(Get-PlaceholderSet $localeNode.'#text')
-            if (($basePlaceholders -join '|') -ne ($localePlaceholders -join '|')) {
-                $errors.Add("Placeholder mismatch for key '$($baseNode.name)' in $localeFile")
+            $byName = [System.Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+            foreach ($node in (Get-StringNodes $localeFile)) {
+                if ($byName.ContainsKey($node.name)) {
+                    $errors.Add("Duplicate key '$($node.name)' in $localeFile")
+                    continue
+                }
+                $byName.Add($node.name, $node.InnerText)
+            }
+            foreach ($node in $baseNodes) {
+                $key = $node.name
+                if (-not $byName.ContainsKey($key)) {
+                    $errors.Add("Missing key '$key' in $localeFile")
+                    continue
+                }
+                $value = $byName[$key]
+                $null = $byName.Remove($key)
+                if ([string]::IsNullOrWhiteSpace($value) -and ![string]::IsNullOrWhiteSpace($node.InnerText)) {
+                    $errors.Add("Empty translation for '$key' in $localeFile")
+                }
+                $expected = @(Get-PlaceholderSet $node.InnerText)
+                $actual = @(Get-PlaceholderSet $value)
+                if (($expected -join '|') -cne ($actual -join '|')) {
+                    $errors.Add("Placeholder mismatch for key '$key' in $localeFile")
+                }
+            }
+            if ($byName.Count -gt 0) {
+                $errors.Add("$localeFile has extra keys: $($byName.Keys -join ', ')")
             }
         }
     }

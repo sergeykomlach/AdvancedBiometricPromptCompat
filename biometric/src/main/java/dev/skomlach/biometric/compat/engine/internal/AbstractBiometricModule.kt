@@ -20,7 +20,6 @@
 package dev.skomlach.biometric.compat.engine.internal
 
 import android.content.SharedPreferences
-import android.os.Build
 import android.os.Bundle
 import android.os.UserHandle
 import androidx.biometric.BiometricPrompt
@@ -44,6 +43,7 @@ import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.storage.SharedPreferenceProvider.getPreferences
+import dev.skomlach.common.storage.commitChanges
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
@@ -281,11 +281,7 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
 
     protected fun getUserId(): Int {
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
-                myUserIdMethod?.invoke(null) as? Int ?: 0
-            } else {
-                0
-            }
+            myUserIdMethod?.invoke(null) as? Int ?: 0
         } catch (ignore: Throwable) {
             0
         }
@@ -329,7 +325,9 @@ abstract class AbstractBiometricModule(val biometricMethod: BiometricMethod) : B
                     readValue = {
                         if (prefs.contains(key)) decodeEnrollmentBaseline(prefs.getString(key, null)) else null
                     },
-                    commitValue = { prefs.edit().putString(key, encodeEnrollmentBaseline(it)).commit() }
+                    commitValue = { snapshot ->
+                        prefs.commitChanges { putString(key, encodeEnrollmentBaseline(snapshot)) }
+                    }
                 )
             }
             EnrollmentChangeTracker(

@@ -412,6 +412,22 @@ class BehaviorCaptureControllerTest {
         assertEquals(0, readyCount)
     }
 
+    @Test fun clickAloneCannotAddOrDeleteTypingEvidence() {
+        install()
+        key("Typing").performClick()
+        val input = views().filterIsInstance<EditText>().single()
+        val letter = key("a")
+        letter.performClick()
+        assertEquals("", input.text.toString())
+        touch(letter, MotionEvent.ACTION_DOWN)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(65))
+        touch(letter, MotionEvent.ACTION_UP)
+        assertEquals("a", input.text.toString())
+        letter.performClick()
+        key("<").performClick()
+        assertEquals("a", input.text.toString())
+    }
+
     @Test fun spaceIsOneMeasuredCharacter() {
         install()
         key("Typing").performClick()

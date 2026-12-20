@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
+import androidx.core.graphics.createBitmap
 import com.google.mlkit.vision.face.Face
 import kotlin.math.abs
 import kotlin.math.cos
@@ -102,7 +103,7 @@ internal fun createFaceLivenessCrop(
     val width = (crop.width() * scale).roundToInt()
     val height = (crop.height() * scale).roundToInt()
     if (minOf(width, height) < 3) return null
-    val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val output = createBitmap(width, height, Bitmap.Config.ARGB_8888)
     return try {
         val canvas = Canvas(output)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)

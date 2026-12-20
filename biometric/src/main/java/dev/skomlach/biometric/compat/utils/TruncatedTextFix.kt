@@ -29,6 +29,7 @@ import android.view.Window
 import android.widget.TextView
 import androidx.annotation.MainThread
 import androidx.collection.LruCache
+import androidx.core.content.edit
 import com.google.gson.Gson
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.R
@@ -51,9 +52,10 @@ object TruncatedTextFix {
         write = { snapshot ->
             // This preference file contains only this cache. Keep the same five configurations
             // on disk as in memory, and serialize entirely on the worker.
-            val editor = pref.edit().clear()
-            snapshot.forEach { (key, value) -> editor.putString(key, gson.toJson(value)) }
-            editor.apply()
+            pref.edit {
+                clear()
+                snapshot.forEach { (key, value) -> putString(key, gson.toJson(value)) }
+            }
         },
         onFailure = { BiometricLoggerImpl.e(it) }
     )

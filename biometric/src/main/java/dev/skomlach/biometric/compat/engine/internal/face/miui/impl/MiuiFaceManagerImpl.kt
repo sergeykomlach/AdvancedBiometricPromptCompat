@@ -19,6 +19,7 @@
 
 package dev.skomlach.biometric.compat.engine.internal.face.miui.impl
 
+import android.annotation.SuppressLint
 import dev.skomlach.biometric.compat.custom.newSoftwareBiometricWorker
 
 import android.content.Context
@@ -313,6 +314,8 @@ class MiuiFaceManagerImpl : IMiuiFaceManager {
         }
     }
 
+    // MIUI exposes this legacy face service only through the system service registry.
+    @SuppressLint("PrivateApi")
     @Throws(RemoteException::class)
     private fun initService() {
         try {

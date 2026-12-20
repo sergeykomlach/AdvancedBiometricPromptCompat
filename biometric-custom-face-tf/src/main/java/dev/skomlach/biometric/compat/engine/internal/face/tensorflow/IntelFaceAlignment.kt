@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import androidx.core.graphics.createBitmap
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceLandmark
 import kotlin.math.abs
@@ -79,7 +80,7 @@ internal fun alignIntelFace(bitmap: Bitmap, face: Face): Bitmap? {
     } ?: return null
     val transform = fitIntelFaceAlignment(observed, bitmap.width, bitmap.height, face.headEulerAngleY)
         ?: return null
-    val aligned = Bitmap.createBitmap(INTEL_FACE_ALIGNMENT_SIZE, INTEL_FACE_ALIGNMENT_SIZE, Bitmap.Config.ARGB_8888)
+    val aligned = createBitmap(INTEL_FACE_ALIGNMENT_SIZE, INTEL_FACE_ALIGNMENT_SIZE, Bitmap.Config.ARGB_8888)
     try {
         Canvas(aligned).apply {
             drawColor(Color.BLACK)

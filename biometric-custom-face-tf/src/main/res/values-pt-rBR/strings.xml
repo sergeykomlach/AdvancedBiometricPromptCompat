@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometria não registrada</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">Cadastre seu rosto novamente para continuar.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Rosto desfocado. Vire o rosto para a luz e mantenha o celular imóvel.</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Rosto falso detectado</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Não foi possível confirmar a presença de uma pessoa real em frente à câmera. Tente novamente com iluminação uniforme.</string>
     <string name="biometriccompat_tf_face_help_model_retry">Rosto não reconhecido. Tente novamente</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Rostos demais. Deve haver apenas um rosto</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Olhe para frente</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">Escuro demais</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">Vire o rosto para uma fonte de luz</string>
     <string name="biometriccompat_tf_face_help_move_closer">Aproxime-se da câmera</string>
     <string name="biometriccompat_tf_face_help_center_face">Centralize o rosto para que ele apareça por inteiro na imagem</string>
     <string name="biometriccompat_tf_face_help_show_face">Mantenha todo o rosto visível</string>

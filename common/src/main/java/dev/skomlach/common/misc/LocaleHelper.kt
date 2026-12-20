@@ -43,27 +43,12 @@ fun Locale.languageCompat(): String {
 }
 
 val Context.currentLocale: Locale
-    get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        val locales = resources.configuration.locales
-        (0 until locales.size())
-            .map { locales[it] }
-            .firstOrNull { it != null && it.language.isNotEmpty() }
-            ?: Locale.getDefault()
-    } else {
-        val locale = resources.configuration.locale
-        @Suppress("DEPRECATION")
-        if (locale != null && locale.language.isNotEmpty()) locale else Locale.getDefault()
-    }
+    get() = resources.configuration.currentLocale
+
 val Configuration.currentLocale: Locale
-    get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        (0 until locales.size())
-            .map { locales[it] }
-            .firstOrNull { it != null && it.language.isNotEmpty() }
-            ?: Locale.getDefault()
-    } else {
-        @Suppress("DEPRECATION")
-        if (locale != null && locale.language.isNotEmpty()) locale else Locale.getDefault()
-    }
+    get() = (0 until locales.size())
+        .firstNotNullOfOrNull { locales[it]?.takeIf { item -> item.language.isNotEmpty() } }
+        ?: Locale.getDefault()
 
 private fun verifyLanguage(language: String): String {
     // get rid of deprecated language tags
@@ -198,17 +183,10 @@ object LocaleHelper {
      */
     fun systemLocale(context: Context): Locale {
         val locales = LocaleManagerCompat.getSystemLocales(context)
-        val locale = Resources.getSystem().configuration.currentLocale
-        val l = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            (0 until locales.size())
-                .map { locales[it] }
-                .firstOrNull { it != null && it.language.isNotEmpty() }
-                ?: if (locale.language.isNotEmpty()) locale else Locale.getDefault()
-        } else {
-            @Suppress("DEPRECATION")
-            if (locale.language.isNotEmpty()) locale else Locale.getDefault()
-        }
-        return bcp47(l)
+        val locale = (0 until locales.size())
+            .firstNotNullOfOrNull { locales[it]?.takeIf { item -> item.language.isNotEmpty() } }
+            ?: Resources.getSystem().configuration.currentLocale
+        return bcp47(locale)
     }
 
     fun getDefault(context: Context): Locale {
@@ -290,19 +268,10 @@ object LocaleHelper {
             } else context
         }
 
-        @Suppress("DEPRECATION")
         private fun updateLocale(context: Context, locale: Locale): Context {
-            val res = context.resources
-            val config = Configuration(res.configuration)
-            val ctx = if (Build.VERSION.SDK_INT >= 17) {
-                ConfigurationCompat.setLocales(config, LocaleListCompat.create(locale))
-                context.createConfigurationContext(config)
-            } else {
-                config.locale = locale
-                res.updateConfiguration(config, res.displayMetrics)
-                context
-            }
-            return ctx
+            val config = Configuration(context.resources.configuration)
+            ConfigurationCompat.setLocales(config, LocaleListCompat.create(locale))
+            return context.createConfigurationContext(config)
         }
     }
 }

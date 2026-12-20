@@ -1,5 +1,6 @@
 package dev.skomlach.common.translate
 
+import androidx.core.content.edit
 import dev.skomlach.common.network.TrustedTimeProvider
 import android.os.Build
 import android.os.SystemClock
@@ -108,10 +109,10 @@ internal class ChromeUserAgentVersion(
                 remoteMajor = latest
                 interval = REFRESH_INTERVAL_MS
                 try {
-                    SharedPreferenceProvider.getPreferences(CACHE_NAME).edit()
-                        .putInt(KEY_MAJOR, latest.toInt())
-                        .putLong(KEY_UPDATED_AT, wallClockMillis())
-                        .apply()
+                    SharedPreferenceProvider.getPreferences(CACHE_NAME).edit {
+                        putInt(KEY_MAJOR, latest.toInt())
+                        putLong(KEY_UPDATED_AT, wallClockMillis())
+                    }
                 } catch (_: RuntimeException) {
                     // Keep the verified in-memory value even if the disk cache is unavailable.
                 }

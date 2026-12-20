@@ -209,7 +209,7 @@ class PermissionUtils internal constructor() {
             return if (VERSION.SDK_INT >= 28) {
                 (info.protection and PermissionInfo.PROTECTION_FLAG_APPOP) != 0 || (info.protectionLevel and PermissionInfo.PROTECTION_FLAG_APPOP) != 0
             } else {
-                VERSION.SDK_INT >= 21 && (info.protectionLevel and PermissionInfo.PROTECTION_FLAG_APPOP) != 0
+                (info.protectionLevel and PermissionInfo.PROTECTION_FLAG_APPOP) != 0
             }
         } catch (e: Throwable) {
             logException(e)

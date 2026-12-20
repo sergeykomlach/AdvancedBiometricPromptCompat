@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometrie nicht registriert</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">Registrieren Sie Ihr Gesicht erneut, um fortzufahren.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Gesicht unscharf. Wenden Sie sich dem Licht zu und halten Sie das Handy ruhig.</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Falsches Gesicht erkannt</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Es konnte nicht bestätigt werden, dass sich eine reale Person vor der Kamera befindet. Versuchen Sie es bei gleichmäßiger Beleuchtung erneut.</string>
     <string name="biometriccompat_tf_face_help_model_retry">Gesicht nicht erkannt. Versuchen Sie es erneut</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Zu viele Gesichter. Es darf nur ein Gesicht vorhanden sein</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Schauen Sie geradeaus</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">Zu dunkel</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">Wenden Sie sich einer Lichtquelle zu</string>
     <string name="biometriccompat_tf_face_help_move_closer">Gehen Sie näher an die Kamera heran</string>
     <string name="biometriccompat_tf_face_help_center_face">Richten Sie Ihr Gesicht mittig aus, sodass es vollständig im Bild ist</string>
     <string name="biometriccompat_tf_face_help_show_face">Achten Sie darauf, dass Ihr ganzes Gesicht sichtbar ist</string>

@@ -19,6 +19,7 @@
 
 package dev.skomlach.common.statusbar
 
+import android.annotation.SuppressLint
 import android.os.Build
 import android.view.View
 import android.view.Window
@@ -28,13 +29,13 @@ import java.util.Locale
 
 
 object StatusBarIconsDarkMode {
-    private const val SYSTEM_UI_FLAG_LIGHT_STATUS_BAR = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-    private const val SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
     private val miuiStatusBarDarkModeFlag: Int? by lazy { findMiuiDarkModeFlag(BarType.STATUSBAR) }
     private val miuiNavBarDarkModeFlag: Int? by lazy { findMiuiDarkModeFlag(BarType.NAVBAR) }
     private val flymeStatusBarDarkModeFlag: Int? by lazy { findFlymeDarkModeFlag(BarType.STATUSBAR) }
     private val flymeNavBarDarkModeFlag: Int? by lazy { findFlymeDarkModeFlag(BarType.NAVBAR) }
 
+    // Optional MIUI flags for devices without standard light-bar support. Unknown fields fall back.
+    @SuppressLint("PrivateApi")
     private fun findMiuiDarkModeFlag(type: BarType): Int? {
         return try {
             //constants for MIUI similar to "SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR" stored in separate class
@@ -105,16 +106,12 @@ object StatusBarIconsDarkMode {
             }
             return true
         }
-        //Android6+ should deal with DarkIcons without problems
-        val bits =
-            if (type == BarType.STATUSBAR) SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && bits != -1 && HelperTool.setUIVisibilityFlag(
-                window,
-                lightBars,
-                bits
-            )
-        ) return true
-
+        val bits = when {
+            type == BarType.STATUSBAR -> View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            else -> null
+        }
+        if (bits != null && HelperTool.setUIVisibilityFlag(window, lightBars, bits)) return true
         //in other case - try to use OEM solutions
         return if (setFlymeIconDarkMode(window, lightBars, type)) {
             true

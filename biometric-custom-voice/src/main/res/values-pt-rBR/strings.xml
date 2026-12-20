@@ -24,8 +24,8 @@
     <string name="biometriccompat_voice_button_content_description">Captura de voz</string>
     <string name="biometriccompat_voice_overlay_title_enroll">Gravar amostra de voz</string>
     <string name="biometriccompat_voice_overlay_title_auth">Confirme sua voz</string>
-    <string name="biometriccompat_voice_overlay_hint_enroll">Grave %1$d amostras naturais da sua voz. Fale por 2-4 segundos a cada vez.</string>
-    <string name="biometriccompat_voice_overlay_hint_auth">Grave uma amostra de voz natural. Fale por 2-4 segundos.</string>
+    <string name="biometriccompat_voice_overlay_hint_enroll">Grave %1$d amostras naturais da sua voz. Fale por 2–4 segundos a cada vez.</string>
+    <string name="biometriccompat_voice_overlay_hint_auth">Grave uma amostra de voz natural. Fale por 2–4 segundos.</string>
     <string name="biometriccompat_voice_overlay_phrase">Frase: %1$s</string>
     <string name="biometriccompat_voice_record_start">Iniciar gravação</string>
     <string name="biometriccompat_voice_record_stop">Parar gravação</string>
@@ -44,7 +44,7 @@
     <string name="biometriccompat_voice_auto_detected">Voz detectada</string>
     <string name="biometriccompat_voice_auto_enroll_recording_started">Amostra de voz %1$d de %2$d: gravação iniciada</string>
     <string name="biometriccompat_voice_auto_sample_saved">Amostra de voz %1$d de %2$d salva</string>
-    <string name="biometriccompat_voice_status_recording">Gravando amostra de voz...</string>
+    <string name="biometriccompat_voice_status_recording">Gravando amostra de voz…</string>
     <string name="biometriccompat_voice_status_checking">Verificando a voz</string>
     <string name="biometriccompat_voice_prompt_enroll_first_instruction">Para cadastrar sua voz, diga sua frase-código naturalmente por 2 a 4 segundos. Tentativa %1$d de %2$d.</string>
     <string name="biometriccompat_voice_prompt_enroll_repeat_instruction">Repita a mesma frase-código novamente. Tentativa %1$d de %2$d.</string>

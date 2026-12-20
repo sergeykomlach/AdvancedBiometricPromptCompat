@@ -1,16 +1,11 @@
 package dev.skomlach.biometric.compat.crypto
 
-import android.os.Build
 import javax.crypto.Cipher
 
 class HybridCryptographyManagerInterface : CryptographyManagerInterface {
 
     internal val biometricDelegate: CryptographyManagerInterface =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            CryptographyManagerInterfaceMarshmallowImpl()
-        } else {
-            CryptographyManagerInterfaceKitkatImpl()
-        }
+        CryptographyManagerInterfaceMarshmallowImpl()
 
     private val appFlowDelegate: CryptographyManagerInterface =
         AppFlowCryptographyManagerInterface()

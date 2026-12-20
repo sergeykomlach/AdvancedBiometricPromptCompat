@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">生体情報が登録されていません</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">続行するには顔を再登録してください。</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">顔がぼやけています。光の方を向き、スマートフォンを動かさないでください。</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">偽の顔が検出されました</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">カメラの前に実際に人がいることを確認できませんでした。顔全体に均等に光が当たる場所でもう一度お試しください。</string>
     <string name="biometriccompat_tf_face_help_model_retry">顔を認識できませんでした。もう一度お試しください</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">顔が多すぎます。顔は1つだけにしてください</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">正面を向いてください</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">暗すぎます</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">光が当たる方向に顔を向けてください</string>
     <string name="biometriccompat_tf_face_help_move_closer">カメラに近づいてください</string>
     <string name="biometriccompat_tf_face_help_center_face">顔全体が映るように、顔を画面の中央に合わせてください</string>
     <string name="biometriccompat_tf_face_help_show_face">顔全体が映るようにしてください</string>

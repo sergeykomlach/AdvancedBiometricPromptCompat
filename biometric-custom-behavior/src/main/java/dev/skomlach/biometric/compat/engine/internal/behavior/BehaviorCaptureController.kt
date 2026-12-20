@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.behavior
 
+import android.annotation.SuppressLint
 import android.content.Context
 
 import android.os.Bundle
@@ -28,6 +29,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.readOwnedAuthStatusWithDeadline
 import dev.skomlach.biometric.compat.R as BiometricR
@@ -138,7 +140,7 @@ internal class BehaviorCaptureController(
         prepareInputs(container.context)
         resetCapturedSample()
         val alternate = hostAction?.takeIf {
-            isStrictBuiltInCapture() && it.visibility == View.VISIBLE && it.hasOnClickListeners()
+            isStrictBuiltInCapture() && it.isVisible && it.hasOnClickListeners()
         }
         overlayView = createContent(container, alternate).also { container.addView(it) }
         mirroredHostAction = alternate
@@ -483,13 +485,14 @@ internal class BehaviorCaptureController(
         }
 
         return object : FrameLayout(context) {
+            private val visibleFrame = Rect()
+
             override fun onFilterTouchEventForSecurity(event: MotionEvent): Boolean =
                 acceptCaptureTouch(event, requireActive = false) && super.onFilterTouchEventForSecurity(event)
 
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val frame = Rect()
-                getWindowVisibleDisplayFrame(frame)
-                val windowHeight = frame.height().takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+                getWindowVisibleDisplayFrame(visibleFrame)
+                val windowHeight = visibleFrame.height().takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
                 val parentHeight = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED)
                     windowHeight else MeasureSpec.getSize(heightMeasureSpec)
                 val height = minOf((600 * density).toInt(), windowHeight, parentHeight).coerceAtLeast(1)
@@ -691,7 +694,7 @@ internal class BehaviorCaptureController(
             setTextColor(ContextCompat.getColor(context, R.color.textColor))
             background = ContextCompat.getDrawable(context, R.drawable.biometric_capture_surface_bg)
             filterTouchesWhenObscured = true
-            setOnTouchListener { _, event ->
+            setOnTouchListener { view, event ->
                 if (selectedMode() == BehaviorMode.SIGNATURE || !acceptCaptureTouch(event)) return@setOnTouchListener true
                 if (inputSession?.acceptTouch(event, key) != true) {
                     parent?.requestDisallowInterceptTouchEvent(false)
@@ -704,6 +707,8 @@ internal class BehaviorCaptureController(
                         parent?.requestDisallowInterceptTouchEvent(false)
                         if (key == KEY_BACKSPACE) removeLastTypedCharacter()
                         else appendTypedCharacter(key, event.downTime, event.eventTime)
+                        // Only a validated touch can change the sample. A click alone carries no timing evidence.
+                        view.performClick()
                     }
                 }
                 true
@@ -973,6 +978,8 @@ internal class BehaviorCaptureController(
             invalidate()
         }
 
+        // This surface records strokes, not clicks. A synthetic click cannot supply signature evidence.
+        @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if (!acceptsTouch(event)) return true
             if (!acceptsTool(event)) {

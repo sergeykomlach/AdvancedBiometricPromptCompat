@@ -24,8 +24,8 @@
     <string name="biometriccompat_voice_button_content_description">Thu giọng nói</string>
     <string name="biometriccompat_voice_overlay_title_enroll">Ghi mẫu giọng nói</string>
     <string name="biometriccompat_voice_overlay_title_auth">Xác nhận giọng nói của bạn</string>
-    <string name="biometriccompat_voice_overlay_hint_enroll">Hãy ghi %1$d mẫu giọng nói tự nhiên của bạn. Mỗi lần nói trong 2-4 giây.</string>
-    <string name="biometriccompat_voice_overlay_hint_auth">Hãy ghi một mẫu giọng nói tự nhiên. Nói trong 2-4 giây.</string>
+    <string name="biometriccompat_voice_overlay_hint_enroll">Hãy ghi %1$d mẫu giọng nói tự nhiên của bạn. Mỗi lần nói trong 2–4 giây.</string>
+    <string name="biometriccompat_voice_overlay_hint_auth">Hãy ghi một mẫu giọng nói tự nhiên. Nói trong 2–4 giây.</string>
     <string name="biometriccompat_voice_overlay_phrase">Câu nói: %1$s</string>
     <string name="biometriccompat_voice_record_start">Bắt đầu ghi</string>
     <string name="biometriccompat_voice_record_stop">Dừng ghi</string>
@@ -44,9 +44,9 @@
     <string name="biometriccompat_voice_auto_detected">Đã phát hiện giọng nói</string>
     <string name="biometriccompat_voice_auto_enroll_recording_started">Mẫu giọng nói %1$d trên %2$d: đã bắt đầu ghi</string>
     <string name="biometriccompat_voice_auto_sample_saved">Mẫu giọng nói %1$d trên %2$d đã được lưu</string>
-    <string name="biometriccompat_voice_status_recording">Đang ghi mẫu giọng nói...</string>
+    <string name="biometriccompat_voice_status_recording">Đang ghi mẫu giọng nói…</string>
     <string name="biometriccompat_voice_status_checking">Đang kiểm tra giọng nói</string>
-    <string name="biometriccompat_voice_prompt_enroll_first_instruction">Để đăng ký giọng nói, hãy nói cụm mật khẩu của bạn một cách tự nhiên trong 2-4 giây. Lần thử %1$d/%2$d.</string>
+    <string name="biometriccompat_voice_prompt_enroll_first_instruction">Để đăng ký giọng nói, hãy nói cụm mật khẩu của bạn một cách tự nhiên trong 2–4 giây. Lần thử %1$d/%2$d.</string>
     <string name="biometriccompat_voice_prompt_enroll_repeat_instruction">Hãy lặp lại cùng cụm mật khẩu đó một lần nữa. Lần thử %1$d/%2$d.</string>
     <string name="biometriccompat_voice_prompt_auth_instruction">Hãy nói cụm mật khẩu của bạn một cách tự nhiên.</string>
     <string name="biometriccompat_voice_prompt_processing">Đang xử lý mẫu giọng nói</string>

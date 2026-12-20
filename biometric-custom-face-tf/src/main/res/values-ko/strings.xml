@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">생체 정보가 등록되지 않았습니다</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">계속하려면 얼굴을 다시 등록하세요.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">얼굴이 흐릿합니다. 빛을 마주 보고 휴대전화를 움직이지 마세요.</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">가짜 얼굴이 감지되었습니다</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">카메라 앞에 실제 사람이 있는지 확인할 수 없습니다. 얼굴에 빛이 고르게 비치는 곳에서 다시 시도하세요.</string>
     <string name="biometriccompat_tf_face_help_model_retry">얼굴을 인식하지 못했습니다. 다시 시도하세요</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">얼굴이 너무 많습니다. 한 사람의 얼굴만 있어야 합니다</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">정면을 바라보세요</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">너무 어둡습니다</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">빛이 오는 방향으로 얼굴을 돌려 주세요</string>
     <string name="biometriccompat_tf_face_help_move_closer">카메라에 더 가까이 다가가세요</string>
     <string name="biometriccompat_tf_face_help_center_face">얼굴 전체가 보이도록 화면 중앙에 맞추세요</string>
     <string name="biometriccompat_tf_face_help_show_face">얼굴 전체가 보이도록 하세요</string>

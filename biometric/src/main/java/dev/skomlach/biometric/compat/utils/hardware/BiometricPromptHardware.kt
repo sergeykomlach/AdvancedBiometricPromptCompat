@@ -19,7 +19,6 @@
 
 package dev.skomlach.biometric.compat.utils.hardware
 
-import android.annotation.TargetApi
 import android.content.Context
 import android.content.pm.FeatureInfo
 import android.content.pm.PackageManager
@@ -52,6 +51,7 @@ import dev.skomlach.common.device.hasIrisScanner
 import dev.skomlach.common.device.hasPalmID
 import dev.skomlach.common.device.hasVoiceID
 import dev.skomlach.common.misc.ExecutorHelper
+import dev.skomlach.common.misc.externalResourceId
 import dev.skomlach.common.storage.SharedPreferenceProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -307,7 +307,7 @@ private class PlatformQueries(private val context: Context) {
         strong.buttonLabel, strong.promptMessage, strong.settingName
     ).filterNotNull().filter(String::isNotBlank).distinct()
 
-    private fun frameworkLabel(name: String) = context.resources.getIdentifier(name, "string", "android")
+    private fun frameworkLabel(name: String) = context.resources.externalResourceId(name, "string", "android")
         .takeIf { it != 0 }?.let(context::getText)?.toString()
 
     val faceLabel by PlatformRead { frameworkLabel("face_app_setting_name") }
@@ -315,7 +315,6 @@ private class PlatformQueries(private val context: Context) {
     val biometricLabel by PlatformRead { frameworkLabel("biometric_app_setting_name") }
 }
 
-@TargetApi(Build.VERSION_CODES.P)
 class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
     AbstractHardware(authRequest) {
     companion object {
@@ -918,14 +917,17 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             return totalScore to matched
         }
 
+        private val platformFaceFeature: String
+            get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                PackageManager.FEATURE_FACE
+            } else {
+                "android.hardware.biometrics.face"
+            }
+
         private fun detectFace(queries: PlatformQueries): Result {
             val reasons = mutableListOf<String>()
 
-            val officialFeature = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                queries.safeHasSystemFeature(PackageManager.FEATURE_FACE)
-            } else {
-                queries.safeHasSystemFeature("android.hardware.biometrics.face")
-            }
+            val officialFeature = queries.safeHasSystemFeature(platformFaceFeature)
             if (officialFeature) reasons += "feature:android.hardware.biometrics.face"
 
             val strings = queries.labels
@@ -937,15 +939,7 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             if (faceScore >= 3) {
                 reasons += "strings:face(score=$faceScore,tokens=${faceTokens.joinToString()})"
             }
-            val vendorFaceFeature = findRelatedSystemFeatures(
-                queries, "face", listOf(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        PackageManager.FEATURE_FACE
-                    } else {
-                        "android.hardware.biometrics.face"
-                    }
-                )
-            )
+            val vendorFaceFeature = findRelatedSystemFeatures(queries, "face", listOf(platformFaceFeature))
             if (vendorFaceFeature.isNotEmpty()) {
                 reasons += vendorFaceFeature.map { "vendorFeature:$it" }
             }
@@ -1025,7 +1019,7 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
             val hasFaceAndFingerprint = hasIrisSensor &&
                     (queries.hasFeature(PackageManager.FEATURE_FINGERPRINT) ||
                         findRelatedSystemFeatures(queries, "fingerprint", emptyList()).isNotEmpty()) &&
-                    (queries.hasFeature(PackageManager.FEATURE_FACE) ||
+                    (queries.hasFeature(platformFaceFeature) ||
                         findRelatedSystemFeatures(queries, "face", emptyList()).isNotEmpty())
             val support = resolvePlatformIrisSupport(
                 settingName = weakSettingName,

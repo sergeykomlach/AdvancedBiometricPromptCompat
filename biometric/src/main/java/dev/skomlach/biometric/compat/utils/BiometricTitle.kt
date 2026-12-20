@@ -48,27 +48,13 @@ internal fun modalitySpecificPromptType(types: Set<BiometricType>): BiometricTyp
 object BiometricTitle {
     fun getRelevantTitle(context: Context, types: Set<BiometricType>): String {
         return when (modalitySpecificPromptType(types)) {
-            BiometricType.BIOMETRIC_FACE -> {
-                try {
-                    context.getString(androidx.biometric.R.string.face_prompt_message)
-                } catch (_: Exception) {
-                    LocalizationHelper.getLocalizedString(
-                        context,
-                        R.string.biometriccompat_face_dialog_default_subtitle
-                    )
-                }
-            }
+            BiometricType.BIOMETRIC_FACE -> LocalizationHelper.getLocalizedString(
+                context, R.string.biometriccompat_face_dialog_default_subtitle
+            )
 
-            BiometricType.BIOMETRIC_FINGERPRINT -> {
-                try {
-                    context.getString(androidx.biometric.R.string.fingerprint_prompt_message)
-                } catch (_: Exception) {
-                    LocalizationHelper.getLocalizedString(
-                        context,
-                        R.string.biometriccompat_fingerprint_dialog_default_subtitle
-                    )
-                }
-            }
+            BiometricType.BIOMETRIC_FINGERPRINT -> LocalizationHelper.getLocalizedString(
+                context, R.string.biometriccompat_fingerprint_dialog_default_subtitle
+            )
 
             BiometricType.BIOMETRIC_IRIS -> {
                 getSystemTitle(context, "iris")

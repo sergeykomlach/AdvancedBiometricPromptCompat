@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometria non registrata</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">Registra di nuovo il tuo volto per continuare.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Volto sfocato. Rivolgiti verso la luce e tieni fermo il telefono.</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Volto falso rilevato</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Non è stato possibile verificare la presenza di una persona reale davanti alla fotocamera. Riprova con un’illuminazione uniforme.</string>
     <string name="biometriccompat_tf_face_help_model_retry">Volto non riconosciuto. Riprova</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Troppi volti. Deve esserci un solo volto</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Guarda dritto davanti a te</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">Troppo scuro</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">Rivolgiti verso una fonte di luce</string>
     <string name="biometriccompat_tf_face_help_move_closer">Avvicinati alla fotocamera</string>
     <string name="biometriccompat_tf_face_help_center_face">Centra il volto in modo che sia visibile per intero nell’inquadratura</string>
     <string name="biometriccompat_tf_face_help_show_face">Mantieni visibile tutto il volto</string>

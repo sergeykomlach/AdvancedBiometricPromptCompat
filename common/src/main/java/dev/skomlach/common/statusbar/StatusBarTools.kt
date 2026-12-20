@@ -132,9 +132,7 @@ object StatusBarTools {
                 } else
                     ColorUtil.blend(color, Color.WHITE, alpha.toDouble())
             }
-            if (Build.VERSION.SDK_INT >= 21) {
-                window.navigationBarColor = color
-            }
+            window.navigationBarColor = color
             //add divider for android 9
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 window.navigationBarDividerColor = dividerColor
@@ -187,9 +185,7 @@ object StatusBarTools {
                 } else
                     ColorUtil.blend(color, Color.WHITE, alpha.toDouble())
             }
-            if (Build.VERSION.SDK_INT >= 21) {
-                window.statusBarColor = color
-            }
+            window.statusBarColor = color
         } catch (e: Throwable) {
             LogCat.logException(e)
             return null

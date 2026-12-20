@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">Biometrik belum terdaftar</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">Daftarkan ulang wajah Anda untuk melanjutkan.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Wajah buram. Hadap ke arah cahaya dan pegang ponsel dengan stabil.</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Wajah palsu terdeteksi</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Tidak dapat memastikan bahwa ada orang sungguhan di depan kamera. Coba lagi dengan pencahayaan merata.</string>
     <string name="biometriccompat_tf_face_help_model_retry">Wajah tidak dikenali. Coba lagi</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Terlalu banyak wajah. Hanya boleh ada satu wajah</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Lihat lurus ke depan</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">Terlalu gelap</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">Hadap ke arah sumber cahaya</string>
     <string name="biometriccompat_tf_face_help_move_closer">Mendekatlah ke kamera</string>
     <string name="biometriccompat_tf_face_help_center_face">Posisikan wajah di tengah bingkai agar terlihat sepenuhnya</string>
     <string name="biometriccompat_tf_face_help_show_face">Pastikan seluruh wajah tetap terlihat</string>

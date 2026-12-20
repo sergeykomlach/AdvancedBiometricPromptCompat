@@ -1,5 +1,6 @@
 package dev.skomlach.common.permissionui
 
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -30,6 +31,8 @@ object SettingsLauncher {
                 .putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
                 .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
         } else null
+        // API 24–25 OEM settings accept the same action with the legacy extras below.
+        @SuppressLint("InlinedApi")
         val app = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra("app_package", pkg)
             .putExtra("app_uid", context.applicationInfo.uid)

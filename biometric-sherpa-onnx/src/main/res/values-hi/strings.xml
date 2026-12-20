@@ -24,8 +24,8 @@
     <string name="biometriccompat_voice_button_content_description">वॉइस कैप्चर</string>
     <string name="biometriccompat_voice_overlay_title_enroll">वॉइस सैंपल रिकॉर्ड करें</string>
     <string name="biometriccompat_voice_overlay_title_auth">अपनी आवाज़ की पुष्टि करें</string>
-    <string name="biometriccompat_voice_overlay_hint_enroll">अपनी आवाज़ के %1$d स्वाभाविक सैंपल रिकॉर्ड करें। हर बार 2-4 सेकंड तक बोलें।</string>
-    <string name="biometriccompat_voice_overlay_hint_auth">एक स्वाभाविक वॉइस सैंपल रिकॉर्ड करें। 2-4 सेकंड तक बोलें।</string>
+    <string name="biometriccompat_voice_overlay_hint_enroll">अपनी आवाज़ के %1$d स्वाभाविक सैंपल रिकॉर्ड करें। हर बार 2–4 सेकंड तक बोलें।</string>
+    <string name="biometriccompat_voice_overlay_hint_auth">एक स्वाभाविक वॉइस सैंपल रिकॉर्ड करें। 2–4 सेकंड तक बोलें।</string>
     <string name="biometriccompat_voice_overlay_phrase">वाक्यांश: %1$s</string>
     <string name="biometriccompat_voice_record_start">रिकॉर्डिंग शुरू करें</string>
     <string name="biometriccompat_voice_record_stop">रिकॉर्डिंग रोकें</string>
@@ -44,9 +44,9 @@
     <string name="biometriccompat_voice_auto_detected">आवाज़ मिली</string>
     <string name="biometriccompat_voice_auto_enroll_recording_started">वॉइस सैंपल %1$d / %2$d: रिकॉर्डिंग शुरू हुई</string>
     <string name="biometriccompat_voice_auto_sample_saved">वॉइस सैंपल %1$d / %2$d सहेजा गया</string>
-    <string name="biometriccompat_voice_status_recording">वॉइस सैंपल रिकॉर्ड किया जा रहा है...</string>
+    <string name="biometriccompat_voice_status_recording">वॉइस सैंपल रिकॉर्ड किया जा रहा है…</string>
     <string name="biometriccompat_voice_status_checking">आवाज़ की जाँच की जा रही है</string>
-    <string name="biometriccompat_voice_prompt_enroll_first_instruction">अपनी आवाज़ पंजीकृत करने के लिए, अपनी कोड वाक्यांश को 2-4 सेकंड तक स्वाभाविक रूप से बोलें। प्रयास %1$d / %2$d.</string>
+    <string name="biometriccompat_voice_prompt_enroll_first_instruction">अपनी आवाज़ पंजीकृत करने के लिए, अपनी कोड वाक्यांश को 2–4 सेकंड तक स्वाभाविक रूप से बोलें। प्रयास %1$d / %2$d.</string>
     <string name="biometriccompat_voice_prompt_enroll_repeat_instruction">उसी कोड वाक्यांश को एक बार फिर दोहराएँ। प्रयास %1$d / %2$d.</string>
     <string name="biometriccompat_voice_prompt_auth_instruction">अपनी कोड वाक्यांश को स्वाभाविक रूप से बोलें।</string>
     <string name="biometriccompat_voice_prompt_processing">वॉइस सैंपल संसाधित किया जा रहा है</string>

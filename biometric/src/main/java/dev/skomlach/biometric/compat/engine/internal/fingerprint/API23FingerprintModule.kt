@@ -20,9 +20,7 @@
 package dev.skomlach.biometric.compat.engine.internal.fingerprint
 
 import android.annotation.SuppressLint
-import android.annotation.TargetApi
 import android.hardware.fingerprint.FingerprintManager
-import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.os.CancellationSignal
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
@@ -58,7 +56,6 @@ private object FingerprintPromptErrors {
     }
 }
 
-@TargetApi(Build.VERSION_CODES.M)
 class API23FingerprintModule @SuppressLint("WrongConstant") constructor(listener: LegacyBiometricInitListener?) :
     AbstractBiometricModule(BiometricMethod.FINGERPRINT_API23) {
     private var manager: FingerprintManager? = null

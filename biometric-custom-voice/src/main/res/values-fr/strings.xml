@@ -24,8 +24,8 @@
     <string name="biometriccompat_voice_button_content_description">Capture vocale</string>
     <string name="biometriccompat_voice_overlay_title_enroll">Enregistrer un échantillon vocal</string>
     <string name="biometriccompat_voice_overlay_title_auth">Confirmez votre voix</string>
-    <string name="biometriccompat_voice_overlay_hint_enroll">Enregistrez %1$d échantillons naturels de votre voix. Parlez pendant 2-4 secondes à chaque fois.</string>
-    <string name="biometriccompat_voice_overlay_hint_auth">Enregistrez un échantillon vocal naturel. Parlez pendant 2-4 secondes.</string>
+    <string name="biometriccompat_voice_overlay_hint_enroll">Enregistrez %1$d échantillons naturels de votre voix. Parlez pendant 2–4 secondes à chaque fois.</string>
+    <string name="biometriccompat_voice_overlay_hint_auth">Enregistrez un échantillon vocal naturel. Parlez pendant 2–4 secondes.</string>
     <string name="biometriccompat_voice_overlay_phrase">Phrase : %1$s</string>
     <string name="biometriccompat_voice_record_start">Démarrer l’enregistrement</string>
     <string name="biometriccompat_voice_record_stop">Arrêter l’enregistrement</string>
@@ -44,7 +44,7 @@
     <string name="biometriccompat_voice_auto_detected">Voix détectée</string>
     <string name="biometriccompat_voice_auto_enroll_recording_started">Échantillon vocal %1$d sur %2$d : enregistrement démarré</string>
     <string name="biometriccompat_voice_auto_sample_saved">Échantillon vocal %1$d sur %2$d enregistré</string>
-    <string name="biometriccompat_voice_status_recording">Enregistrement de l’échantillon vocal...</string>
+    <string name="biometriccompat_voice_status_recording">Enregistrement de l’échantillon vocal…</string>
     <string name="biometriccompat_voice_status_checking">Vérification de la voix</string>
     <string name="biometriccompat_voice_prompt_enroll_first_instruction">Pour enregistrer votre voix, prononcez naturellement votre phrase secrète pendant 2 à 4 secondes. Tentative %1$d sur %2$d.</string>
     <string name="biometriccompat_voice_prompt_enroll_repeat_instruction">Répétez encore une fois la même phrase secrète. Tentative %1$d sur %2$d.</string>

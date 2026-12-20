@@ -22,7 +22,6 @@ package dev.skomlach.biometric.compat.engine.internal.face.miui.impl
 import android.annotation.SuppressLint
 import android.content.Context
 import android.database.ContentObserver
-import android.database.sqlite.SQLiteDatabase
 import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.RectF
@@ -43,7 +42,6 @@ import dev.skomlach.biometric.compat.engine.internal.face.miui.impl.wrapper.Sett
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.contextprovider.AndroidContext
-import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicReference
@@ -125,7 +123,6 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
         const val TABLE_TEMPLATE_NAME = "_template"
         private const val FACE_UNLOCK_HAS_FEATURE = "face_unlock_has_feature_sl"
         private const val POWERMODE_SUPERSAVE_OPEN = "power_supersave_mode_open"
-        private const val TEMPLATE_PATH = "/data/user/0/com.xiaomi.biometric/files/"
         private const val DEBUG = true
         private const val LOG_TAG = "3DFaceManagerImpl"
 
@@ -180,8 +177,6 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
     private var mRemovalMiuiface: Miuiface? = null
     private var mTemplateIdMax = 0
     private var mTemplateItemList: MutableList<TemplateItem?>? = null
-    private var myDB: SQLiteDatabase? = null
-    private var myTemplateItemList: MutableList<TemplateItem?>? = null
     private var sAcquireFunc: Method? = null
     private var sPerfClass: Class<*>? = null
     private var sReleaseFunc: Method? = null
@@ -242,6 +237,8 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
         tryConnectService()
     }
 
+    // Optional MIUI performance hint. Failure leaves authentication running without a boost.
+    @SuppressLint("PrivateApi")
     private fun preloadBoostFramework() {
         try {
             sPerfClass = Class.forName("android.util.BoostFramework")
@@ -764,34 +761,9 @@ class Miui3DFaceManagerImpl : IMiuiFaceManager,
         return null
     }
 
+    // Preserve the legacy 0/1 presence indicator without opening another user's OEM database.
     val templatepath: Int
-        @SuppressLint("Range")
-        get() {
-            val dbFile = File(TEMPLATE_PATH, "biometric.db")
-            if (dbFile.exists()) {
-                d(LOG_TAG, "getTemplatepath")
-                myDB = SQLiteDatabase.openDatabase(dbFile.path, null, 0)
-                myTemplateItemList = ArrayList<TemplateItem?>()
-                d(LOG_TAG, "selectTemplate")
-                val cursor = myDB?.rawQuery(
-                    "select _id,data,template_name,group_id from _template where valid=1",
-                    null
-                )
-                if (cursor?.moveToFirst() == true) {
-                    e(LOG_TAG, "xiaomi -->4.3 test")
-                    val t = TemplateItem()
-                    t.id = cursor.getInt(cursor.getColumnIndex("_id"))
-                    t.name = cursor.getString(cursor.getColumnIndex(TABLE_TEMPLATE_COLUMN_NAME))
-                    t.group_id = cursor.getInt(cursor.getColumnIndex("group_id"))
-                    t.data = cursor.getString(cursor.getColumnIndex("data"))
-                    myTemplateItemList?.add(t)
-                }
-                cursor?.close()
-                return myTemplateItemList?.size ?: 0
-            }
-            d(LOG_TAG, "getTemplatepath faild")
-            return 0
-        }
+        get() = if (enrolledFaces.isNullOrEmpty()) 0 else 1
 
     @Synchronized
     private fun tryConnectService() {

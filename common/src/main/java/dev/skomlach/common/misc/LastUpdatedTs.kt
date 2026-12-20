@@ -19,7 +19,6 @@
 
 package dev.skomlach.common.misc
 
-import android.os.Build
 import androidx.core.content.ContextCompat
 import dev.skomlach.common.contextprovider.AndroidContext
 import java.io.File
@@ -43,13 +42,11 @@ object LastUpdatedTs {
                         apks.add(it)
                     }
 
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                        applicationInfo.splitSourceDirs?.let {
-                            apks.addAll(listOf(*it))
-                        }
-                        applicationInfo.splitPublicSourceDirs?.let {
-                            apks.addAll(listOf(*it))
-                        }
+                    applicationInfo.splitSourceDirs?.let {
+                        apks.addAll(listOf(*it))
+                    }
+                    applicationInfo.splitPublicSourceDirs?.let {
+                        apks.addAll(listOf(*it))
                     }
 
                     scanRecursivly(ContextCompat.getCodeCacheDir(AndroidContext.appContext), apks)

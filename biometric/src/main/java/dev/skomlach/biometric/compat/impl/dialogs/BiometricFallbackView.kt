@@ -5,10 +5,10 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -17,11 +17,14 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.annotation.RequiresApi
 import androidx.appcompat.widget.AppCompatButton
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
+import androidx.core.widget.TextViewCompat
 import dev.skomlach.biometric.compat.BiometricFallbackAction
 import dev.skomlach.biometric.compat.BiometricFallbackOption.Icon
 import dev.skomlach.biometric.compat.R
@@ -35,18 +38,21 @@ internal fun BiometricFallbackAction.label(context: Context): CharSequence = whe
 
 internal fun Context.biometricSheetDp(dp: Int): Int = (dp * resources.displayMetrics.density).roundToInt()
 
+@RequiresApi(Build.VERSION_CODES.BAKLAVA)
 internal fun Context.biometricSheetColor(): Int =
     systemColor(android.R.color.system_surface_bright_light, android.R.color.system_surface_bright_dark)
 
+@RequiresApi(Build.VERSION_CODES.BAKLAVA)
 internal fun Context.biometricActionColor(): Int =
     systemColor(android.R.color.system_primary_light, android.R.color.system_primary_dark)
 
+@RequiresApi(Build.VERSION_CODES.BAKLAVA)
 internal fun Context.biometricSheetBackground() = GradientDrawable().apply {
     setColor(biometricSheetColor())
     cornerRadius = biometricSheetDp(28).toFloat()
 }
 
-@SuppressLint("NewApi") // Called for the Android 36.1 prompt.
+@RequiresApi(Build.VERSION_CODES.BAKLAVA)
 internal fun Button.applySystemFallbackButtonStyle() {
     val medium = SystemStringsHelper.getFromSystem(context, "config_bodyFontFamilyMedium") ?: "sans-serif-medium"
     applyTypography(Typeface.create(medium, Typeface.NORMAL), 14, 20)
@@ -58,7 +64,7 @@ internal fun Button.applySystemFallbackButtonStyle() {
     gravity = Gravity.CENTER
     setTextColor(context.biometricActionColor())
     backgroundTintList = null
-    background = ColorDrawable(android.graphics.Color.TRANSPARENT)
+    background = android.graphics.Color.TRANSPARENT.toDrawable()
     stateListAnimator = null
     minWidth = 0
     minimumWidth = 0
@@ -67,7 +73,8 @@ internal fun Button.applySystemFallbackButtonStyle() {
 }
 
 /** A second page in the existing protected dialog window, for Android 36.1 and newer. */
-@SuppressLint("NewApi")
+@RequiresApi(Build.VERSION_CODES.BAKLAVA)
+@SuppressLint("ViewConstructor") // Programmatic only. The host must supply actions and navigation callbacks.
 internal class BiometricFallbackView(
     context: Context,
     actions: List<BiometricFallbackAction>,
@@ -131,7 +138,7 @@ internal class BiometricFallbackView(
                 setTextColor(titleColor)
                 minimumHeight = dp(56)
                 setCompoundDrawablesRelativeWithIntrinsicBounds(action.iconResource(), 0, 0, 0)
-                compoundDrawableTintList = ColorStateList.valueOf(iconColor)
+                TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(iconColor))
                 compoundDrawablePadding = dp(16)
                 stateListAnimator = null
                 backgroundTintList = null
@@ -165,7 +172,7 @@ private fun Context.systemColor(light: Int, dark: Int): Int {
     return getColor(if (night) dark else light)
 }
 
-@SuppressLint("NewApi") // The matching system typography is used on Android 36.1.
+@RequiresApi(Build.VERSION_CODES.BAKLAVA)
 private fun TextView.applyTypography(font: Typeface, size: Int, lineHeight: Int) {
     typeface = font
     textSize = size.toFloat()

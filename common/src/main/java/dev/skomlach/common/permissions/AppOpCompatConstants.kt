@@ -20,7 +20,7 @@
 package dev.skomlach.common.permissions
 
 import android.Manifest
-import android.os.Build.VERSION
+import android.annotation.SuppressLint
 import androidx.core.app.AppOpsManagerCompat
 
 object AppOpCompatConstants {
@@ -330,6 +330,8 @@ object AppOpCompatConstants {
         OPSTR_BLUETOOTH_SCAN
     )
 
+    // AppOps keys are protocol strings. OEMs can expose a permission before its Android release.
+    @SuppressLint("InlinedApi")
     private val sOpPerms: Array<String?> = arrayOf(
         Manifest.permission.ACCESS_COARSE_LOCATION,
         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -414,14 +416,8 @@ object AppOpCompatConstants {
 
     @JvmStatic
     fun getAppOpFromPermission(permission: String): String? {
-        val result: String? = AppOpsManagerCompat.permissionToOp(permission)
-        return if (!result.isNullOrEmpty()) {
-            result
-        } else if (VERSION.SDK_INT >= 23) {
-            permissionToApOps[permission]
-        } else {
-            null
-        }
+        return AppOpsManagerCompat.permissionToOp(permission)?.takeIf { it.isNotEmpty() }
+            ?: permissionToApOps[permission]
     }
 
     init {

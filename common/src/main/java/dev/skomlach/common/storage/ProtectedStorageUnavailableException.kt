@@ -1,5 +1,6 @@
 package dev.skomlach.common.storage
 
+import android.annotation.SuppressLint
 import android.content.SharedPreferences
 
 /** Unavailable or unreadable protected data is never equivalent to a missing preference. */
@@ -17,11 +18,18 @@ fun runProtectedStorageMaintenance(onUnavailable: (ProtectedStorageUnavailableEx
     }
 }
 
-/** Enrollment must not report success until its encrypted template has been persisted. */
-fun SharedPreferences.editProtected(action: SharedPreferences.Editor.() -> Unit) {
+/** Unlike KTX edit(commit = true), this returns the actual persistence result to the caller. */
+@JvmSynthetic
+@SuppressLint("UseKtx")
+internal fun SharedPreferences.commitChanges(action: SharedPreferences.Editor.() -> Unit): Boolean {
     val editor = edit()
     editor.action()
-    if (!editor.commit()) {
+    return editor.commit()
+}
+
+/** Enrollment must not report success until its encrypted template has been persisted. */
+fun SharedPreferences.editProtected(action: SharedPreferences.Editor.() -> Unit) {
+    if (!commitChanges(action)) {
         throw ProtectedStorageUnavailableException("Cannot persist protected preferences")
     }
 }

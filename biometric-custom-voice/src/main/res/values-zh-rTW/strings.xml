@@ -24,8 +24,8 @@
     <string name="biometriccompat_voice_button_content_description">語音擷取</string>
     <string name="biometriccompat_voice_overlay_title_enroll">錄製語音樣本</string>
     <string name="biometriccompat_voice_overlay_title_auth">確認你的聲音</string>
-    <string name="biometriccompat_voice_overlay_hint_enroll">請錄製 %1$d 個自然語音樣本。每次說話持續 2-4 秒。</string>
-    <string name="biometriccompat_voice_overlay_hint_auth">請錄製 1 個自然語音樣本。說話持續 2-4 秒。</string>
+    <string name="biometriccompat_voice_overlay_hint_enroll">請錄製 %1$d 個自然語音樣本。每次說話持續 2–4 秒。</string>
+    <string name="biometriccompat_voice_overlay_hint_auth">請錄製 1 個自然語音樣本。說話持續 2–4 秒。</string>
     <string name="biometriccompat_voice_overlay_phrase">短語：%1$s</string>
     <string name="biometriccompat_voice_record_start">開始錄製</string>
     <string name="biometriccompat_voice_record_stop">停止錄製</string>
@@ -44,7 +44,7 @@
     <string name="biometriccompat_voice_auto_detected">已偵測到語音</string>
     <string name="biometriccompat_voice_auto_enroll_recording_started">語音樣本 %1$d/%2$d：已開始錄製</string>
     <string name="biometriccompat_voice_auto_sample_saved">語音樣本 %1$d/%2$d 已儲存</string>
-    <string name="biometriccompat_voice_status_recording">正在錄製語音樣本...</string>
+    <string name="biometriccompat_voice_status_recording">正在錄製語音樣本…</string>
     <string name="biometriccompat_voice_status_checking">正在檢查語音</string>
     <string name="biometriccompat_voice_prompt_enroll_first_instruction">要註冊你的聲音，請自然地說出你的口令短語，持續 2 到 4 秒。第 %1$d / %2$d 次嘗試。</string>
     <string name="biometriccompat_voice_prompt_enroll_repeat_instruction">請再次重複同一句口令短語。第 %1$d / %2$d 次嘗試。</string>

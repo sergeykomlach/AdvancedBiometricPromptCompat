@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_zkfinger_help_timeout">Čas pro ověření otiskem prstu vypršel</string>
+    <string name="biometriccompat_zkfinger_help_canceled_by_new_operation">Zrušeno kvůli zahájení nové operace</string>
+    <string name="biometriccompat_zkfinger_help_sensor_not_found">Čtečka otisků prstů není připojena</string>
+    <string name="biometriccompat_zkfinger_help_usb_permission_denied">Přístup USB ke čtečce otisků prstů byl zamítnut</string>
+    <string name="biometriccompat_zkfinger_help_sensor_unavailable">Čtečka otisků prstů není dostupná</string>
+    <string name="biometriccompat_zkfinger_help_not_registered">Otisk prstu není zaregistrován</string>
+    <string name="biometriccompat_zkfinger_help_already_registered">Tento otisk prstu je už zaregistrován</string>
+    <string name="biometriccompat_zkfinger_help_same_finger_required">Při registraci pokaždé použijte stejný prst</string>
+    <string name="biometriccompat_zkfinger_help_scan_again">Znovu naskenujte prst</string>
+    <string name="biometriccompat_zkfinger_help_enroll_start">Požadovaný počet skenů: %1$d</string>
+    <string name="biometriccompat_zkfinger_help_enroll_progress">Přijaté skeny: %1$d/%2$d. Zvedněte prst a znovu přiložte stejný prst</string>
+    <string name="biometriccompat_zkfinger_help_enroll_finalizing">Dokončování registrace otisku prstu</string>
+    <string name="biometriccompat_zkfinger_help_template_error">Šablonu otisku prstu se nepodařilo zpracovat</string>
+    <string name="biometriccompat_zkfinger_help_too_many_attempts_try_later">Čtečka otisků prstů je zablokována. Zkuste to později</string>
+    <string name="biometriccompat_zkfinger_help_too_many_attempts_permanent">Čtečka otisků prstů je trvale zablokována</string>
+    <string name="biometriccompat_zkfinger_prompt_start_auth">Přiložte prst ke čtečce otisků prstů</string>
+    <string name="biometriccompat_zkfinger_prompt_start_enroll">Pro registraci přiložte prst ke čtečce otisků prstů</string>
+</resources>

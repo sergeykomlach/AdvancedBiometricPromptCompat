@@ -26,6 +26,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import androidx.core.os.CancellationSignal
+import androidx.core.view.isVisible
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.BiometricCryptoObject
 import dev.skomlach.biometric.compat.engine.BiometricMethod
@@ -76,7 +77,7 @@ class FacelockOldModule(private var listener: LegacyBiometricInitListener?) :
                         try {
                             d(name + ".authorize: " + viewWeakReference.get())
                             viewWeakReference.get()?.let { view ->
-                                if (view.visibility == View.VISIBLE || view.holder.isCreating) {
+                                if (view.isVisible || view.holder.isCreating) {
                                     startOwnedView(proxy, view)
                                     return
                                 } else {

@@ -24,8 +24,8 @@
     <string name="biometriccompat_voice_button_content_description">Captura de voz</string>
     <string name="biometriccompat_voice_overlay_title_enroll">Grabar muestra de voz</string>
     <string name="biometriccompat_voice_overlay_title_auth">Confirma tu voz</string>
-    <string name="biometriccompat_voice_overlay_hint_enroll">Graba %1$d muestras naturales de tu voz. Habla durante 2-4 segundos cada vez.</string>
-    <string name="biometriccompat_voice_overlay_hint_auth">Graba una muestra de voz natural. Habla durante 2-4 segundos.</string>
+    <string name="biometriccompat_voice_overlay_hint_enroll">Graba %1$d muestras naturales de tu voz. Habla durante 2–4 segundos cada vez.</string>
+    <string name="biometriccompat_voice_overlay_hint_auth">Graba una muestra de voz natural. Habla durante 2–4 segundos.</string>
     <string name="biometriccompat_voice_overlay_phrase">Frase: %1$s</string>
     <string name="biometriccompat_voice_record_start">Iniciar grabación</string>
     <string name="biometriccompat_voice_record_stop">Detener grabación</string>
@@ -44,9 +44,9 @@
     <string name="biometriccompat_voice_auto_detected">Voz detectada</string>
     <string name="biometriccompat_voice_auto_enroll_recording_started">Muestra de voz %1$d de %2$d: grabación iniciada</string>
     <string name="biometriccompat_voice_auto_sample_saved">Muestra de voz %1$d de %2$d guardada</string>
-    <string name="biometriccompat_voice_status_recording">Grabando muestra de voz...</string>
+    <string name="biometriccompat_voice_status_recording">Grabando muestra de voz…</string>
     <string name="biometriccompat_voice_status_checking">Comprobando la voz</string>
-    <string name="biometriccompat_voice_prompt_enroll_first_instruction">Para registrar tu voz, di tu frase clave de forma natural durante 2-4 segundos. Intento %1$d de %2$d.</string>
+    <string name="biometriccompat_voice_prompt_enroll_first_instruction">Para registrar tu voz, di tu frase clave de forma natural durante 2–4 segundos. Intento %1$d de %2$d.</string>
     <string name="biometriccompat_voice_prompt_enroll_repeat_instruction">Repite la misma frase clave otra vez. Intento %1$d de %2$d.</string>
     <string name="biometriccompat_voice_prompt_auth_instruction">Di tu frase clave de forma natural.</string>
     <string name="biometriccompat_voice_prompt_processing">Procesando muestra de voz</string>

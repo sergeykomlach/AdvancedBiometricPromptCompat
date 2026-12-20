@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">Biyometri kayıtlı değil</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">Devam etmek için yüzünüzü yeniden kaydedin.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Yüz bulanık. Işığa dönün ve telefonu sabit tutun.</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Sahte yüz algılandı</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Kameranın karşısında gerçek bir kişi olduğu doğrulanamadı. Yüzünüz eşit şekilde aydınlanırken tekrar deneyin.</string>
     <string name="biometriccompat_tf_face_help_model_retry">Yüz tanınmadı. Tekrar deneyin</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Çok fazla yüz var. Yalnızca bir yüz olmalı</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Dümdüz karşıya bakın</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">Çok karanlık</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">Yüzünüzü ışık kaynağına çevirin</string>
     <string name="biometriccompat_tf_face_help_move_closer">Kameraya yaklaşın</string>
     <string name="biometriccompat_tf_face_help_center_face">Yüzünüzü tamamı görünecek şekilde çerçevenin ortasına getirin</string>
     <string name="biometriccompat_tf_face_help_show_face">Yüzünüzün tamamı görünür durumda olsun</string>

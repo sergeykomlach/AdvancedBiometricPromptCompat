@@ -30,6 +30,8 @@ import android.graphics.Color
 import android.os.Build
 import androidx.annotation.ColorInt
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.set
 import java.lang.reflect.Method
 import kotlin.math.roundToInt
 
@@ -106,13 +108,13 @@ private fun generateBitmapFromColors(
 ): Bitmap {
     val colors = intArrayOf(primaryColor, secondaryColor, tertiaryColor)
     val imageSize = 6
-    val bitmap = Bitmap.createBitmap(imageSize, 1, Bitmap.Config.ARGB_4444)
+    val bitmap = createBitmap(imageSize, 1, Bitmap.Config.ARGB_4444)
     for (i in 0 until imageSize / 2)
-        bitmap.setPixel(i, 0, colors[0])
+        bitmap[i, 0] = colors[0]
     for (i in imageSize / 2 until imageSize / 2 + imageSize / 3)
-        bitmap.setPixel(i, 0, colors[1])
+        bitmap[i, 0] = colors[1]
     for (i in imageSize / 2 + imageSize / 3 until imageSize)
-        bitmap.setPixel(i, 0, colors[2])
+        bitmap[i, 0] = colors[2]
     return bitmap
 }
 

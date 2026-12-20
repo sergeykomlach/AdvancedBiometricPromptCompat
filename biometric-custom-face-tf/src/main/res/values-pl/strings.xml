@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_tf_face_help_timeout">Upłynął czas uwierzytelniania</string>
+    <string name="biometriccompat_tf_face_help_canceled_by_new_operation">Anulowano z powodu rozpoczęcia nowej operacji</string>
+    <string name="biometriccompat_tf_face_help_model_not_available">Modele wykrywania twarzy są niedostępne</string>
+    <string name="biometriccompat_tf_face_help_model_enrollment_tag_not_provided">Nie podano identyfikatora rejestracji</string>
+    <string name="biometriccompat_tf_face_help_model_not_registered">Nie zarejestrowano danych biometrycznych</string>
+    <string name="biometriccompat_tf_face_help_reenrollment_required">Aby kontynuować, ponownie zarejestruj twarz.</string>
+    <string name="biometriccompat_tf_face_help_model_image_is_blurry">Obraz twarzy jest rozmazany. Zwróć się w stronę światła i trzymaj telefon nieruchomo.</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Nie udało się potwierdzić, że przed aparatem jest żywa osoba. Spróbuj ponownie przy równomiernym oświetleniu.</string>
+    <string name="biometriccompat_tf_face_help_model_retry">Nie rozpoznano twarzy. Spróbuj ponownie</string>
+    <string name="biometriccompat_tf_face_help_model_too_many_faces">Za dużo twarzy. W kadrze powinna być tylko jedna twarz</string>
+    <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Spójrz prosto przed siebie</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">Zwróć się w stronę światła</string>
+    <string name="biometriccompat_tf_face_help_move_closer">Zbliż się do aparatu</string>
+    <string name="biometriccompat_tf_face_help_center_face">Ustaw twarz pośrodku kadru tak, by była widoczna w całości</string>
+    <string name="biometriccompat_tf_face_help_show_face">Nie zasłaniaj żadnej części twarzy</string>
+    <string name="biometriccompat_tf_face_help_model_no_camera_permissions">Ta funkcja wymaga uprawnienia do korzystania z aparatu.</string>
+    <string name="biometriccompat_tf_face_help_model_no_front_camera">Brak przedniego aparatu</string>
+    <string name="biometriccompat_tf_face_help_model_camera_low_res">Niska rozdzielczość aparatu</string>
+    <string name="biometriccompat_tf_face_help_model_camera_locked_out">Aparat jest zablokowany</string>
+    <string name="biometriccompat_tf_face_help_model_camera_disabled">Aparat jest wyłączony</string>
+    <string name="biometriccompat_tf_face_help_too_many_attempts_try_later">Odblokowywanie za pomocą twarzy jest zablokowane. Spróbuj ponownie później</string>
+    <string name="biometriccompat_tf_face_help_too_many_attempts_permanent">Odblokowywanie za pomocą twarzy jest trwale zablokowane</string>
+    <string name="biometriccompat_tf_face_help_model_already_registered">Ta twarz jest już zarejestrowana</string>
+    <string name="biometriccompat_tf_face_help_enrollment_limit">Usuń zapisaną twarz przed zarejestrowaniem kolejnej</string>
+    <string name="biometriccompat_tf_face_help_model_not_detected">Nie widać twarzy. Trzymaj telefon na wysokości oczu</string>
+    <string name="biometriccompat_tf_face_help_camera_error">Błąd aparatu (%1$d)</string>
+    <string name="biometriccompat_tf_face_help_model_error_generic">Aparat do rozpoznawania twarzy jest niedostępny</string>
+    <string name="biometriccompat_tf_face_help_untrusted_capture">Wymagany jest obraz z zaufanego aparatu</string>
+    <string name="biometriccompat_tf_face_prompt_start_auth">Ustaw twarz przed aparatem</string>
+    <string name="biometriccompat_tf_face_prompt_start_enroll">Ustaw twarz przed aparatem, aby skonfigurować odblokowywanie za pomocą twarzy</string>
+    <string name="biometriccompat_tf_face_challenge_instruction">Aby potwierdzić, że jesteś przed aparatem, %1$s</string>
+    <string name="biometriccompat_tf_face_challenge_center">spójrz prosto przed siebie</string>
+    <string name="biometriccompat_tf_face_challenge_left">obróć głowę lekko w lewo</string>
+    <string name="biometriccompat_tf_face_challenge_right">obróć głowę lekko w prawo</string>
+</resources>

@@ -24,7 +24,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:background="@null"
-        android:forceDarkAllowed="false"
+        style="@style/BiometricCompatNoForceDark"
         android:orientation="vertical"
         android:tag="light_theme"
         >

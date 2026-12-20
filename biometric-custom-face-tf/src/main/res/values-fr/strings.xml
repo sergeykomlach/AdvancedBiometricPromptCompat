@@ -25,11 +25,11 @@
     <string name="biometriccompat_tf_face_help_model_not_registered">Biométrie non enregistrée</string>
     <string name="biometriccompat_tf_face_help_reenrollment_required">Enregistrez à nouveau votre visage pour continuer.</string>
     <string name="biometriccompat_tf_face_help_model_image_is_blurry">Visage flou. Tournez-vous vers la lumière et gardez le téléphone immobile.</string>
-    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Faux visage détecté</string>
+    <string name="biometriccompat_tf_face_help_model_fake_face_detected">Impossible de confirmer la présence d’une personne réelle devant la caméra. Réessayez avec un éclairage uniforme.</string>
     <string name="biometriccompat_tf_face_help_model_retry">Visage non reconnu. Réessayez</string>
     <string name="biometriccompat_tf_face_help_model_too_many_faces">Trop de visages. Il ne doit y avoir qu’un seul visage</string>
     <string name="biometriccompat_tf_face_help_model_look_straight_ahead">Regardez droit devant vous</string>
-    <string name="biometriccompat_tf_face_help_model_too_dark">Trop sombre</string>
+    <string name="biometriccompat_tf_face_help_model_too_dark">Tournez-vous vers une source de lumière</string>
     <string name="biometriccompat_tf_face_help_move_closer">Rapprochez-vous de la caméra</string>
     <string name="biometriccompat_tf_face_help_center_face">Centrez votre visage pour qu’il soit entièrement visible dans le cadre</string>
     <string name="biometriccompat_tf_face_help_show_face">Veillez à ce que votre visage reste entièrement visible</string>

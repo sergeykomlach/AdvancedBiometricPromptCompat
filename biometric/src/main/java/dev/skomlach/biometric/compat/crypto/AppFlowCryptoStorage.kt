@@ -3,6 +3,7 @@ package dev.skomlach.biometric.compat.crypto
 import android.util.Base64
 import dev.skomlach.common.contextprovider.AndroidContext.appContext
 import dev.skomlach.common.storage.SharedPreferenceProvider
+import dev.skomlach.common.storage.commitChanges
 import java.security.SecureRandom
 
 object AppFlowCryptoStorage {
@@ -20,7 +21,7 @@ object AppFlowCryptoStorage {
     }
     private val secrets = AppFlowSecretStore(
         read = { secretPrefs.getString(it, null) },
-        write = { name, secret -> secretPrefs.edit().putString(name, secret).commit() }
+        write = { name, secret -> secretPrefs.commitChanges { putString(name, secret) } }
     )
 
     @Synchronized
@@ -53,7 +54,7 @@ object AppFlowCryptoStorage {
     private fun updateSalt(keyName: String, encodedSalt: String?) {
         // SharedPreferences may publish the edit in memory even when the disk write fails.
         failedSaltWrites.add(keyName)
-        check(prefs.edit().putString(SALT_PREFIX + keyName, encodedSalt).commit()) {
+        check(prefs.commitChanges { putString(SALT_PREFIX + keyName, encodedSalt) }) {
             "Unable to persist app-flow salt"
         }
         failedSaltWrites.remove(keyName)
@@ -61,7 +62,7 @@ object AppFlowCryptoStorage {
 
     @Synchronized
     fun delete(keyName: String) {
-        check(secretPrefs.edit().remove(keyName).commit()) { "Unable to delete app-flow key" }
+        check(secretPrefs.commitChanges { remove(keyName) }) { "Unable to delete app-flow key" }
         updateSalt(keyName, null)
     }
 }

@@ -22,9 +22,7 @@ package dev.skomlach.biometric.compat.crypto
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
-import android.os.Build
 import android.security.KeyPairGeneratorSpec
-import androidx.annotation.RequiresApi
 import androidx.core.os.ConfigurationCompat
 import androidx.core.os.LocaleListCompat
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
@@ -40,7 +38,6 @@ import java.util.Locale
 import javax.crypto.Cipher
 import javax.security.auth.x500.X500Principal
 
-@RequiresApi(Build.VERSION_CODES.KITKAT)
 class CryptographyManagerInterfaceKitkatImpl : CryptographyManagerInterface {
     override val version: String
         get() = "v3"
@@ -183,14 +180,7 @@ class CryptographyManagerInterfaceKitkatImpl : CryptographyManagerInterface {
         if (current == locale) return context
         val config = Configuration(res.configuration)
         ConfigurationCompat.setLocales(config, LocaleListCompat.create(locale))
-        val ctx = if (Build.VERSION.SDK_INT >= 17) {
-            context.createConfigurationContext(config)
-        } else {
-            config.locale = locale
-            res.updateConfiguration(config, res.displayMetrics)
-            context
-        }
-        return ctx
+        return context.createConfigurationContext(config)
     }
 
     @Throws(Exception::class)

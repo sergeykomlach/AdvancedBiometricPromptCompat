@@ -22,8 +22,7 @@ package dev.skomlach.biometric.compat.utils
 import android.annotation.SuppressLint
 import android.app.admin.DevicePolicyManager
 import android.content.Context
-import android.net.Uri
-import android.os.Build
+import androidx.core.net.toUri
 import dev.skomlach.common.contextprovider.AndroidContext.appContext
 import dev.skomlach.common.misc.ReflectionTools
 import dev.skomlach.common.misc.SettingsHelper
@@ -120,13 +119,12 @@ object LockType {
         } catch (ignore: Throwable) {
 
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
-            try {
-                val mode = passwordQuality(getLockUtilsAccess(pkg), 0)
-                return mode == DevicePolicyManager.PASSWORD_QUALITY_BIOMETRIC_WEAK
-            } catch (ignore: Throwable) {
+        try {
+            val mode = passwordQuality(getLockUtilsAccess(pkg), 0)
+            return mode == DevicePolicyManager.PASSWORD_QUALITY_BIOMETRIC_WEAK
+        } catch (ignore: Throwable) {
 
-            }
+        }
         return isBiometricEnabledInSettings(context)
     }
 
@@ -179,7 +177,7 @@ object LockType {
     private fun isBiometricEnabledInSettings(context: Context): Boolean {
         try {
             val keyValue: MutableList<String> = ArrayList()
-            val u = Uri.parse("content://settings/secure")
+            val u = "content://settings/secure".toUri()
             var mCur = context
                 .contentResolver
                 .query(

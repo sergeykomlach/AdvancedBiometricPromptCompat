@@ -20,6 +20,7 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import android.graphics.Bitmap
 import android.graphics.RectF
+import java.util.Locale
 
 /** Generic interface for interacting with different recognition engines.  */
 interface SimilarityClassifier {
@@ -85,14 +86,14 @@ interface SimilarityClassifier {
             }
 
             if (distance != null) {
-                resultString += String.format("(Dist: %.4f) ", distance)
+                resultString += String.format(Locale.ROOT, "(Dist: %.4f) ", distance)
             }
 
             if (location != null) {
                 resultString += location.toString()
             }
 
-            return resultString.trim { it <= ' ' }
+            return resultString.trim()
         }
     }
 }

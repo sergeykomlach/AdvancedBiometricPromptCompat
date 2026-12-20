@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.impl.dialogs
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
@@ -7,6 +8,8 @@ import android.widget.FrameLayout
 import android.widget.ScrollView
 
 /** Header and auth content scroll independently; the cancel action always stays reachable. */
+// Created with the measured pane geometry. It cannot be inflated from XML.
+@SuppressLint("ViewConstructor")
 internal class NativeDialogPaneLayout(
     context: Context,
     private val twoPane: Boolean,

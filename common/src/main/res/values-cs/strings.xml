@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="biometriccompat_channel_id">Biometrie</string>
+    <string name="biometriccompat_allow_notifications_channel_perm">Povolit zobrazení kanálů oznámení</string>
+    <string name="biometriccompat_allow_notifications_perm">Povolit zobrazování oznámení</string>
+    <string name="biometriccompat_permissions_request_failed">Akci nelze provést, protože nebylo uděleno požadované oprávnění.</string>
+    <string name="biometriccompat_permissions_settings_message">Pokračujte udělením následujících oprávnění v nastavení aplikace:\n%1$s</string>
+    <string name="biometriccompat_camera_permission_required">Tato funkce vyžaduje oprávnění k přístupu k fotoaparátu.</string>
+    <string name="biometriccompat_request_perm">Aplikace %1$s potřebuje toto oprávnění:\n%2$s</string>
+    <string name="biometriccompat_grant_permissions_header_text">Žádost o přístup</string>
+    <string name="biometriccompat_global_action_settings">Nastavení</string>
+    <string name="biometriccompat_turn_on_settings_action">Zapnout v nastavení</string>
+    <string name="biometriccompat_error_message_change_not_allowed">Správce tuto změnu nepovoluje</string>
+</resources>

@@ -33,7 +33,6 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.Window
-import androidx.annotation.RequiresApi
 import androidx.concurrent.futures.ResolvableFuture
 import androidx.core.graphics.createBitmap
 import com.google.common.util.concurrent.ListenableFuture
@@ -163,7 +162,7 @@ object BlurUtil {
         val scale = minOf(1f, maxSide.toFloat() / maxOf(width, height))
         var bitmap: Bitmap? = null
         return try {
-            val target = Bitmap.createBitmap(
+            val target = createBitmap(
                 (width * scale).toInt().coerceAtLeast(1),
                 (height * scale).toInt().coerceAtLeast(1),
                 Bitmap.Config.ARGB_8888
@@ -494,7 +493,6 @@ object BlurUtil {
      *
      * @return a [ListenableFuture] that will be complete once ui drawing is complete
      */
-    @RequiresApi(Build.VERSION_CODES.JELLY_BEAN)
     fun View.forceRedraw(): ListenableFuture<Void> {
         val future: ResolvableFuture<Void> = ResolvableFuture.create()
 
@@ -528,7 +526,7 @@ object BlurUtil {
         if (bitmapFuture.isCancelled) {
             return
         }
-        val destBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_4444)
+        val destBitmap = createBitmap(width, height, Bitmap.Config.ARGB_4444)
         when {
             Build.VERSION.SDK_INT < 26 -> generateBitmapFromDraw(destBitmap, bitmapFuture)
             this is SurfaceView -> generateBitmapFromSurfaceViewPixelCopy(destBitmap, bitmapFuture)
@@ -564,10 +562,7 @@ object BlurUtil {
                 } else {
                     bitmapFuture.setException(
                         RuntimeException(
-                            String.format(
-                                "PixelCopy failed: %d",
-                                result
-                            )
+                            "PixelCopy failed: $result"
                         )
                     )
                 }
@@ -654,7 +649,7 @@ object BlurUtil {
         bitmapFuture: ResolvableFuture<Bitmap>
     ) {
         val destBitmap =
-            Bitmap.createBitmap(
+            createBitmap(
                 boundsInWindow?.width() ?: decorView.width,
                 boundsInWindow?.height() ?: decorView.height,
                 Bitmap.Config.ARGB_4444
@@ -685,10 +680,7 @@ object BlurUtil {
                 } else {
                     bitmapFuture.setException(
                         RuntimeException(
-                            String.format(
-                                "PixelCopy failed: %d",
-                                result
-                            )
+                            "PixelCopy failed: $result"
                         )
                     )
                 }

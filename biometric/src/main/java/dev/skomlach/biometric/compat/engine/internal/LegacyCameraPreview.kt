@@ -4,6 +4,8 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import androidx.core.os.CancellationSignal
+import androidx.core.view.isGone
+import androidx.core.view.isVisible
 import dev.skomlach.common.misc.ExecutorHelper
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -81,7 +83,7 @@ private class PendingLegacyCameraPreview(
             return@post
         }
         if (view in waitingPreviews || !view.isAttachedToWindow ||
-            view.windowVisibility != View.VISIBLE || view.visibility == View.GONE ||
+            view.windowVisibility != View.VISIBLE || view.isGone ||
             (view.parent as? View)?.isShown == false
         ) {
             launch.ready(false)
@@ -127,6 +129,6 @@ private class PendingLegacyCameraPreview(
         ExecutorHelper.removeCallbacks(timeout)
         view.removeOnAttachStateChangeListener(this)
         view.holder.removeCallback(this)
-        if (!keepPreview && view.visibility == View.VISIBLE) view.visibility = originalVisibility
+        if (!keepPreview && view.isVisible) view.visibility = originalVisibility
     }
 }

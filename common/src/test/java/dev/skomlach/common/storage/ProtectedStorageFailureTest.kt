@@ -92,6 +92,30 @@ class ProtectedStorageFailureTest {
     }
 
     @Test
+    fun commitChangesReturnsTheDiskResultAndNeverAppliesAnIncompleteEdit() {
+        val calls = mutableListOf<String>()
+        var persisted = false
+        val editor = Proxy.newProxyInstance(javaClass.classLoader,
+            arrayOf(SharedPreferences.Editor::class.java)) { proxy, method, _ ->
+            calls += method.name
+            if (method.name == "commit") persisted else proxy
+        } as SharedPreferences.Editor
+        val prefs = Proxy.newProxyInstance(javaClass.classLoader,
+            arrayOf(SharedPreferences::class.java)) { _, _, _ -> editor } as SharedPreferences
+
+        assertFalse(prefs.commitChanges { putString("key", "value") })
+        persisted = true
+        assertTrue(prefs.commitChanges { remove("key") })
+        assertThrows(IllegalStateException::class.java) {
+            prefs.commitChanges {
+                clear()
+                error("serialization failed")
+            }
+        }
+        assertEquals(listOf("putString", "commit", "remove", "commit", "clear"), calls)
+    }
+
+    @Test
     fun `failed template commit is not reported as success`() {
         val editor = Proxy.newProxyInstance(javaClass.classLoader,
             arrayOf(SharedPreferences.Editor::class.java)) { proxy, method, _ ->

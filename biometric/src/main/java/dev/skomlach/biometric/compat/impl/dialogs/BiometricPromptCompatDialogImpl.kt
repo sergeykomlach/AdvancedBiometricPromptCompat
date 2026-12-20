@@ -98,24 +98,12 @@ class BiometricPromptCompatDialogImpl(
             compatBuilder.getActivity() ?: compatBuilder.getContext(),
             compatBuilder.getEffectiveAvailableTypes()
         )
-        too_many_attempts = try {
-            compatBuilder.getContext()
-                .getString(androidx.biometric.R.string.fingerprint_error_lockout)
-        } catch (_: Exception) {
-            LocalizationHelper.getLocalizedString(
-                compatBuilder.getContext(),
-                R.string.biometriccompat_fingerprint_error_lockout
-            )
-        }
-        not_recognized = try {
-            compatBuilder.getContext()
-                .getString(androidx.biometric.R.string.fingerprint_not_recognized)
-        } catch (_: Exception) {
-            LocalizationHelper.getLocalizedString(
-                compatBuilder.getContext(),
-                R.string.biometriccompat_fingerprint_not_recognized
-            )
-        }
+        too_many_attempts = LocalizationHelper.getLocalizedString(
+            compatBuilder.getContext(), R.string.biometriccompat_fingerprint_error_lockout
+        )
+        not_recognized = LocalizationHelper.getLocalizedString(
+            compatBuilder.getContext(), R.string.biometriccompat_fingerprint_not_recognized
+        )
         animateHandler = AnimateHandler(Looper.getMainLooper())
         dialog = BiometricPromptCompatDialog.getFragment(isInScreen)
         dialog.useSystemFallbackStyle = fallbackActions.isNotEmpty() && supportsSystemFallbackOptions()

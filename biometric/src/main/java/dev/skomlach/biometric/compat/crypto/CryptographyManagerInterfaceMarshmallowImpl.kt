@@ -28,7 +28,6 @@ import android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE
 import android.security.keystore.KeyProperties.KEY_ALGORITHM_AES
 import android.security.keystore.KeyProperties.PURPOSE_DECRYPT
 import android.security.keystore.KeyProperties.PURPOSE_ENCRYPT
-import androidx.annotation.RequiresApi
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.contextprovider.AndroidContext.appContext
 import java.security.InvalidKeyException
@@ -40,7 +39,6 @@ import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 
-@RequiresApi(Build.VERSION_CODES.M)
 class CryptographyManagerInterfaceMarshmallowImpl internal constructor(
     private val loadKeyStore: () -> KeyStore
 ) : CryptographyManagerInterface {
@@ -155,9 +153,7 @@ class CryptographyManagerInterfaceMarshmallowImpl internal constructor(
             setEncryptionPaddings(ENCRYPTION_PADDING_NONE)
             setRandomizedEncryptionRequired(true)
             setUserAuthenticationRequired(isUserAuthRequired)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                setInvalidatedByBiometricEnrollment(isUserAuthRequired)
-            }
+            setInvalidatedByBiometricEnrollment(isUserAuthRequired)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 setUserPresenceRequired(false)//TRUE produce error during initialization
                 setUserConfirmationRequired(false)//TRUE produce error during encoding

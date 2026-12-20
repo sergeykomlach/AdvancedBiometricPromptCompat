@@ -291,9 +291,7 @@ object TfLiteBackendHelper {
     ): TfBackendSelection {
         val cores = availableCpuCores()
         // Actual driver and model support are checked when opening the GPU session off Main.
-        val gpuSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
-        val canUseGpuHeuristically =
-            gpuSupported && (allowGpuOnMidRange || isModernDeviceForGpuWorkloads(cores))
+        val canUseGpuHeuristically = allowGpuOnMidRange || isModernDeviceForGpuWorkloads(cores)
         val cpuThreads = customCpuThreads ?: fallbackCpuThreads()
 
         return when (preference) {
@@ -303,25 +301,11 @@ object TfLiteBackendHelper {
                 reason = "Forced CPU for $purpose"
             )
 
-            TensorFlowBackendPreference.GPU_ONLY -> if (gpuSupported) {
+            TensorFlowBackendPreference.GPU_ONLY ->
                 TfBackendSelection(TfBackend.GPU, 1, "Forced GPU for $purpose")
-            } else {
-                TfBackendSelection(
-                    TfBackend.CPU,
-                    cpuThreads,
-                    "GPU requested but unavailable for $purpose"
-                )
-            }
 
-            TensorFlowBackendPreference.GPU_PREFERRED -> if (gpuSupported) {
+            TensorFlowBackendPreference.GPU_PREFERRED ->
                 TfBackendSelection(TfBackend.GPU, 1, "Preferred GPU for $purpose")
-            } else {
-                TfBackendSelection(
-                    TfBackend.CPU,
-                    cpuThreads,
-                    "Preferred GPU unavailable for $purpose"
-                )
-            }
 
             TensorFlowBackendPreference.AUTO -> if (canUseGpuHeuristically) {
                 TfBackendSelection(TfBackend.GPU, 1, "Heuristic GPU-first $purpose path")
