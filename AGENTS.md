@@ -43,6 +43,16 @@
   evidence of a reboot. Check newer failures in both lockout stores.
 - Test overlapping hardware keys with per-key and most-recent-press Android
   down times. Keep key identity and chronological event checks in both cases.
+  A deleted character's key release must still be verified without changing
+  the timing of its replacement.
+- Discard partial input and its device selection when changing capture modes.
+  Keep the explicit restart requirement after invalid input.
+
+## Protected biometric profiles
+
+- For account-scoped removal by exact tag, read only the selected value
+  and verify its owner before deletion. Test an unreadable neighboring
+  value separately from an unreadable target and a different owner.
 
 ## Build restrictions
 

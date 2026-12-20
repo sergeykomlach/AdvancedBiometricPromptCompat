@@ -12,12 +12,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.lang.reflect.Proxy
+import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], manifest = Config.NONE)
 class BehaviorProtectedStoreTest {
-    @Test fun removalEnumeratesNamesWithoutDecryptingCorruptTemplateValues() {
-        val backing = RuntimeEnvironment.getApplication().getSharedPreferences("encrypted-corrupt", Context.MODE_PRIVATE)
+    private val identity = UUID.randomUUID().toString()
+    private val backing = RuntimeEnvironment.getApplication().getSharedPreferences(identity, Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences by lazy {
         val config = { SharedPreferenceProvider.EncryptionConfig(ByteArray(32) { (it + 1).toByte() }, ByteArray(128) { (it + 2).toByte() }) }
         val fenceType = Class.forName("dev.skomlach.common.storage.PreferenceMigrationFence")
         var fenceState: String? = null
@@ -29,10 +31,36 @@ class BehaviorProtectedStoreTest {
                 else -> null
             }
         }
-        val prefs = EncryptedSharedPreferences::class.java.getDeclaredConstructor(
+        EncryptedSharedPreferences::class.java.getDeclaredConstructor(
             SharedPreferences::class.java, String::class.java, fenceType, List::class.java, Function0::class.java
-        ).newInstance(backing, "behavior-corrupt-value", fence,
+        ).newInstance(backing, identity, fence,
             emptyList<() -> SharedPreferenceProvider.EncryptionConfig?>(), config)
+    }
+
+    @Test fun exactAccountRemovalIsIndependentOfCorruptNeighbors() {
+        val store = BehaviorTemplateStore { prefs }
+        val samples = (0..2).map { n ->
+            BehaviorSample(BehaviorMode.TYPING, "abcde", listOf(0L, 150L, 320L, 480L, 690L),
+                listOf(65L, 220L, 390L, 565L, 775L).map { it + n }, emptyList())
+        }
+        val broken = store.saveForAccount("bob", samples)
+        val encryptedKey = backing.all.keys.single { it.startsWith("e3_") }
+        val healthy = store.saveForAccount("alice", samples)
+        val original = checkNotNull(prefs.getString("template_$healthy", null))
+        assertTrue(backing.edit().putString(encryptedKey, "not-valid-ciphertext").commit())
+
+        assertThrows(ProtectedStorageUnavailableException::class.java) { store.removeForAccount("bob", broken) }
+        assertThrows(ProtectedStorageUnavailableException::class.java) { store.removeForAccount("alice") }
+        store.removeForAccount("bob", healthy)
+        assertEquals(original, prefs.getString("template_$healthy", null))
+        store.removeForAccount("alice", healthy)
+        assertFalse(prefs.contains("template_$healthy"))
+        store.removeForAccount("alice", healthy)
+        assertTrue(prefs.contains("template_$broken"))
+        assertEquals("not-valid-ciphertext", backing.getString(encryptedKey, null))
+    }
+
+    @Test fun removalEnumeratesNamesWithoutDecryptingCorruptTemplateValues() {
         assertTrue(prefs.edit().putString("template_broken", "will-be-corrupted").commit())
         val encryptedKey = backing.all.keys.single { it.startsWith("e3_") }
         assertTrue(prefs.edit().putString("other", "kept").commit())

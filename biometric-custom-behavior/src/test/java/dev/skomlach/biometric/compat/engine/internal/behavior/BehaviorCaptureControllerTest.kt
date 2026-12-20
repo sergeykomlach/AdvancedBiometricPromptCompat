@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -409,6 +410,87 @@ class BehaviorCaptureControllerTest {
         pending.removeFirst().run()
         assertEquals(1, errors.size)
         assertEquals(0, readyCount)
+    }
+
+    @Test fun spaceIsOneMeasuredCharacter() {
+        install()
+        key("Typing").performClick()
+        for (label in listOf("a", "space", "b", "c", "d")) {
+            touch(key(label), MotionEvent.ACTION_DOWN)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(65))
+            touch(key(label), MotionEvent.ACTION_UP)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(90))
+        }
+        assertEquals("a bcd", views().filterIsInstance<EditText>().single().text.toString())
+    }
+
+    @Test fun asyncEnrollmentNotifiesHostBeforeEachSample() {
+        val pending = ArrayDeque<Runnable>()
+        val input = EditText(context).apply { setText("caller") }
+        context.setContentView(input)
+        context.connectInput(KEYBOARD, InputDevice.SOURCE_KEYBOARD, InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+        builder.setBehaviorTypingView(input)
+        builder.setExtras(Bundle().apply { putString(BehaviorAccount.EXTRA_ID, "owner") })
+        val steps = mutableListOf<Int>()
+        controller = BehaviorCaptureController(input, builder, true,
+            dispatchBackground = pending::addLast, dispatchMain = Runnable::run) { readyCount++ }
+        controller.installConsumer(BehaviorMode.TYPING, null) {
+            steps.add(controller.collectedSamples)
+            input.text.clear()
+        }
+        assertEquals("caller", input.text.toString())
+        repeat(3) { step ->
+            pending.removeFirst().run()
+            assertEquals(step, steps.last())
+            repeat(5) { input.typePhysicalKey(it, step.toLong()) }
+            assertFalse(controller.submitConsumer())
+            pending.removeFirst().run()
+        }
+        assertEquals(listOf(0, 1, 2), steps)
+        assertEquals(1, readyCount)
+        assertEquals("abcde", input.text.toString())
+    }
+
+    @Test fun changingVerificationModeDiscardsPartialInputAndItsDevice() {
+        context.connectInput(KEYBOARD, InputDevice.SOURCE_KEYBOARD, InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+        install()
+        val input = views().filterIsInstance<EditText>().single()
+        input.typePhysicalKey(0)
+        assertEquals("a", input.text.toString())
+        key("Typing").performClick()
+        assertEquals("", input.text.toString())
+        enterValidTypingSample()
+        key("Verify").performClick()
+        assertEquals(1, readyCount)
+    }
+
+    @Test fun backspaceDuringPhysicalPressCannotOverwriteReplacementTiming() {
+        context.connectInput(KEYBOARD, InputDevice.SOURCE_KEYBOARD, InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+        install()
+        key("Typing").performClick()
+        val input = views().filterIsInstance<EditText>().single()
+        input.typePhysicalKey(0)
+        val start = SystemClock.uptimeMillis()
+        fun send(code: Int, action: Int, down: Long, at: Long) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(start + at - SystemClock.uptimeMillis()))
+            input.dispatchKeyEvent(KeyEvent(start + down, start + at, action, code,
+                0, 0, KEYBOARD, 30 + code, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD))
+        }
+        send(KeyEvent.KEYCODE_X, KeyEvent.ACTION_DOWN, 0, 0)
+        send(KeyEvent.KEYCODE_DEL, KeyEvent.ACTION_DOWN, 25, 25)
+        send(KeyEvent.KEYCODE_DEL, KeyEvent.ACTION_UP, 25, 60)
+        assertEquals("a", input.text.toString())
+        send(KeyEvent.KEYCODE_B, KeyEvent.ACTION_DOWN, 90, 90)
+        send(KeyEvent.KEYCODE_X, KeyEvent.ACTION_UP, 0, 110)
+        send(KeyEvent.KEYCODE_B, KeyEvent.ACTION_UP, 90, 155)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(90))
+        for (i in 2..4) input.typePhysicalKey(i)
+        key("Verify").performClick()
+        assertEquals(1, readyCount)
+        val nonce = builder.getExtras()!!.getLong(EXTRA_BEHAVIOR_SESSION_NONCE)
+        val sample = BehaviorCaptureSessionRegistry.consumeSample(nonce, SystemClock.elapsedRealtime(), false)!!
+        assertEquals("abcde", sample.phrase)
+        assertEquals(65L, sample.keyUpTimesMs[1] - sample.keyDownTimesMs[1])
     }
 
     @Test fun changingModesWhileVerificationIsQueuedDiscardsThePreviousSample() {

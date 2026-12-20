@@ -390,9 +390,13 @@ internal class BehaviorCaptureController(
             check(MODE_COMBINED_ID)
             setOnCheckedChangeListener { _, _ ->
                 if (updatingModes) return@setOnCheckedChangeListener
-                // A queued verification owns the previous mode and its sealed sample.
-                if ((enroll || submissionPending) && !captureInvalidated) startCaptureSession()
-                updateModeVisibility()
+                // A mode owns its input devices, partial sample and pending submission.
+                // Interrupted captures still require an explicit restart.
+                if (!captureInvalidated && (enroll || submissionPending || inputSession?.hasInput == true)) {
+                    startCaptureSession()
+                } else {
+                    updateModeVisibility()
+                }
             }
         }
         val checked = intArrayOf(android.R.attr.state_checked)
@@ -614,11 +618,11 @@ internal class BehaviorCaptureController(
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (delete) {
-                if (keyUps.any { it < 0 }) interruptCapture() else removeLastTypedCharacter()
+                removeLastTypedCharacter()
             } else {
                 appendTypedCharacter(char.toChar().toString(), event.eventTime, null)
             }
-        } else if (!delete) {
+        } else if (!delete && index != BehaviorInputSession.DELETED_SLOT) {
             if (index !in keyUps.indices || keyUps[index] >= 0) interruptCapture()
             else keyUps[index] = token.relativeUptime(event.eventTime)
         }

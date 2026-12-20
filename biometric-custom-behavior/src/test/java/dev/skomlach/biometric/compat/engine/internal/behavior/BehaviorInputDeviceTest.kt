@@ -255,6 +255,25 @@ class BehaviorInputDeviceTest {
         }
     }
 
+    @Config(sdk = [29, 30])
+    @Test fun deletingHeldKeyStillRequiresItsVerifiedRelease() {
+        val context = RuntimeEnvironment.getApplication()
+        context.connectInput(KEYBOARD, InputDevice.SOURCE_KEYBOARD, InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+        val session = BehaviorInputSession(context, 100L)
+        fun send(code: Int, scan: Int, action: Int, down: Long, time: Long, next: Int) = session.keySlot(
+            KeyEvent(down, time, action, code, 0, 0, KEYBOARD, scan,
+                KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD), next)
+        assertEquals(0, send(KeyEvent.KEYCODE_A, 30, KeyEvent.ACTION_DOWN, 100, 100, 0))
+        assertNotNull(send(KeyEvent.KEYCODE_DEL, 14, KeyEvent.ACTION_DOWN, 120, 120, 1))
+        assertNotNull(send(KeyEvent.KEYCODE_DEL, 14, KeyEvent.ACTION_UP, 120, 150, 0))
+        assertFalse(session.complete)
+        assertNull(send(KeyEvent.KEYCODE_A, 31, KeyEvent.ACTION_UP, 120, 170, 0))
+        assertFalse(session.complete)
+        assertEquals(BehaviorInputSession.DELETED_SLOT, send(KeyEvent.KEYCODE_A, 30, KeyEvent.ACTION_UP, 120, 180, 0))
+        assertTrue(session.complete)
+        assertNull(send(KeyEvent.KEYCODE_A, 30, KeyEvent.ACTION_UP, 100, 190, 0))
+    }
+
     @Test fun nestedPhysicalPressesKeepReleaseTimesInKeyDownSlots() {
         BiometricPromptCompat.apiEnabled(false)
         val activity = Robolectric.buildActivity(Activity::class.java).setup()

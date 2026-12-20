@@ -178,10 +178,17 @@ class BehaviorTemplateStore internal constructor(preferences: () -> SharedPrefer
         require(tag == null || sanitizeTag(tag) == tag) { "Expected an exact enrollment ID" }
         // revoke and save's runIfActive share the same commit monitor. Do not invert SAVE_LOCK.
         WORK_SCOPE.revoke {
+            if (tag != null) {
+                // An unrelated unreadable value must not prevent deletion of a verified profile.
+                val key = TEMPLATE_PREFIX + tag
+                if (prefs.contains(key) && readRecord(prefs.getString(key, null)).account == accountId) {
+                    prefs.editProtected { remove(key) }
+                }
+                return@revoke
+            }
             val selected = mutableListOf<String>()
             prefs.visitProtectedStrings(TEMPLATE_PREFIX) { key, raw ->
-                if ((tag == null || key == TEMPLATE_PREFIX + tag) && readRecord(raw).account == accountId)
-                    selected.add(key)
+                if (readRecord(raw).account == accountId) selected.add(key)
                 true
             }
             if (selected.isNotEmpty()) prefs.editProtected { selected.forEach { remove(it) } }

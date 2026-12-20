@@ -95,12 +95,13 @@ internal class BehaviorInputSession(
     private var lastKeyEventTime = startedAt
     private var latestPressTime = startedAt
     private val held = mutableMapOf<Int, Press>()
-    private class Press(val down: Long, val scanCode: Int, val index: Int)
+    private class Press(val down: Long, val scanCode: Int, var index: Int)
     private class Touch(val key: String?, val device: Int, val source: Int, val tool: Int,
                         val pointer: Int, val down: Long, var last: Long)
 
     var hardwareTyping = false
         private set
+    val hasInput get() = typingDevice != null || signatureDevice != null
     val complete get() = touch == null && held.isEmpty()
 
     fun supports(mode: BehaviorMode, touchKeys: Boolean) = devices.supports(mode, touchKeys, sources)
@@ -179,14 +180,22 @@ internal class BehaviorInputSession(
                 hardwareTyping = true
                 typingDevice = event.deviceId
                 latestPressTime = event.downTime
+                if (event.keyCode == KeyEvent.KEYCODE_DEL && next > 0) {
+                    // Keep verifying the removed key's release, but its slot can be reused immediately.
+                    held.values.firstOrNull { it.index == next - 1 }?.index = DELETED_SLOT
+                }
                 held[event.keyCode] = Press(event.downTime, event.scanCode, next)
                 next
             }
-            KeyEvent.ACTION_UP -> held.remove(event.keyCode)?.takeIf {
+            KeyEvent.ACTION_UP -> held[event.keyCode]?.takeIf {
                 // Android may report the most recent chord press on UP, even after it was released.
                 it.scanCode == event.scanCode && (event.downTime == it.down || event.downTime == latestPressTime)
-            }?.index
+            }?.also { held.remove(event.keyCode) }?.index
             else -> null
         }?.also { lastKeyEventTime = event.eventTime }
+    }
+
+    companion object {
+        const val DELETED_SLOT = -1
     }
 }
