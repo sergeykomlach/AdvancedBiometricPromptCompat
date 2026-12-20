@@ -57,7 +57,7 @@ object Connection {
     private val internetProbe = InternetProbe(NetworkReachability(connectionStateListener.networkState,
         connectionStateListener::refreshState, internetScope), EndpointProbe { endpoint, network, complete ->
         transport.start(endpoint, network, complete)
-    }, InternetProbeConfiguration.endpoints)
+    }, InternetProbeConfiguration.current.endpoints)
     private val internetMonitor = InternetConnectivityMonitor(connectionStateListener.networkState,
         connectionStateListener::refreshState, { state -> internetProbe.check(state) }, internetScope)
 
@@ -193,8 +193,8 @@ object Connection {
 
     internal fun refreshAndGetOsState(): NetworkState = connectionStateListener.refreshState()
 
-    internal fun internetCheckConfigurationChanged() {
-        if (internetProbe.configure(InternetProbeConfiguration.endpoints)) internetMonitor.invalidate()
+    internal fun internetCheckConfigurationChanged(changed: Boolean) {
+        if (internetProbe.configure(InternetProbeConfiguration.current.endpoints) || changed) internetMonitor.invalidate()
         requestPolicyRead()
     }
 

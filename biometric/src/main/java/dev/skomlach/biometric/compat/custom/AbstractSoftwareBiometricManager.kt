@@ -25,13 +25,17 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.content.SharedPreferences
 import androidx.annotation.RestrictTo
+import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 import dev.skomlach.common.storage.editProtected
 import dev.skomlach.common.storage.runProtectedStorageMaintenance
 import dev.skomlach.common.logging.LogCat
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
+import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
 import java.security.Signature
+import java.util.Collections
+import java.util.IdentityHashMap
 import javax.crypto.Cipher
 import javax.crypto.Mac
 
@@ -67,8 +71,34 @@ abstract class AbstractSoftwareBiometricManager {
         private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
         private const val KEY_LOCKOUT_END_TIMESTAMP = "lockout_end_timestamp"
         private const val KEY_PERMANENT_LOCKOUT_COUNT = "permanent_lockout_count"
-        private class Reset(val isActive: () -> Boolean, val preserveTemporary: Boolean)
+        private const val KEY_FAILURE_AFTER_RESET = "failure_after_credential_reset"
+        private class Reset(val isActive: () -> Boolean, val preserveTemporary: Boolean, val credentialId: String?)
         private val durableReset = ThreadLocal<Reset>()
+        private val pendingCleanup = Collections.synchronizedSet(
+            Collections.newSetFromMap(IdentityHashMap<SharedPreferences, Boolean>())
+        )
+
+        private fun clearExpiredLockout(prefs: SharedPreferences, deadline: Long, duration: Long) {
+            if (!pendingCleanup.add(prefs)) return
+            ExecutorHelper.startOnBackground {
+                synchronized(prefs) {
+                    try {
+                        // A failure or a replacement timer can arrive after the status read.
+                        val current = prefs.getLong(KEY_LOCKOUT_END_TIMESTAMP, 0L)
+                        if (current == deadline && !TrustedTimeProvider.timerActive(
+                                prefs, KEY_LOCKOUT_END_TIMESTAMP, current, duration
+                            )) {
+                            prefs.editProtected {
+                                remove(KEY_LOCKOUT_END_TIMESTAMP).remove("$KEY_LOCKOUT_END_TIMESTAMP.timer")
+                                remove(KEY_FAILED_ATTEMPTS)
+                            }
+                        }
+                    } finally {
+                        pendingCleanup.remove(prefs)
+                    }
+                }
+            }
+        }
     }
 
     open val priority: Int = PRIORITY_BELOW_SYSTEM_HARDWARE
@@ -114,9 +144,11 @@ abstract class AbstractSoftwareBiometricManager {
     abstract fun resetLockOut()
     abstract fun resetPermanentLockOut()
 
-    internal fun resetPermanentLockOutDurably(isActive: () -> Boolean, preserveTemporary: Boolean) {
+    internal fun resetPermanentLockOutDurably(
+        isActive: () -> Boolean, preserveTemporary: Boolean, credentialId: String? = null
+    ) {
         val previous = durableReset.get()
-        durableReset.set(Reset(isActive, preserveTemporary))
+        durableReset.set(Reset(isActive, preserveTemporary, credentialId))
         try {
             resetPermanentLockOut()
         } finally {
@@ -152,7 +184,12 @@ abstract class AbstractSoftwareBiometricManager {
             if (credentialReset != null) throw it
             LogCat.logException(it)
         }) {
+            val resetId = credentialReset?.credentialId
+            if (resetId != null && prefs.getString(KEY_FAILURE_AFTER_RESET, null) == resetId) {
+                return@runProtectedStorageMaintenance
+            }
             prefs.editProtected {
+                remove(KEY_FAILURE_AFTER_RESET)
                 remove(KEY_FAILED_ATTEMPTS)
                 if (credentialReset?.preserveTemporary != true) {
                     remove(KEY_LOCKOUT_END_TIMESTAMP).remove("$KEY_LOCKOUT_END_TIMESTAMP.timer")
@@ -185,10 +222,7 @@ abstract class AbstractSoftwareBiometricManager {
             return CUSTOM_BIOMETRIC_ERROR_LOCKOUT
         }
         // Do not re-arm an expired entry on the next boot or process restart.
-        if (lockoutEndTime != 0L) prefs.editProtected {
-            remove(KEY_LOCKOUT_END_TIMESTAMP).remove("$KEY_LOCKOUT_END_TIMESTAMP.timer")
-            remove(KEY_FAILED_ATTEMPTS)
-        }
+        if (lockoutEndTime != 0L) clearExpiredLockout(prefs, lockoutEndTime, policy.lockoutDurationMs)
         return null
     }
 
@@ -213,6 +247,7 @@ abstract class AbstractSoftwareBiometricManager {
         val reachedLimit = failedAttempts >= policy.maxFailedAttemptsBeforeLockout
 
         prefs.editProtected {
+            BiometricErrorLockoutPermanentFix.pendingCredentialReset?.let { putString(KEY_FAILURE_AFTER_RESET, it) }
             if (expired) remove(KEY_LOCKOUT_END_TIMESTAMP).remove("$KEY_LOCKOUT_END_TIMESTAMP.timer")
             if (reachedLimit) {
                 permanentLockoutCount++
@@ -237,6 +272,7 @@ abstract class AbstractSoftwareBiometricManager {
     ): Unit = synchronized(prefs) {
         val permanentLockoutCount = prefs.getInt(KEY_PERMANENT_LOCKOUT_COUNT, 0) + 1
         prefs.editProtected {
+            BiometricErrorLockoutPermanentFix.pendingCredentialReset?.let { putString(KEY_FAILURE_AFTER_RESET, it) }
             putInt(KEY_FAILED_ATTEMPTS, 0)
             if (permanentLockoutCount < policy.maxTemporaryLockoutsBeforePermanent) {
                 TrustedTimeProvider.putTimer(this, KEY_LOCKOUT_END_TIMESTAMP, policy.lockoutDurationMs)

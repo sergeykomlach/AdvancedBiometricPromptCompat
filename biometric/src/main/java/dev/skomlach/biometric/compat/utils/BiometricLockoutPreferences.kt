@@ -12,19 +12,30 @@ internal class BiometricLockoutPreferences(private val preferences: SharedPrefer
         vararg keys: String,
         isActive: () -> Boolean,
         durable: Boolean = false,
+        afterReset: () -> String? = { null },
         write: SharedPreferences.Editor.() -> Unit
     ): Boolean =
         synchronized(lock) {
             if (!isActive()) return@synchronized false
             val editor = preferences.edit().also(write)
             val revision = Any()
-            keys.forEach { revisions[it] = revision }
+            val resetId = afterReset()
+            keys.forEach { key ->
+                revisions[key] = revision
+                if (resetId != null) {
+                    editor.putString("$key.reset", resetId)
+                    revisions["$key.reset"] = revision
+                }
+            }
             if (durable) check(editor.commit()) { "Could not persist biometric lockout" } else editor.apply()
             true
         }
 
-    fun snapshot(): Map<String, Any?> = synchronized(lock) {
-        preferences.all.keys.associateWith { revisions[it] }
+    fun snapshot(resetId: String? = null): Map<String, Any?> = synchronized(lock) {
+        val values = preferences.all
+        values.keys.filterNot { key ->
+            resetId != null && values["${key.removeSuffix(".reset")}.reset"] == resetId
+        }.associateWith { revisions[it] }
     }
 
     fun clear(snapshot: Map<String, Any?>, isActive: () -> Boolean = { true }, durable: Boolean = false) = synchronized(lock) {

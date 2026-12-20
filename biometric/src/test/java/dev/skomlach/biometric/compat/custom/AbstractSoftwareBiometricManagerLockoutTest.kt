@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat.custom
 
 import android.content.SharedPreferences
 import dev.skomlach.biometric.compat.BiometricType
+import dev.skomlach.biometric.compat.utils.pendingResetPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import dev.skomlach.common.logging.LogCat
@@ -58,7 +59,13 @@ class AbstractSoftwareBiometricManagerLockoutTest {
         assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT,
             manager.currentLockoutError(prefs, 5, 3, 30_000))
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(30))
-        assertEquals(null, manager.currentLockoutError(prefs, 5, 3, 30_000))
+        val cleaned = CountDownLatch(1)
+        prefs.afterCommit = { cleaned.countDown() }
+        synchronized(prefs) {
+            assertEquals(null, manager.currentLockoutError(prefs, 5, 3, 30_000))
+            assertTrue("A status read must not commit on the caller", prefs.contains("lockout_end_timestamp"))
+        }
+        assertTrue(cleaned.await(3, TimeUnit.SECONDS))
         assertTrue(!prefs.contains("lockout_end_timestamp"))
     }
 
@@ -83,6 +90,41 @@ class AbstractSoftwareBiometricManagerLockoutTest {
                 lockoutDurationMs = 30_000L
             )
         )
+    }
+
+    @Test fun repeatedCredentialResetCannotClearAFailureAfterConfirmation() {
+        val prefs = FakeSharedPreferences()
+        val manager = TestManager(prefs)
+        val pending = pendingResetPreferences()
+        manager.forceImmediateLockout(prefs, 5, 3, 30_000)
+        pending.edit().putBoolean("pending_provider_reset", true)
+            .putString("pending_credential_reset", "8:recovery").commit()
+        try {
+            manager.resetPermanentLockOutDurably({ true }, false, "8:recovery")
+            assertEquals(null, manager.currentLockoutError(prefs, 5, 3, 30_000))
+            manager.forceImmediateLockout(prefs, 5, 3, 30_000)
+            manager.resetPermanentLockOutDurably({ true }, false, "8:recovery")
+            assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT,
+                manager.currentLockoutError(prefs, 5, 3, 30_000))
+        } finally {
+            pending.edit().remove("pending_provider_reset").remove("pending_credential_reset").commit()
+        }
+    }
+
+    @Test fun queuedCleanupLeavesAReplacementTimerIntact() {
+        val prefs = FakeSharedPreferences()
+        val manager = TestManager(prefs)
+        val rechecked = CountDownLatch(1)
+        synchronized(prefs) {
+            manager.forceImmediateLockout(prefs, 5, 3, 30_000)
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(30))
+            assertEquals(null, manager.currentLockoutError(prefs, 5, 3, 30_000))
+            manager.forceImmediateLockout(prefs, 5, 3, 30_000)
+            prefs.afterReadLong = { rechecked.countDown() }
+        }
+        assertTrue(rechecked.await(3, TimeUnit.SECONDS))
+        assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT,
+            manager.currentLockoutError(prefs, 5, 3, 30_000))
     }
 
     @Test
@@ -204,6 +246,8 @@ class AbstractSoftwareBiometricManagerLockoutTest {
     }
 
     private class FakeSharedPreferences : SharedPreferences {
+        var afterCommit: () -> Unit = {}
+        var afterReadLong: () -> Unit = {}
         private val data = LinkedHashMap<String, Any>()
 
         override fun getAll(): MutableMap<String, *> = LinkedHashMap(data)
@@ -217,7 +261,8 @@ class AbstractSoftwareBiometricManagerLockoutTest {
 
         override fun getInt(key: String?, defValue: Int): Int = data[key] as? Int ?: defValue
 
-        override fun getLong(key: String?, defValue: Long): Long = data[key] as? Long ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long =
+            (data[key] as? Long ?: defValue).also { afterReadLong() }
 
         override fun getFloat(key: String?, defValue: Float): Float = data[key] as? Float ?: defValue
 
@@ -236,7 +281,7 @@ class AbstractSoftwareBiometricManagerLockoutTest {
             listener: SharedPreferences.OnSharedPreferenceChangeListener?
         ) = Unit
 
-        private class Editor(
+        private inner class Editor(
             private val target: LinkedHashMap<String, Any>
         ) : SharedPreferences.Editor {
             private val updates = LinkedHashMap<String, Any?>()
@@ -279,6 +324,7 @@ class AbstractSoftwareBiometricManagerLockoutTest {
 
             override fun commit(): Boolean {
                 apply()
+                afterCommit()
                 return true
             }
 

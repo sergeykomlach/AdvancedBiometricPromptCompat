@@ -38,7 +38,7 @@ object BiometricLockoutFix {
         LegacyBiometric.resetSoftwareLockOut()
     }
 
-    internal fun snapshotDeviceLockout(): Map<String, Any?> = store.snapshot()
+    internal fun snapshotDeviceLockout(resetId: String?): Map<String, Any?> = store.snapshot(resetId)
 
     internal fun clearDeviceLockout(snapshot: Map<String, Any?>, isActive: () -> Boolean) {
         store.clear(snapshot, isActive, durable = true)
@@ -50,7 +50,8 @@ object BiometricLockoutFix {
 
     internal fun lockout(biometricType: BiometricType, isActive: () -> Boolean) {
         val key = TS_PREF + "-" + biometricType.name
-        store.record(key, "$key.timer", isActive = isActive) {
+        store.record(key, "$key.timer", isActive = isActive,
+            afterReset = { BiometricErrorLockoutPermanentFix.pendingCredentialReset }) {
             TrustedTimeProvider.putTimer(this, key, timeout, storeStart = true)
         }
     }

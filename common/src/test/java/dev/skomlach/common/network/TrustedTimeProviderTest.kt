@@ -6,6 +6,7 @@ import android.provider.Settings
 import android.os.SystemClock
 import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.runner.RunWith
@@ -44,6 +45,85 @@ class TrustedTimeProviderTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class OfflineTimerTest {
+    @Test fun temporaryReadFailureRecoversOfflineWithoutRestarting() {
+        val app = RuntimeEnvironment.getApplication()
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 7)
+        val sample = 1_900_000_000_000L
+        DataOutputStream(File(app.noBackupFilesDir, "biometric-server-time-v1").outputStream()).use {
+            it.writeLong(sample)
+            it.writeLong(SystemClock.elapsedRealtime())
+            it.writeInt(7)
+            it.writeLong(0)
+        }
+        val context = object : ContextWrapper(app) {
+            var unavailable = true
+            override fun getNoBackupFilesDir(): File {
+                if (unavailable) throw IOException("Temporary storage failure")
+                return app.noBackupFilesDir
+            }
+        }
+        val pending = ArrayDeque<Pair<Runnable, Long>>()
+        val reader = TrustedClock({ context }, { task, delay -> pending.add(task to delay) }) {}
+        reader.restore()
+        assertEquals(1, pending.size)
+        val retry = pending.removeFirst()
+        assertTrue(retry.second > 0)
+        context.unavailable = false
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        retry.first.run()
+        assertEquals(sample + 2_000, reader.nowMillis())
+        assertTrue(pending.isEmpty())
+    }
+
+    @Test fun delayedReadCannotReplaceANewerServerSample() {
+        val app = RuntimeEnvironment.getApplication()
+        val context = object : ContextWrapper(app) {
+            var unavailable = true
+            override fun getNoBackupFilesDir(): File {
+                if (unavailable) throw IOException("Retry later")
+                return app.noBackupFilesDir
+            }
+        }
+        val pending = ArrayDeque<Runnable>()
+        val reader = TrustedClock({ context }, { task, _ -> pending.add(task) }) {}
+        reader.restore()
+        val retry = pending.removeFirst()
+        val fresh = 1_900_000_000_000L
+        reader.accept(fresh)
+        context.unavailable = false
+        DataOutputStream(File(app.noBackupFilesDir, "biometric-server-time-v1").outputStream()).use {
+            it.writeLong(fresh - 10_000)
+            it.writeLong(SystemClock.elapsedRealtime())
+            it.writeInt(-1)
+            it.writeLong(0)
+        }
+        retry.run()
+        assertEquals(fresh, reader.nowMillis())
+        assertEquals(1, pending.size)
+    }
+
+    @Test fun revokedProbeCannotPublishOrDelayTheNextSample() {
+        val app = RuntimeEnvironment.getApplication()
+        val pending = ArrayDeque<Runnable>()
+        val reader = TrustedClock({ app }, { task, _ -> pending.add(task) }) {}
+        reader.accept(1_900_000_000_000L) { false }
+        assertTrue(pending.isEmpty())
+        assertTrue(reader.needsSample())
+        reader.accept(1_800_000_000_000L) { true }
+        assertEquals(1_800_000_000_000L, reader.nowMillis())
+        assertEquals(1, pending.size)
+    }
+
+    @Test fun missingOrTruncatedFileDoesNotScheduleReads() {
+        val app = RuntimeEnvironment.getApplication()
+        val pending = ArrayDeque<Runnable>()
+        fun restore() = TrustedClock({ app }, { task, _ -> pending.add(task) }) {}.restore()
+        restore()
+        File(app.noBackupFilesDir, "biometric-server-time-v1").writeBytes(byteArrayOf(1))
+        restore()
+        assertTrue(pending.isEmpty())
+    }
+
     @Test @Config(sdk = [30])
     fun silentRenameFailureRetriesTheOriginalSample() {
         val app = RuntimeEnvironment.getApplication()

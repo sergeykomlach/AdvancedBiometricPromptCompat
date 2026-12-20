@@ -69,8 +69,18 @@ object NetworkApi {
 
     /** Optional app-wide override for networks restricting the default public check hosts. */
     fun setInternetCheckEndpoints(endpoints: List<String>) {
-        InternetProbeConfiguration.setEndpoints(endpoints)
-        Connection.internetCheckConfigurationChanged()
+        setInternetCheckEndpoints(endpoints, trustCustomServerTime = false)
+    }
+
+    /**
+     * Set the connectivity probes and optionally trust all listed HTTPS servers for time.
+     * Enable only for hosts whose Date headers you trust. Built-in hosts remain trusted
+     * while selected. No additional requests are made to obtain time.
+     */
+    @Synchronized
+    fun setInternetCheckEndpoints(endpoints: List<String>, trustCustomServerTime: Boolean) {
+        val changed = InternetProbeConfiguration.setEndpoints(endpoints, trustCustomServerTime)
+        Connection.internetCheckConfigurationChanged(changed)
     }
 
     /** Raw OS state for a selected Network. Missing route metadata is read before returning. */

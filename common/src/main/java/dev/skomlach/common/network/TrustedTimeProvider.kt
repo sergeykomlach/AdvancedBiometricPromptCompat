@@ -12,7 +12,9 @@ import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.common.misc.ExecutorHelper
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.EOFException
 import java.io.File
+import java.io.FileNotFoundException
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -64,6 +66,7 @@ internal fun readServerDate(readLine: () -> String): Long? {
 }
 
 private val VALID_UTC = 1_577_836_800_000L..4_102_444_799_999L // 2020–2099
+private val STORAGE_RETRY_DELAYS = longArrayOf(1_000L, 4_000L, 16_000L)
 
 /** UTC from the existing HTTPS monitor. Security timers never use calendar time for expiry. */
 object TrustedTimeProvider {
@@ -82,7 +85,7 @@ object TrustedTimeProvider {
 
     internal fun initialize() = clock.initialize()
     internal fun needsSample() = clock.needsSample()
-    internal fun accept(utc: Long) = clock.accept(utc)
+    internal fun accept(utc: Long, isCurrent: () -> Boolean) = clock.accept(utc, isCurrent)
 
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     fun putTimer(editor: SharedPreferences.Editor, key: String, duration: Long, storeStart: Boolean = false) =
@@ -95,7 +98,7 @@ object TrustedTimeProvider {
 
 internal class TrustedClock(
     private val context: () -> Context,
-    private val scheduleWrite: (Runnable, Long) -> Unit = { task, delay -> ExecutorHelper.startOnBackground(task, delay) },
+    private val scheduleStorage: (Runnable, Long) -> Unit = { task, delay -> ExecutorHelper.startOnBackground(task, delay) },
     private val startMonitor: () -> Unit
 ) {
     @Volatile private var anchor: ServerTime? = null
@@ -140,16 +143,43 @@ internal class TrustedClock(
 
     @Synchronized
     internal fun restore() {
-        if (initialized) return
-        val context = runCatching { context() }.getOrNull() ?: return
-        boot = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT) }
-            .getOrDefault(-1)
-        val saved = runCatching { readSample() }.getOrNull()
-        if (saved != null && saved.utc in VALID_UTC && saved.elapsed >= 0) {
-            anchor = saved.restore(boot, SystemClock.elapsedRealtime(), System.currentTimeMillis())
-        }
+        if (initialized || !loadBoot()) return
+        restoreSample(0)
         initialized = true
     }
+
+    private fun loadBoot(): Boolean {
+        val context = runCatching { context() }.getOrNull() ?: return false
+        boot = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT) }
+            .getOrDefault(-1)
+        return true
+    }
+
+    @Synchronized
+    private fun restoreSample(attempt: Int) {
+        // A live HTTPS sample always supersedes a queued disk read.
+        if (anchor != null) return
+        val saved = try {
+            readSample()
+        } catch (_: EOFException) {
+            return // Truncated records cannot be restored.
+        } catch (error: Exception) {
+            if (error is FileNotFoundException && sampleMissing()) return
+            val delay = STORAGE_RETRY_DELAYS.getOrNull(attempt) ?: return
+            scheduleStorage(Runnable { restoreSample(attempt + 1) }, delay)
+            return
+        }
+        if (saved.utc in VALID_UTC && saved.elapsed >= 0) {
+            anchor = saved.restore(boot, SystemClock.elapsedRealtime(), System.currentTimeMillis())
+        }
+    }
+
+    private fun sampleMissing(): Boolean = runCatching {
+        val file = storage.baseFile
+        val directory = file.parentFile ?: return false
+        directory.isDirectory && directory.canRead() && directory.canExecute() &&
+            !file.exists() && !File("${file.path}.bak").exists()
+    }.getOrDefault(false)
 
     private fun readSample() = DataInputStream(storage.openRead()).use {
         ServerTime(it.readLong(), it.readLong(), it.readInt(), it.readLong())
@@ -158,15 +188,17 @@ internal class TrustedClock(
     internal fun needsSample() = SystemClock.elapsedRealtime() >= nextSample
 
     @Synchronized
-    internal fun accept(utc: Long) {
+    internal fun accept(utc: Long, isCurrent: () -> Boolean = { true }) {
         if (utc !in VALID_UTC || !needsSample()) return
-        restore()
-        if (!initialized) return
+        if (!initialized && !loadBoot()) return
+        // The probe may have been revoked while waiting for storage or boot identity.
+        if (!isCurrent()) return
         val ticks = SystemClock.elapsedRealtime()
         val sample = ServerTime(utc, ticks, boot, utc - System.currentTimeMillis())
         anchor = sample
+        initialized = true
         nextSample = ticks + TimeUnit.HOURS.toMillis(1)
-        scheduleWrite(Runnable { persist(sample, 0) }, 0L)
+        scheduleStorage(Runnable { persist(sample, 0) }, 0L)
     }
 
     // Retry the same monotonic anchor even when connectivity has since been lost.
@@ -191,11 +223,12 @@ internal class TrustedClock(
             // AtomicFile may only log a failed rename. Verify the committed file, outside rollback.
             check(readSample() == sample) { "Server time was not persisted" }
         } catch (error: Exception) {
-            if (attempt >= 3) {
+            val delay = STORAGE_RETRY_DELAYS.getOrNull(attempt)
+            if (delay == null) {
                 nextSample = 0L
                 throw error
             }
-            scheduleWrite(Runnable { persist(sample, attempt + 1) }, 1_000L shl (attempt * 2))
+            scheduleStorage(Runnable { persist(sample, attempt + 1) }, delay)
         }
     }
 

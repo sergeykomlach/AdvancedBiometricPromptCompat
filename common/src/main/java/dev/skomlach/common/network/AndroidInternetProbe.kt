@@ -81,6 +81,7 @@ internal class AndroidInternetProbe(private val networkFor: (NetworkState) -> Ne
             Api29Dns.lookup(selected)
         } else legacyDns.lookup(selected), timeoutMillis = 1_500)
         val pending = Pending(dns)
+        val configuration = InternetProbeConfiguration.current
         active.add(pending)
         fun deliver(response: ProbeResponse) {
             if (!pending.cancelled.get() && !closed.get() && pending.completed.compareAndSet(false, true)) {
@@ -94,7 +95,7 @@ internal class AndroidInternetProbe(private val networkFor: (NetworkState) -> Ne
                 // the same routed socket factory/DNS for every attempt.
                 val request = NativeHttpsRequest(endpoint, selected.socketFactory, dns, ::secureSocket,
                     proxySelector = ProxySelector.getDefault(), deadlines = deadlines,
-                    collectDate = endpoint in InternetProbe.DEFAULT_ENDPOINTS && TrustedTimeProvider.needsSample(),
+                    collectDate = configuration.trustsTimeFrom(endpoint) && TrustedTimeProvider.needsSample(),
                     onStatus = ::deliver)
                 pending.request.set(request)
                 if (pending.cancelled.get()) request.cancel()
@@ -103,8 +104,8 @@ internal class AndroidInternetProbe(private val networkFor: (NetworkState) -> Ne
               catch (_: Exception) { ProbeResponse.Unreachable }
             deliver(response)
             pending.request.get()?.serverDate?.let { date ->
-                if (!pending.cancelled.get() && !closed.get() && endpoint in InternetProbeConfiguration.endpoints) {
-                    TrustedTimeProvider.accept(date)
+                TrustedTimeProvider.accept(date) {
+                    !pending.cancelled.get() && !closed.get() && configuration === InternetProbeConfiguration.current
                 }
             }
             Unit

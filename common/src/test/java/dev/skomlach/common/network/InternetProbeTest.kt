@@ -8,6 +8,34 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 class InternetProbeTest {
+    @Test fun customTimeTrustIsExplicitAndRevokedEvenWithTheSameUrls() {
+        val custom = "https://clock.example/health"
+        val defaults = InternetProbe.DEFAULT_ENDPOINTS
+        val configuration = InternetProbeConfiguration
+        val previous = configuration.current
+        try {
+            configuration.setEndpoints(listOf(custom), false)
+            assertFalse(configuration.current.trustsTimeFrom(custom))
+            assertTrue(configuration.setEndpoints(listOf(custom), true))
+            val trusted = configuration.current
+            assertTrue(trusted.trustsTimeFrom(custom))
+            assertFalse(trusted.trustsTimeFrom(defaults.first()))
+            assertFalse(trusted.trustsTimeFrom("$custom/other"))
+            assertThrows(IllegalArgumentException::class.java) {
+                configuration.setEndpoints(listOf("http://clock.example/health"), true)
+            }
+            assertSame(trusted, configuration.current)
+            assertTrue(configuration.setEndpoints(listOf(custom), false))
+            assertNotSame(trusted, configuration.current)
+            assertFalse(configuration.current.trustsTimeFrom(custom))
+            assertTrue(configuration.setEndpoints(listOf(custom, defaults.first()), false))
+            assertFalse(configuration.current.trustsTimeFrom(custom))
+            assertTrue(configuration.current.trustsTimeFrom(defaults.first()))
+        } finally {
+            configuration.setEndpoints(previous.endpoints, previous.trustCustomServerTime)
+        }
+    }
+
     @Test(timeout = 5_000)
     fun unavailableOneProviderDoesNotMakeTheWholeInternetOffline() = withHarness {
         val probe = EndpointProbe { endpoint, _, complete ->

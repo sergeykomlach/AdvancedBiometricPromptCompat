@@ -63,6 +63,21 @@ unauthenticated endpoint covered by the application's normal TLS trust configura
 Configure this once during application setup. The configuration applies to all consumers
 of the shared Boolean verdict in that process.
 
+The built-in endpoints can supply time through a successful HTTPS response with a fresh
+`Date` header. Custom endpoints are used only for connectivity unless the host opts in.
+If you replace all built-in endpoints, enable time synchronization only for a list of
+servers you trust to provide accurate time.
+
+```kotlin
+NetworkApi.setInternetCheckEndpoints(
+    listOf("https://your-public-service.example/health"),
+    trustCustomServerTime = true
+)
+```
+
+The one-argument overload removes this opt-in for future samples. The last saved time
+remains available offline. Lockout durations use elapsed time independently of HTTP dates.
+
 These probes necessarily reveal the device's outbound IP and a connectivity request to
 the selected host/proxy. If a network blocks all configured hosts while allowing another
 service, the verdict is offline. Restricted deployments should configure a reachable

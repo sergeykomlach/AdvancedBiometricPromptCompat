@@ -131,11 +131,20 @@ internal class InternetProbe(
 }
 
 internal object InternetProbeConfiguration {
-    @Volatile var endpoints: List<String> = InternetProbe.DEFAULT_ENDPOINTS
+    data class Configuration(val endpoints: List<String>, val trustCustomServerTime: Boolean) {
+        fun trustsTimeFrom(endpoint: String): Boolean =
+            endpoint in endpoints && (trustCustomServerTime || endpoint in InternetProbe.DEFAULT_ENDPOINTS)
+    }
+
+    @Volatile var current = Configuration(InternetProbe.DEFAULT_ENDPOINTS, false)
         private set
 
-    fun setEndpoints(endpoints: List<String>) {
-        this.endpoints = validate(endpoints)
+    @Synchronized
+    fun setEndpoints(endpoints: List<String>, trustCustomServerTime: Boolean): Boolean {
+        val next = Configuration(validate(endpoints), trustCustomServerTime)
+        if (next == current) return false
+        current = next
+        return true
     }
 
     fun validate(endpoints: List<String>): List<String> {
