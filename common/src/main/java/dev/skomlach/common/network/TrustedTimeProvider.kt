@@ -27,14 +27,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class ServerTime(val utc: Long, val elapsed: Long, val boot: Int, val delta: Long) {
-    fun restore(currentBoot: Int, ticks: Long, wall: Long): ServerTime {
-        val time = if (boot >= 0 && boot == currentBoot && ticks >= elapsed) {
-            utc + (ticks - elapsed)
+    fun restore(currentBoot: Int, ticks: Long): ServerTime {
+        // After a known reboot only the new uptime is provable. With unknown boot identity,
+        // the positive elapsed difference is a lower bound in either case.
+        val elapsedSinceSample = if (boot >= 0 && currentBoot >= 0 && currentBoot != boot) {
+            ticks
         } else {
-            // Elapsed time cannot bridge a reboot. Keep the last known correction until HTTPS succeeds.
-            maxOf(utc, wall + delta)
+            (ticks - elapsed).coerceAtLeast(0L)
         }
-        return ServerTime(time, ticks, currentBoot, delta)
+        return ServerTime(utc + elapsedSinceSample, ticks, currentBoot, delta)
     }
 }
 
@@ -176,7 +177,7 @@ internal class TrustedClock(
             return
         }
         if (saved.utc in VALID_UTC && saved.elapsed >= 0) {
-            anchor = saved.restore(boot, SystemClock.elapsedRealtime(), System.currentTimeMillis())
+            anchor = saved.restore(boot, SystemClock.elapsedRealtime())
         }
     }
 

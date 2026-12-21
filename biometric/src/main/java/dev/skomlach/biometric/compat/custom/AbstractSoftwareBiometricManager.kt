@@ -71,6 +71,7 @@ abstract class AbstractSoftwareBiometricManager {
         private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
         private const val KEY_LOCKOUT_END_TIMESTAMP = "lockout_end_timestamp"
         private const val KEY_PERMANENT_LOCKOUT_COUNT = "permanent_lockout_count"
+        private const val KEY_PERMANENT_STAMP = "permanent_lockout_stamp"
         private const val KEY_FAILURE_AFTER_RESET = "failure_after_credential_reset"
         private class Reset(val isActive: () -> Boolean, val preserveTemporary: Boolean, val operationId: String?)
         private val durableReset = ThreadLocal<Reset>()
@@ -195,6 +196,7 @@ abstract class AbstractSoftwareBiometricManager {
                     remove(KEY_LOCKOUT_END_TIMESTAMP).remove("$KEY_LOCKOUT_END_TIMESTAMP.timer")
                 }
                 remove(KEY_PERMANENT_LOCKOUT_COUNT)
+                remove(KEY_PERMANENT_STAMP)
             }
         }
     }
@@ -211,10 +213,23 @@ abstract class AbstractSoftwareBiometricManager {
         }
     }
 
+    private fun credentialResetApplies(prefs: SharedPreferences, count: Int, policy: LockoutPolicy) =
+        count >= policy.maxTemporaryLockoutsBeforePermanent &&
+            BiometricErrorLockoutPermanentFix.hasNewerCredential(prefs.getString(KEY_PERMANENT_STAMP, null))
+
     private fun readStoredLockoutError(prefs: SharedPreferences, policy: LockoutPolicy): Int? {
-        val permanentLockoutCount = prefs.getInt(KEY_PERMANENT_LOCKOUT_COUNT, 0)
-        if (permanentLockoutCount >= policy.maxTemporaryLockoutsBeforePermanent) {
-            return CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
+        val count = prefs.getInt(KEY_PERMANENT_LOCKOUT_COUNT, 0)
+        if (count >= policy.maxTemporaryLockoutsBeforePermanent) {
+            if (!credentialResetApplies(prefs, count, policy)) return CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
+            val stamp = prefs.getString(KEY_PERMANENT_STAMP, null)
+            ExecutorHelper.startOnBackground {
+                synchronized(prefs) {
+                    if (stamp != null && prefs.getString(KEY_PERMANENT_STAMP, null) == stamp) {
+                        resetPermanentLockoutState(prefs)
+                    }
+                }
+            }
+            return null
         }
 
         val lockoutEndTime = prefs.getLong(KEY_LOCKOUT_END_TIMESTAMP, 0)
@@ -239,16 +254,19 @@ abstract class AbstractSoftwareBiometricManager {
         prefs: SharedPreferences,
         policy: LockoutPolicy
     ): Int? = synchronized(prefs) {
-        val lockoutEnd = prefs.getLong(KEY_LOCKOUT_END_TIMESTAMP, 0L)
+        var permanentLockoutCount = prefs.getInt(KEY_PERMANENT_LOCKOUT_COUNT, 0)
+        val reset = credentialResetApplies(prefs, permanentLockoutCount, policy)
+        if (reset) permanentLockoutCount = 0
+        val lockoutEnd = if (reset) 0L else prefs.getLong(KEY_LOCKOUT_END_TIMESTAMP, 0L)
         val active = TrustedTimeProvider.timerActive(prefs, KEY_LOCKOUT_END_TIMESTAMP, lockoutEnd, policy.lockoutDurationMs)
         val expired = lockoutEnd != 0L && !active
-        var failedAttempts = if (expired) 1 else prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
-        var permanentLockoutCount = prefs.getInt(KEY_PERMANENT_LOCKOUT_COUNT, 0)
+        var failedAttempts = if (reset || expired) 1 else prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
         val reachedLimit = failedAttempts >= policy.maxFailedAttemptsBeforeLockout
 
         prefs.editProtected {
             BiometricErrorLockoutPermanentFix.pendingResetId?.let { putString(KEY_FAILURE_AFTER_RESET, it) }
-            if (expired) remove(KEY_LOCKOUT_END_TIMESTAMP).remove("$KEY_LOCKOUT_END_TIMESTAMP.timer")
+            if (expired || reset) remove(KEY_LOCKOUT_END_TIMESTAMP).remove("$KEY_LOCKOUT_END_TIMESTAMP.timer")
+            if (reset) remove(KEY_PERMANENT_LOCKOUT_COUNT)
             if (reachedLimit) {
                 permanentLockoutCount++
                 failedAttempts = 0
@@ -258,6 +276,9 @@ abstract class AbstractSoftwareBiometricManager {
                 putInt(KEY_PERMANENT_LOCKOUT_COUNT, permanentLockoutCount)
             }
             putInt(KEY_FAILED_ATTEMPTS, failedAttempts)
+            if (permanentLockoutCount >= policy.maxTemporaryLockoutsBeforePermanent) {
+                putString(KEY_PERMANENT_STAMP, BiometricErrorLockoutPermanentFix.failureStamp())
+            } else if (reset) remove(KEY_PERMANENT_STAMP)
         }
         when {
             permanentLockoutCount >= policy.maxTemporaryLockoutsBeforePermanent -> CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
@@ -270,13 +291,16 @@ abstract class AbstractSoftwareBiometricManager {
         prefs: SharedPreferences,
         policy: LockoutPolicy
     ): Unit = synchronized(prefs) {
-        val permanentLockoutCount = prefs.getInt(KEY_PERMANENT_LOCKOUT_COUNT, 0) + 1
+        val previous = prefs.getInt(KEY_PERMANENT_LOCKOUT_COUNT, 0)
+        val permanentLockoutCount = if (credentialResetApplies(prefs, previous, policy)) 1 else previous + 1
         prefs.editProtected {
             BiometricErrorLockoutPermanentFix.pendingResetId?.let { putString(KEY_FAILURE_AFTER_RESET, it) }
             putInt(KEY_FAILED_ATTEMPTS, 0)
             if (permanentLockoutCount < policy.maxTemporaryLockoutsBeforePermanent) {
+                remove(KEY_PERMANENT_STAMP)
                 TrustedTimeProvider.putTimer(this, KEY_LOCKOUT_END_TIMESTAMP, policy.lockoutDurationMs)
             } else {
+                putString(KEY_PERMANENT_STAMP, BiometricErrorLockoutPermanentFix.failureStamp())
                 remove(KEY_LOCKOUT_END_TIMESTAMP).remove("$KEY_LOCKOUT_END_TIMESTAMP.timer")
             }
             putInt(KEY_PERMANENT_LOCKOUT_COUNT, permanentLockoutCount)

@@ -2,6 +2,8 @@ package dev.skomlach.biometric.compat.utils
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.hardware.biometrics.BiometricManager
+import android.os.SystemClock
 import android.provider.Settings
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricPromptRegistry
@@ -16,6 +18,23 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+
+@Implements(BiometricManager::class, minSdk = 35)
+class CredentialTimeShadow {
+    companion object {
+        var lastPin = -1L
+    }
+
+    @Implementation(minSdk = 35)
+    fun getLastAuthenticationTime(authenticators: Int): Long {
+        check(authenticators == BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        if (lastPin == Long.MIN_VALUE) throw SecurityException()
+        return lastPin
+    }
+}
 
 // Robolectric can replace Application and its preferences while the library singleton survives.
 internal fun pendingResetPreferences(): SharedPreferences =
@@ -29,6 +48,45 @@ class BiometricLockoutPreferencesTest {
     private val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("lockout", Context.MODE_PRIVATE)
     private val store = BiometricLockoutPreferences(prefs)
     private val pending = pendingResetPreferences()
+
+    @Test @Config(sdk = [35], shadows = [CredentialTimeShadow::class])
+    fun missingEvidenceCannotAuthorizeReset() {
+        val resolver = AndroidContext.appContext.contentResolver
+        val fix = BiometricErrorLockoutPermanentFix
+        Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, 8)
+        CredentialTimeShadow.lastPin = Long.MIN_VALUE
+        assertFalse(fix.hasNewerCredential("7:123"))
+        CredentialTimeShadow.lastPin = Long.MAX_VALUE
+        assertFalse(fix.hasNewerCredential("7:123"))
+        CredentialTimeShadow.lastPin = 1
+        for (stamp in listOf(null, "", "7", "7:-1", "7:1:2", "9:0")) {
+            assertFalse(fix.hasNewerCredential(stamp))
+        }
+        Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, -1)
+        assertFalse(fix.hasNewerCredential("7:123"))
+    }
+
+    @Test @Config(sdk = [35], shadows = [CredentialTimeShadow::class])
+    fun onlyNewerDeviceCredentialClearsItsOwnGenerationOfLockout() {
+        val resolver = AndroidContext.appContext.contentResolver
+        Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, 10)
+        val fix = BiometricErrorLockoutPermanentFix
+        val face = BiometricType.BIOMETRIC_FACE
+        val finger = BiometricType.BIOMETRIC_FINGERPRINT
+        fix.setBiometricSensorPermanentlyLocked(face)
+        CredentialTimeShadow.lastPin = SystemClock.elapsedRealtime()
+        assertTrue(fix.isBiometricSensorPermanentlyLocked(face))
+        SystemClock.sleep(20)
+        CredentialTimeShadow.lastPin = SystemClock.elapsedRealtime()
+        fix.setBiometricSensorPermanentlyLocked(finger)
+        assertFalse(fix.isBiometricSensorPermanentlyLocked(face))
+        assertTrue(fix.isBiometricSensorPermanentlyLocked(finger))
+        Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, 11)
+        CredentialTimeShadow.lastPin = -1
+        assertTrue(fix.isBiometricSensorPermanentlyLocked(finger))
+        CredentialTimeShadow.lastPin = 1
+        assertFalse(fix.isBiometricSensorPermanentlyLocked(finger))
+    }
 
     @Before @After fun isolateDeviceLockouts() {
         BiometricErrorLockoutPermanentFix.resetBiometricSensorPermanentlyLocked { true }
@@ -76,7 +134,20 @@ class BiometricLockoutPreferencesTest {
         assertEquals("Could not persist biometric lockout reset", failure.message)
     }
 
-    @Test fun bootRetryKeepsPermanentFailuresRecordedDuringPartialMaintenance() {
+    @Test fun uptimeRollbackDoesNotAuthorizePermanentReset() {
+        val fix = BiometricErrorLockoutPermanentFix
+        val face = BiometricType.BIOMETRIC_FACE
+        fix.setBiometricSensorPermanentlyLocked(face)
+        pending.edit().putLong("user_unlock_device-" + face.name + "-uptime", Long.MAX_VALUE).commit()
+        assertTrue(fix.isRebootDetected())
+        assertFalse(fix.retryPendingCredentialReset())
+        assertTrue(fix.isBiometricSensorPermanentlyLocked(face))
+        assertFalse(pending.contains("pending_provider_reset"))
+        fix.resetBiometricSensorPermanentlyLocked()
+        assertFalse(fix.isBiometricSensorPermanentlyLocked(face))
+    }
+
+    @Test fun credentialRetryKeepsPermanentFailuresRecordedDuringPartialMaintenance() {
         Settings.Global.putInt(AndroidContext.appContext.contentResolver, Settings.Global.BOOT_COUNT, 11)
         val old = BiometricType.BIOMETRIC_FACE
         val recent = BiometricType.BIOMETRIC_FINGERPRINT
@@ -88,30 +159,32 @@ class BiometricLockoutPreferencesTest {
         val previous = failures.get(registry)
         try {
             failures.set(registry, listOf(IllegalStateException("Provider unavailable")))
-            assertThrows(IllegalStateException::class.java) { fix.resetAfterBoot() }
+            assertThrows(IllegalStateException::class.java) { fix.resetBiometricSensorPermanentlyLocked() }
             fix.setBiometricSensorPermanentlyLocked(recent)
-            assertThrows(IllegalStateException::class.java) { fix.resetIfRebooted() }
+            assertThrows(IllegalStateException::class.java) { fix.retryPendingCredentialReset() }
         } finally {
             failures.set(registry, previous)
         }
-        assertTrue(fix.resetIfRebooted())
+        assertTrue(fix.retryPendingCredentialReset())
         assertFalse(fix.isBiometricSensorPermanentlyLocked(old))
         assertTrue(fix.isBiometricSensorPermanentlyLocked(recent))
         assertFalse(pending.contains("pending_provider_reset"))
-        assertFalse(fix.resetIfRebooted())
+        assertFalse(fix.retryPendingCredentialReset())
     }
 
-    @Test fun anotherBootStartsNewMaintenanceEvenIfTheLastOneWasInterrupted() {
+    @Test fun anotherBootRetiresStaleOperationsWithoutClearingPermanentFailures() {
         SoftwareBiometricPromptRegistry.registeredRuntimes(AndroidContext.appContext)
         Settings.Global.putInt(AndroidContext.appContext.contentResolver, Settings.Global.BOOT_COUNT, 12)
         val fix = BiometricErrorLockoutPermanentFix
         val face = BiometricType.BIOMETRIC_FACE
-        for (owner in listOf("boot:11", "11")) {
+        for (owner in listOf("boot:11", "11", "boot:12", "invalid")) {
+            fix.setBiometricSensorPermanentlyLocked(face)
             pending.edit().putBoolean("pending_provider_reset", true)
                 .putString("pending_credential_reset", "$owner:${java.util.UUID.randomUUID()}").commit()
-            fix.setBiometricSensorPermanentlyLocked(face)
-            assertTrue(fix.resetIfRebooted())
-            assertFalse(fix.isBiometricSensorPermanentlyLocked(face))
+            assertTrue(fix.retryPendingCredentialReset())
+            assertTrue(fix.isBiometricSensorPermanentlyLocked(face))
+            assertFalse(pending.contains("pending_provider_reset"))
+            assertFalse(pending.contains("pending_credential_reset"))
         }
     }
 
@@ -132,7 +205,7 @@ class BiometricLockoutPreferencesTest {
                 .putString("pending_credential_reset", "$owner:${java.util.UUID.randomUUID()}").commit()
             fix.setBiometricSensorPermanentlyLocked(finger)
 
-            assertTrue(fix.resetIfRebooted())
+            assertTrue(fix.retryPendingCredentialReset())
             assertTrue(BiometricLockoutFix.isLockOut(face))
             assertFalse(fix.isBiometricSensorPermanentlyLocked(face))
             assertTrue(fix.isBiometricSensorPermanentlyLocked(finger))
@@ -164,7 +237,7 @@ class BiometricLockoutPreferencesTest {
         BiometricLockoutFix.lockout(finger)
         BiometricErrorLockoutPermanentFix.setBiometricSensorPermanentlyLocked(finger)
 
-        assertTrue(BiometricErrorLockoutPermanentFix.resetIfRebooted())
+        assertTrue(BiometricErrorLockoutPermanentFix.retryPendingCredentialReset())
         assertFalse(BiometricLockoutFix.isLockOut(face))
         assertFalse(BiometricErrorLockoutPermanentFix.isBiometricSensorPermanentlyLocked(face))
         assertTrue(BiometricLockoutFix.isLockOut(finger))
@@ -181,7 +254,7 @@ class BiometricLockoutPreferencesTest {
             BiometricLockoutFix.lockout(BiometricType.BIOMETRIC_FACE)
             pending.edit().putBoolean("pending_provider_reset", true)
                 .putString("pending_credential_reset", marker).commit()
-            assertTrue(BiometricErrorLockoutPermanentFix.resetIfRebooted())
+            assertTrue(BiometricErrorLockoutPermanentFix.retryPendingCredentialReset())
             assertTrue(BiometricLockoutFix.isLockOut(BiometricType.BIOMETRIC_FACE))
             assertFalse(pending.contains("pending_credential_reset"))
         }

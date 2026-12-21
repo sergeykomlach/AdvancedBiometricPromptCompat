@@ -76,30 +76,12 @@
     <uses-permission android:name="android.permission.USE_FACE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
-
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.QUICKBOOT_POWERON" />
-
     <uses-permission android:name="com.soter.permission.ACCESS_SOTER_KEYSTORE" />
 
     <application tools:ignore="UnusedAttribute">
         <uses-library
                 android:name="soterkeystore"
                 android:required="false" />
-        <receiver
-                android:name="dev.skomlach.biometric.compat.utils.DeviceUnlockedReceiver"
-                android:directBootAware="false"
-                android:enabled="true"
-                android:exported="true">
-            <intent-filter>
-
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </receiver>
         <provider
                 android:name="dev.skomlach.biometric.compat.BiometricInitProvider"
                 android:authorities="${applicationId}.appinitprovider"

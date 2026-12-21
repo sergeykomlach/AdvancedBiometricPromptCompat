@@ -21,11 +21,13 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class TrustedTimeProviderTest {
-    @Test fun sameBootIgnoresWallChangesAndRebootRestoresDelta() {
+    @Test fun sameBootUsesElapsedDifferenceAndNewBootUsesOnlyNewUptime() {
         val saved = ServerTime(1_700_000_000_000, 500, 7, 30_000)
-        assertEquals(1_700_000_000_100, saved.restore(7, 600, 1L).utc)
-        assertEquals(1_700_000_030_000, saved.restore(8, 800, 1_700_000_000_000).utc)
-        assertEquals(saved.utc, saved.restore(8, 0, 1L).utc)
+        assertEquals(1_700_000_000_100, saved.restore(7, 600).utc)
+        assertEquals(saved.utc + 800, saved.restore(8, 800).utc)
+        assertEquals(saved.utc, saved.restore(8, 0).utc)
+        assertEquals(saved.utc, saved.restore(-1, 100).utc)
+        assertEquals(saved.utc + 300, saved.copy(boot = -1).restore(8, 800).utc)
     }
 
     @Test fun acceptsOnlyFreshWellFormedResponseDates() {
@@ -46,6 +48,27 @@ class TrustedTimeProviderTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class OfflineTimerTest {
+    @Test fun legacyDeltaCannotMoveOfflineClockAcrossProcessRestarts() {
+        val app = RuntimeEnvironment.getApplication()
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 8)
+        val sample = 1_800_000_000_000L
+        val file = File(app.noBackupFilesDir, "biometric-server-time-v1")
+        for (offset in listOf(86_400_000_000L, -86_400_000_000L)) {
+            DataOutputStream(file.outputStream()).use {
+                it.writeLong(sample)
+                it.writeLong(900_000L)
+                it.writeInt(7)
+                it.writeLong(offset)
+            }
+            val clock = TrustedClock({ app }, { task, _ -> task.run() }) {}
+            assertEquals(sample + SystemClock.elapsedRealtime(), clock.nowMillis())
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+            assertEquals(clock.nowMillis(), TrustedClock({ app }) {}.nowMillis())
+            clock.accept(sample + 100_000)
+            assertEquals(sample + 100_000, TrustedClock({ app }) {}.nowMillis())
+        }
+    }
+
     @Test fun temporaryReadFailureRecoversOfflineWithoutRestarting() {
         val app = RuntimeEnvironment.getApplication()
         Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 7)

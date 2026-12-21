@@ -10,7 +10,6 @@ to your application's `<manifest>` when using these overrides, then inspect the 
 | `CAMERA` | Legacy/OEM and software camera authentication routes | No selected route or application feature uses the camera |
 | `WAKE_LOCK` | Legacy Facelock | No selected legacy route or other feature acquires a wake lock |
 | `POST_NOTIFICATIONS` | Optional under-display authentication notification | Notifications are unused; `setEnabledNotification(true)` is not enabled |
-| Boot permissions and `DeviceUnlockedReceiver` | Proactive emulated-lockout cleanup after boot/quickboot | The application accepts cleanup on later library initialization/unlock instead of a manifest boot receiver |
 
 ## Offline library
 
@@ -40,24 +39,21 @@ These are independent overrides under `<manifest>`; include only the lines for u
 Removing a declaration does not remove the associated provider. Keep selected routes and their
 permission requirements consistent. Notifications remain disabled by default in the builder.
 
-## Manifest boot receiver
+## Lockouts across reboot
 
-To opt out of process-independent boot handling, remove the receiver under `<application>`:
+The library no longer requests boot permissions or registers a manifest boot receiver.
+The runtime unlock listener handles temporary lockouts. Permanent lockouts survive
+reboot until an authorized reset. Startup can resume an interrupted credential reset,
+but a known change of boot invalidates the pending operation.
 
-```xml
-<receiver
-    android:name="dev.skomlach.biometric.compat.utils.DeviceUnlockedReceiver"
-    tools:node="remove" />
-```
+On Android 15+ the library checks the system's last successful device credential
+when reading a permanent lockout. It clears only records older than that PIN,
+pattern or password confirmation. Hardware and custom provider records are
+evaluated independently. Neither a boot nor an unlock broadcast proves a credential.
+On older Android versions, for legacy records without timing information, or
+when the system cannot provide evidence, use the explicit device credential flow.
 
-If no other application component needs them, also remove these under `<manifest>`:
-
-```xml
-<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
-<uses-permission android:name="android.permission.QUICKBOOT_POWERON" tools:node="remove" />
-```
-
-The dynamic unlock listener and lazy reboot detection remain in library code. Keep the default
-manifest receiver when proactive cleanup or OEM quickboot delivery is required. Changing it
-to `exported=false` can prevent delivery from an OEM privileged package with a different UID;
-that change requires verification on the affected OEM device.
+After an offline reboot the clock uses the last HTTPS sample plus current uptime.
+It cannot account for the interval between the sample and shutdown or time powered off.
+A fresh HTTPS sample restores accurate UTC. Before the first sample, the device clock
+is still used. Security timers use elapsed time independently of these UTC estimates.

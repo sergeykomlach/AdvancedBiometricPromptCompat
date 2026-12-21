@@ -24,7 +24,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
-import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.d
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl.e
 import dev.skomlach.common.contextprovider.AndroidContext.appContext
 import dev.skomlach.common.misc.BroadcastTools
@@ -32,15 +31,6 @@ import dev.skomlach.common.misc.ExecutorHelper
 
 class DeviceUnlockedReceiver : BroadcastReceiver() {
     companion object {
-        private val BOOT_ACTIONS = setOf(
-            Intent.ACTION_BOOT_COMPLETED,
-            "android.intent.action.QUICKBOOT_POWERON",
-            "com.htc.intent.action.QUICKBOOT_POWERON"
-        )
-        private val PROTECTED_BOOT_ACTIONS = setOf(
-            Intent.ACTION_BOOT_COMPLETED
-        )
-
         private var isRegistered = false
 
 
@@ -68,24 +58,14 @@ class DeviceUnlockedReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
-        val isBoot = action in BOOT_ACTIONS
         val isUnlock = action == Intent.ACTION_USER_PRESENT ||
             action == Intent.ACTION_MANAGED_PROFILE_UNLOCKED || action == Intent.ACTION_USER_UNLOCKED
-        if (!isBoot && !isUnlock) return
+        if (!isUnlock) return
         val pending = goAsync()
         ExecutorHelper.startOnBackground {
             try {
-                if (isBoot) {
-                    d("Device boot event received: $action")
-                    if (action in PROTECTED_BOOT_ACTIONS) {
-                        BiometricErrorLockoutPermanentFix.resetAfterBoot()
-                    } else if (!BiometricErrorLockoutPermanentFix.resetIfRebooted()) {
-                        d("Ignoring boot event without reboot evidence")
-                    }
-                } else {
-                    d("Device unlocked completed")
-                    if (!BiometricErrorLockoutPermanentFix.resetIfRebooted())
-                        BiometricLockoutFix.reset()
+                if (!BiometricErrorLockoutPermanentFix.retryPendingCredentialReset()) {
+                    BiometricLockoutFix.reset()
                 }
             } finally {
                 pending?.finish()

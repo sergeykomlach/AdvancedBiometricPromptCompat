@@ -357,7 +357,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                         dispatchMain = ExecutorHelper::post,
                         loadSoftware = {
                             BiometricManagerCompat.loadNonHardwareBiometrics()
-                            runCatching { BiometricErrorLockoutPermanentFix.resetIfRebooted() }
+                            runCatching { BiometricErrorLockoutPermanentFix.retryPendingCredentialReset() }
                                 .onFailure { BiometricLoggerImpl.e(it) }
                         }
                     ) {

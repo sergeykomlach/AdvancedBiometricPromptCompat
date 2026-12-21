@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat.custom
 
 import android.content.SharedPreferences
 import android.provider.Settings
+import dev.skomlach.biometric.compat.utils.CredentialTimeShadow
 import dev.skomlach.biometric.compat.utils.BiometricErrorLockoutPermanentFix
 import dev.skomlach.common.contextprovider.AndroidContext
 import dev.skomlach.biometric.compat.BiometricType
@@ -20,6 +21,51 @@ import org.junit.Assert.assertThrows
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [29])
 class AbstractSoftwareBiometricManagerLockoutTest {
+    @Test @org.robolectric.annotation.Config(sdk = [35], shadows = [CredentialTimeShadow::class])
+    fun firstFailureAfterPinStartsFreshCounterBeforeCleanup() {
+        val prefs = FakeSharedPreferences()
+        val manager = TestManager(prefs)
+        Settings.Global.putInt(AndroidContext.appContext.contentResolver, Settings.Global.BOOT_COUNT, 5)
+        CredentialTimeShadow.lastPin = -1
+        assertEquals(null, manager.fail(prefs))
+        assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT, manager.fail(prefs))
+        android.os.SystemClock.sleep(20)
+        CredentialTimeShadow.lastPin = android.os.SystemClock.elapsedRealtime()
+        synchronized(prefs) {
+            assertEquals(null, manager.currentLockoutError(prefs, 2, 1, 30_000))
+            assertEquals(null, manager.fail(prefs))
+        }
+        assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT, manager.fail(prefs))
+    }
+
+    @Test @org.robolectric.annotation.Config(sdk = [35], shadows = [CredentialTimeShadow::class])
+    fun softwareResetRequiresProofAndPreservesNewerFailure() {
+        val prefs = FakeSharedPreferences()
+        val manager = TestManager(prefs)
+        val resolver = AndroidContext.appContext.contentResolver
+        Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, 10)
+        manager.forceImmediateLockout(prefs, 1, 1, 30_000)
+        Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, 11)
+        CredentialTimeShadow.lastPin = -1
+        fun status() = manager.currentLockoutError(prefs, 1, 1, 30_000)
+        val permanent = AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
+        assertEquals(permanent, status())
+        android.os.SystemClock.sleep(20)
+        CredentialTimeShadow.lastPin = 1
+        synchronized(prefs) {
+            assertEquals(null, status())
+            manager.forceImmediateLockout(prefs, 1, 1, 30_000)
+        }
+        assertEquals(permanent, status())
+        android.os.SystemClock.sleep(20)
+        CredentialTimeShadow.lastPin = android.os.SystemClock.elapsedRealtime()
+        val cleaned = CountDownLatch(1)
+        prefs.afterCommit = { cleaned.countDown() }
+        assertEquals(null, status())
+        assertTrue(cleaned.await(3, TimeUnit.SECONDS))
+        assertEquals(0, prefs.getInt("permanent_lockout_count", 0))
+    }
+
     private fun withUnavailablePrefs(action: (SharedPreferences) -> Unit) {
         val logging = LogCat.DEBUG
         LogCat.DEBUG = false
@@ -113,6 +159,31 @@ class AbstractSoftwareBiometricManagerLockoutTest {
         }
     }
 
+    @Test fun previousBootCannotClearAnExistingSoftwarePermanentLockout() {
+        val registry = SoftwareBiometricPromptRegistry
+        val runtimes = registry.javaClass.getDeclaredField("cachedRuntimes").apply { isAccessible = true }
+        val previous = runtimes.get(registry)
+        val storage = FakeSharedPreferences()
+        val manager = TestManager(storage)
+        val pending = pendingResetPreferences()
+        val resolver = AndroidContext.appContext.contentResolver
+        val oldBoot = Settings.Global.getString(resolver, Settings.Global.BOOT_COUNT)
+        try {
+            runtimes.set(registry, listOf(SoftwareBiometricRuntime(555, manager, null, 0)))
+            Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, 9)
+            manager.forceImmediateLockout(storage, 5, 1, 30_000)
+            pending.edit().putBoolean("pending_provider_reset", true)
+                .putString("pending_credential_reset", "8:${java.util.UUID.randomUUID()}").commit()
+            assertTrue(BiometricErrorLockoutPermanentFix.retryPendingCredentialReset())
+            assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT,
+                manager.currentLockoutError(storage, 5, 1, 30_000))
+        } finally {
+            runtimes.set(registry, previous)
+            pending.edit().remove("pending_provider_reset").remove("pending_credential_reset").commit()
+            Settings.Global.putString(resolver, Settings.Global.BOOT_COUNT, oldBoot)
+        }
+    }
+
     @Test fun uncertainBootRetryKeepsTheSoftwareLockoutRecordedAfterCredentialConfirmation() {
         val registry = SoftwareBiometricPromptRegistry
         val runtimes = registry.javaClass.getDeclaredField("cachedRuntimes").apply { isAccessible = true }
@@ -128,7 +199,7 @@ class AbstractSoftwareBiometricManagerLockoutTest {
             pending.edit().putBoolean("pending_provider_reset", true)
                 .putString("pending_credential_reset", "8:${java.util.UUID.randomUUID()}").commit()
             manager.forceImmediateLockout(prefs, 5, 1, 30_000)
-            assertTrue(BiometricErrorLockoutPermanentFix.resetIfRebooted())
+            assertTrue(BiometricErrorLockoutPermanentFix.retryPendingCredentialReset())
             assertTrue(!pending.contains("pending_provider_reset"))
             assertEquals(AbstractSoftwareBiometricManager.CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT,
                 manager.currentLockoutError(prefs, 5, 1, 30_000))
@@ -228,6 +299,7 @@ class AbstractSoftwareBiometricManagerLockoutTest {
 
     private class TestManager(private val storage: SharedPreferences? = null) : AbstractSoftwareBiometricManager() {
         fun resetPermanentState(prefs: SharedPreferences) = resetPermanentLockoutState(prefs)
+        fun fail(prefs: SharedPreferences) = recordFailedAttemptAndGetLockout(prefs, LockoutPolicy(2, 1, 30_000))
         override fun getTimeoutMessage(): CharSequence? = null
 
         override fun resetLockOut() = Unit

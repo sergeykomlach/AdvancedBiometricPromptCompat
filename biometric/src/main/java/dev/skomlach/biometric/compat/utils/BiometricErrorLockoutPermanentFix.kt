@@ -19,11 +19,14 @@
 
 package dev.skomlach.biometric.compat.utils
 
+import android.hardware.biometrics.BiometricManager
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.common.contextprovider.AndroidContext
+import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.storage.SharedPreferenceProvider.getPreferences
 import java.util.UUID
 import java.util.concurrent.locks.ReentrantLock
@@ -34,7 +37,6 @@ object BiometricErrorLockoutPermanentFix {
     private const val PENDING_RESET = "pending_provider_reset"
     // Keep the persisted key for compatibility with pending credential resets.
     private const val PENDING_RESET_ID = "pending_credential_reset"
-    private const val BOOT_RESET_PREFIX = "boot:"
     private val preferences = getPreferences("BiometricCompat_ErrorLockoutPermanentFix")
     private val store = BiometricLockoutPreferences(preferences)
     private val resetLock = ReentrantLock()
@@ -49,6 +51,31 @@ object BiometricErrorLockoutPermanentFix {
 
     private fun bootId(): String = bootCount()?.toString() ?: processId
 
+    // Elapsed times are comparable only within the same boot. Legacy entries without
+    // this evidence still require an explicit credential reset.
+    internal fun failureStamp(): String? {
+        if (Build.VERSION.SDK_INT < 35) return null
+        val boot = bootCount() ?: return null
+        return "$boot:${SystemClock.elapsedRealtime()}"
+    }
+
+    internal fun hasNewerCredential(stamp: String?): Boolean {
+        if (Build.VERSION.SDK_INT < 35 || stamp == null) return false
+        val owner = stamp.substringBefore(':').toIntOrNull() ?: return false
+        val elapsed = stamp.substringAfter(':', "").toLongOrNull() ?: return false
+        if (owner < 0 || elapsed < 0 || stamp != "$owner:$elapsed") return false
+        val boot = bootCount() ?: return false
+        if (boot < owner) return false
+        val pin = try {
+            AndroidContext.appContext.getSystemService(BiometricManager::class.java)
+                ?.getLastAuthenticationTime(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                ?: return false
+        } catch (_: RuntimeException) {
+            return false
+        }
+        return pin in 1..SystemClock.elapsedRealtime() && (boot > owner || pin > elapsed)
+    }
+
     /** Persists the lockout before returning. Call from a worker thread. */
     @androidx.annotation.WorkerThread
     fun setBiometricSensorPermanentlyLocked(type: BiometricType) {
@@ -58,9 +85,11 @@ object BiometricErrorLockoutPermanentFix {
     internal fun setBiometricSensorPermanentlyLocked(type: BiometricType, isActive: () -> Boolean) {
         val key = TS_PREF + "-" + type.name
         val uptimeKey = "$key-uptime"
-        store.record(key, uptimeKey, isActive = isActive, afterReset = { pendingResetId }) {
+        val stampKey = "$key-stamp"
+        store.record(key, uptimeKey, stampKey, isActive = isActive, afterReset = { pendingResetId }) {
             putBoolean(key, false)
             putLong(uptimeKey, SystemClock.uptimeMillis())
+            putString(stampKey, failureStamp())
         }
     }
 
@@ -81,40 +110,31 @@ object BiometricErrorLockoutPermanentFix {
         }
     }
 
-    // BOOT_COMPLETED may cold-start only our receiver, before the providers have been discovered.
-    internal fun resetAfterBoot() = resetLock.withLock {
-        resetBootLockouts()
-    }
-
-    internal fun resetIfRebooted(): Boolean = resetLock.withLock {
-        val pending = store.read { getBoolean(PENDING_RESET, false) }
-        if (!pending && !isRebootDetected()) return false
-        val boot = bootCount()
-        val marker = if (pending) pendingResetId else null
+    // A reboot never authorizes a reset. Only resume a previously confirmed credential operation.
+    internal fun retryPendingCredentialReset(): Boolean = resetLock.withLock {
+        if (!store.read { getBoolean(PENDING_RESET, false) }) return false
+        val marker = pendingResetId
         val owner = marker?.substringBefore(':')
         val operation = marker?.substringAfter(':', "")
-        val validCredential = operation != null &&
-            runCatching { UUID.fromString(operation).toString() == operation }.getOrDefault(false)
-        val previousBoot = owner?.toIntOrNull()
-        if (validCredential && (previousBoot == null || boot == null || previousBoot == boot)) {
-            // Keep later failures tied to the same operation. Only a known same boot (or
-            // the original process) authorizes clearing temporary timers as well.
-            val sameBoot = owner == processId || (boot != null && owner == boot.toString())
-            resetLocked(afterBoot = !sameBoot, operationId = marker) { true }
-        } else {
-            resetBootLockouts(boot)
+        val boot = bootCount()
+        val previousBoot = owner?.toIntOrNull()?.takeIf { it >= 0 && it.toString() == owner }
+        if (!isOperationId(operation) || (previousBoot == null && !isOperationId(owner)) ||
+            (previousBoot != null && boot != null && previousBoot != boot)
+        ) {
+            // Retire legacy boot markers and stale credentials without touching lockout records.
+            store.record(PENDING_RESET, PENDING_RESET_ID, isActive = { true }) {
+                remove(PENDING_RESET)
+                remove(PENDING_RESET_ID)
+            }
+            return true
         }
+        val sameBoot = owner == processId || (boot != null && previousBoot == boot)
+        resetLocked(afterBoot = !sameBoot, operationId = marker) { true }
         true
     }
 
-    private fun resetBootLockouts(boot: Int? = bootCount()) {
-        // A retry can run in another process. Keep its identity even when BOOT_COUNT is unavailable.
-        val operationId = pendingResetId?.takeIf { marker ->
-            val previous = marker.removePrefix(BOOT_RESET_PREFIX).substringBefore(':').toIntOrNull()
-            marker.startsWith(BOOT_RESET_PREFIX) && (boot == null || previous == null || previous == boot)
-        } ?: "$BOOT_RESET_PREFIX${boot ?: "unknown"}:${UUID.randomUUID()}"
-        resetLocked(afterBoot = true, operationId = operationId) { true }
-    }
+    private fun isOperationId(value: String?): Boolean =
+        value != null && runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
 
     private fun markPending(operationId: String?, isActive: () -> Boolean, durable: Boolean) =
         store.record(PENDING_RESET, PENDING_RESET_ID, isActive = isActive, durable = durable) {
@@ -149,7 +169,22 @@ object BiometricErrorLockoutPermanentFix {
         }
     }
 
-    fun isBiometricSensorPermanentlyLocked(type: BiometricType): Boolean = store.read {
-        !getBoolean(TS_PREF + "-" + type.name, true)
+    fun isBiometricSensorPermanentlyLocked(type: BiometricType): Boolean {
+        val key = "$TS_PREF-${type.name}"
+        val stamp = store.read {
+            if (getBoolean(key, true)) return@read null
+            getString("$key-stamp", null) ?: ""
+        } ?: return false
+        if (!hasNewerCredential(stamp)) return true
+        // Scope the reset to this sensor and generation, including its retry metadata.
+        ExecutorHelper.startOnBackground {
+            store.read {
+                if (getString("$key-stamp", null) != stamp) return@read
+                val keys = setOf(key, "$key-uptime", "$key-stamp")
+                store.clear(store.snapshot().filterKeys { it.removeSuffix(".reset") in keys })
+            }
+        }
+        // A newer failure may have arrived during the system service call.
+        return store.read { !getBoolean(key, true) && getString("$key-stamp", null) != stamp }
     }
 }
