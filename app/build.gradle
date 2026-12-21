@@ -98,7 +98,11 @@ android {
             matchingFallbacks = ['debug']
         }
     }
-    sourceSets.debug.jniLibs.srcDir new File(rootProject.ext.zkFingerSdkDirectory, 'jniLibs')
+    def zkJni = project(':' + libArtifactId_biometric_zkfinger).layout.buildDirectory.dir('zkfinger-runtime/jniLibs')
+    ['debug', 'release'].each { type ->
+        sourceSets.getByName(type).jniLibs.srcDir zkJni
+    }
+    packaging.jniLibs.keepDebugSymbols += ['**/libslkidcap.so', '**/libzkalg12.so', '**/libzkfinger10.so', '**/libzksensorcore.so']
     sourceSets.debug.assets.srcDir new File(rootProject.ext.sherpaOnnxSdkDirectory, 'assets')
     sourceSets.sherpaOnly.assets.srcDir new File(rootProject.ext.sherpaOnnxSdkDirectory, 'assets')
     ['debug', 'sdkAbsent', 'sherpaOnly'].each { variant ->
@@ -120,6 +124,10 @@ android {
         jvmTarget = javaVersion.toString()
     }
 
+}
+// AGP resolves JNI source directories without retaining FileCollection.builtBy.
+tasks.matching { it.name in ['preDebugBuild', 'preReleaseBuild'] }.configureEach {
+    dependsOn ":${libArtifactId_biometric_zkfinger}:prepareZkFingerRuntime"
 }
 androidComponents.onVariants(androidComponents.selector().all()) { variant ->
     // Avoid inflating the demo's DEX files on every cold start, especially on older ART.
@@ -150,6 +158,7 @@ dependencies {
     sherpaOnlyImplementation files(localSherpaOnnxAar)
     // Sample runtime opt-ins never become dependencies of a library publication.
     debugRuntimeOnly files(rootProject.ext.zkFingerSdkJars)
+    releaseRuntimeOnly files(rootProject.ext.zkFingerSdkJars)
 
 //"dev.skomlach:biometric:${libsMajorVersion + "." + libsMinorVersion}"
     implementation libs.conscrypt.android

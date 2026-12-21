@@ -48,7 +48,8 @@ class MavenConsumerFixture {
     private static final int ELF_PAGE_SHIFT = 14
     private static final int ELF_PAGE_SIZE = 1 << ELF_PAGE_SHIFT
     private static final List<String> BUILD_INPUTS = ['.gitattributes', 'build.gradle', 'settings.gradle', 'gradle.properties', 'gradle',
-            'gradlew', 'gradlew.bat', 'scripts/vendor-sdks.gradle', 'scripts/vendor-sdk-checksums.properties',
+            'gradlew', 'gradlew.bat', 'scripts/vendor-sdks.gradle', 'biometric-zkfinger/runtime.gradle',
+            'biometric-zkfinger/zkfinger10_16kb.properties', 'scripts/vendor-sdk-checksums.properties',
             'scripts/publish-mavencentral.gradle', 'scripts/publish-release.gradle', 'docs/publishing/JAVADOC-README.md']
 
     static String sourceFingerprint(File checkout, Set<String> modules) {
@@ -312,7 +313,7 @@ class MavenConsumerFixture {
         return paths.collectEntries { path -> [("jniLibs/$path".toString()): new File(nativeDirectory, path)] }
     }
 
-    static String verifySdkPayload(File apk, boolean sherpa, boolean zk, String modelHash) {
+    static String verifySdkPayload(File apk, boolean sherpa, boolean zk, String modelHash, Map sdkHashes = null) {
         Set<String> expected = [] as Set
         if (sherpa) {
             expected.add("assets/$SHERPA_MODEL".toString())
@@ -339,6 +340,14 @@ class MavenConsumerFixture {
             }
             if (actual != expected) {
                 throw new IllegalStateException("Vendor payload mismatch in $apk. Missing: ${expected - actual}; unexpected: ${actual - expected}")
+            }
+            if (zk && sdkHashes != null) {
+                actual.findAll { it.tokenize('/').last() in ZK_LIBS }.each { path ->
+                    def digest = zip.getInputStream(zip.getEntry(path)).withCloseable { sha256(it) }
+                    if (digest != sdkHashes[path.replaceFirst('^lib/', 'jniLibs/')]) {
+                        throw new IllegalStateException("ZKFinger payload SHA-256 mismatch: $path")
+                    }
+                }
             }
             verifyZkAlignment(actual) { path ->
                 def entry = zip.getEntry(path)
@@ -369,7 +378,7 @@ class MavenConsumerFixture {
             }
         }
         if (failures) {
-            throw new IllegalStateException('ZKFinger requires an unmodified SDK compatible with 16 KB pages from ZKTeco.\n' +
+            throw new IllegalStateException('Selected ZKFinger libraries are incompatible with 16 KB pages.\n' +
                     failures.sort().join('\n'))
         }
     }

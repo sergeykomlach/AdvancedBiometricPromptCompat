@@ -201,10 +201,11 @@ The check rejects unmapped pages and writable data caught by rounding either bou
 example, when writable data follows `GNU_RELRO` in the same segment, the `GNU_RELRO` end
 address (`p_vaddr + p_memsz`) must be a multiple of `0x4000`.
 
-The currently pinned ZKFinger SDK fails the RELRO check for all four ARM64 libraries. Obtain
-an unmodified compatible SDK from ZKTeco, review its provenance, update the pins and stage a
-new candidate before SDK-present QA. Keep RELRO enabled. The adapter AAR contains no ZK native
-libraries, so this check does not require them for adapter compilation or SDK-absent builds.
+The sample Debug and Release APKs and both SDK-present consumers use the
+[configured ZKFinger runtime](../../biometric-zkfinger/README.md). The default fork disables
+GNU RELRO on ARM64. The APK check compares all eight native files against the selected hashes.
+Use `-PzkFingerRuntime=official` for the vendor SDK after updating its pins. The current
+official ARM64 files fail the RELRO check. Adapter AARs and SDK-absent builds require no JNI files.
 
 Install each selected consumer APK on a target device to check that its expected ServiceLoader
 providers survive packaging/minification; the activity fails explicitly if the provider count is wrong.

@@ -1,0 +1,53 @@
+import java.security.MessageDigest
+
+// Shared by the adapter's local runtime export and the independent Maven consumer.
+ext.registerZkFingerRuntime = { File checkout, File sdk ->
+    def mode = providers.gradleProperty('zkFingerRuntime').getOrElse('fork16k')
+    if (!(mode in ['fork16k', 'official'])) {
+        throw new GradleException('zkFingerRuntime must be fork16k or official')
+    }
+    def fork = new File(providers.gradleProperty('zkFinger16kDir').getOrElse('build/zkfinger10_16kb'))
+    if (!fork.absolute) fork = new File(checkout, fork.path)
+    def official = new File(checkout, 'scripts/vendor-sdk-checksums.properties')
+    def forkPins = new File(checkout, 'biometric-zkfinger/zkfinger10_16kb.properties')
+    def names = ['libslkidcap.so', 'libzkalg12.so', 'libzkfinger10.so', 'libzksensorcore.so']
+    def sources = [:]
+    def pins = [:]
+    ['arm64-v8a', 'armeabi-v7a'].each { abi ->
+        boolean patched = mode == 'fork16k' && abi == 'arm64-v8a'
+        names.each { name ->
+            String path = "jniLibs/$abi/$name"
+            sources[path] = patched ? new File(fork, "$abi/$name") : new File(sdk, path)
+            pins[path] = patched ? forkPins : official
+        }
+    }
+    def verify = tasks.register('verifyZkFingerRuntime') {
+        group = 'verification'
+        doLast {
+            if (mode == 'fork16k') logger.warn('ZKFinger ARM64 uses the unofficial 16 KiB runtime without GNU RELRO.')
+            def hashes = pins.values().toSet().collectEntries { file ->
+                def props = new Properties()
+                file.withInputStream { props.load(it) }
+                [(file): props]
+            }
+            sources.each { path, file ->
+                def expected = hashes[pins[path]].getProperty(path)
+                if (!(expected ==~ /[0-9a-f]{64}/) || !file.isFile() ||
+                        MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString() != expected) {
+                    throw new GradleException("Missing or mismatched ZKFinger $mode input: $file")
+                }
+            }
+        }
+    }
+    def output = layout.buildDirectory.dir('zkfinger-runtime')
+    def prepare = tasks.register('prepareZkFingerRuntime', Sync) {
+        dependsOn verify
+        // Sync also removes any unrelated native files added to the generated tree.
+        outputs.upToDateWhen { false }
+        sources.each { path, file ->
+            from(file) { into path.substring(0, path.lastIndexOf('/')) }
+        }
+        into output
+    }
+    [prepare: prepare, output: output, pins: pins, names: names]
+}

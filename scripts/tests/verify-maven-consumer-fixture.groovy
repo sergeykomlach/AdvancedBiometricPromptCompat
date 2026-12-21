@@ -206,7 +206,15 @@ try {
     def both = sherpa + zkEntries
     fixture.verifySdkPayload(archive([]), false, false, null)
     fixture.verifySdkPayload(archive(sherpa), true, false, modelHash)
-    fixture.verifySdkPayload(archive(both), true, true, modelHash)
+    def nativeHashes = zkNativeNames.collectEntries { path ->
+        byte[] bytes = path.contains('/arm64-v8a/') ? aligned : 'library fixture'.getBytes('UTF-8')
+        [(path): MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()]
+    }
+    fixture.verifySdkPayload(archive(both), true, true, modelHash, nativeHashes)
+    nativeHashes['jniLibs/arm64-v8a/libzkfinger10.so'] = '0' * 64
+    requireFailure('lib/arm64-v8a/libzkfinger10.so') {
+        fixture.verifySdkPayload(archive(both), true, true, modelHash, nativeHashes)
+    }
     requireFailure('lib/arm64-v8a/libzksensorcore.so') {
         fixture.verifySdkPayload(archive(both, 'embedding model', sharedPage), true, true, modelHash)
     }

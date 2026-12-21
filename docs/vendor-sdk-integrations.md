@@ -16,5 +16,5 @@ missing enrollment, lockout or unavailable protected storage does not authorize 
 
 Sherpa has its own capture, enrollment and storage implementation and does not depend on VoiceAuth.
 Vendor artifacts are required locally to compile these direct adapters, but are not published
-dependencies. ZKFinger's local Debug variant additionally packages its ignored runtime for evaluation;
-the source-only guarantee above applies to Git sources and release Maven artifacts, not that Debug AAR.
+dependencies. The sample packages ZKFinger in Debug and Release APKs. Both adapter AARs
+exclude the runtime. See the [ARM64 runtime selection and RELRO trade-off](../biometric-zkfinger/README.md).

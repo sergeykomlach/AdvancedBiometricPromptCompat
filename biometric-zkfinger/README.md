@@ -16,36 +16,42 @@ their own application package according to ZKTeco's terms. Do not commit those a
 repository or publish them through this module.
 
 For local adapter compilation, private vendor artifacts must be kept under
-`biometric-zkfinger/vendor-sdk/`. Its three JARs are required to compile this direct adapter; its
-ABI-matched native libraries are consumed only by the sample app's Debug variant, never by the
-library (including its Debug AAR). This directory is Git-ignored
-and never becomes a release or published Maven dependency. A consumer APK that omits the runtime
-fails closed: the provider is unavailable and does not crash the process.
+`biometric-zkfinger/vendor-sdk/`. Its three JARs are required to compile this direct adapter; the
+sample packages the runtime only in Debug and Release. The adapter AAR remains
+runtime-free in both variants. The SDK directories are Git-ignored. A consumer
+without the runtime reports the provider as unavailable.
 
-`:app:assembleSdkAbsent` builds a consumer with both optional wrappers but without their vendor
-runtimes. Building these wrappers from source still requires the official compile-only SDKs.
+`:app:assembleSdkAbsent` exercises the wrappers without either vendor runtime.
+Compiling the wrappers still requires the official compile-only SDKs.
 
 Override the SDK root with `-PzkFingerSdkDir=<directory>` containing `libs/` and optionally
 `jniLibs/`. Compilation and Dokka check all three JARs against the pinned SHA-256 inputs;
 unrelated project configuration does not require them. See [build preparation](../docs/publishing/README.md).
 
-## Optional ARM64 runtime for 16 KiB testing
+## Debug and Release runtime
 
-The unofficial [zkfinger10_16kb fork](https://github.com/Cat1m/zkfinger10_16kb/tree/07b7daf0c0e090ef55c119414759b5c40835db54)
-removes GNU RELRO protection. Use it only for isolated testing without personal data.
-Keep the four separately obtained files listed in [the fork pins](zkfinger10_16kb.properties)
-under `build/zkfinger10_16kb/arm64-v8a/` at the repository root. Keep the licensed
-JARs in the official SDK directory. Run from the checkout root in PowerShell.
+The sample APKs and the Maven test consumer's `sdkPresent` variants default to
+`-PzkFingerRuntime=fork16k`. Supply the official JARs and `vendor-sdk/jniLibs/armeabi-v7a/`.
+For ARM64, place the four separately obtained libraries from the
+[fixed revision](https://github.com/Cat1m/zkfinger10_16kb/tree/07b7daf0c0e090ef55c119414759b5c40835db54)
+in `build/zkfinger10_16kb/arm64-v8a/` at the checkout root. For a persistent location use
+`-PzkFinger16kDir=<directory containing arm64-v8a>` or set it in user Gradle properties.
+Relative fork paths resolve from the checkout root in both builds.
 
-```powershell
-.\gradlew.bat :biometric-zkfinger:prepareZkFinger16kRuntime "-PzkFinger16kDir=build/zkfinger10_16kb" --console=plain
-```
+**The unofficial ARM64 libraries disable GNU RELRO.** This reduces native memory protection.
+Review distribution rights before sharing any APK. The build checks the [fork hashes](zkfinger10_16kb.properties)
+separately from official pins and fails on missing or changed files without fallback.
 
-After this task succeeds, `biometric-zkfinger/build/zkfinger16k-runtime/` contains
-the verified JARs in `libs/` and the four verified libraries in `jniLibs/arm64-v8a/`.
-Use the [isolated consumer](../scripts/tests/maven-consumer/ZKFINGER-16K.md) to
-run the adapter with or without R8. The runtime is never included in the adapter AAR
-or selected by regular builds. The standard SDK validation remains mandatory for release.
+To switch both variants, set `zkFingerRuntime=official` in user Gradle properties or pass
+`-PzkFingerRuntime=official` to each build. Supply both official ABIs under
+`vendor-sdk/jniLibs/` and update [official pins](../scripts/vendor-sdk-checksums.properties)
+after checking the new SDK. The current official ARM64 files can crash on 16 KiB devices.
+Run the SDK-present Maven checks before distributing a replacement.
+
+For other hosts, run `:biometric-zkfinger:prepareZkFingerRuntime` and include
+`biometric-zkfinger/build/zkfinger-runtime/jniLibs` alongside the licensed JARs.
+Use only one copy of each native library. The [isolated ARM64 probe](../scripts/tests/maven-consumer/ZKFINGER-16K.md)
+still prepares a separate fork-only runtime regardless of the selected mode.
 
 ## Authentication
 

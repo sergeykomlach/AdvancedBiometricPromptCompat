@@ -17,6 +17,9 @@ def sdkChecksums = rootProject.file('../../../scripts/vendor-sdk-checksums.prope
 def fixture = new GroovyClassLoader(getClass().classLoader).parseClass(
         new File(rootProject.projectDir.parentFile, 'MavenConsumerFixture.groovy'))
 
+apply from: rootProject.file('../../../biometric-zkfinger/runtime.gradle')
+def zkRuntime = registerZkFingerRuntime(rootProject.file('../../..'), zkDirectory)
+
 android {
     namespace 'dev.skomlach.biometric.mavenconsumer'
     compileSdk {
@@ -56,7 +59,8 @@ android {
     }
     sourceSets.sherpaOnly.assets.srcDir new File(sherpaDirectory, 'assets')
     sourceSets.sdkPresent.assets.srcDir new File(sherpaDirectory, 'assets')
-    sourceSets.sdkPresent.jniLibs.srcDir new File(zkDirectory, 'jniLibs')
+    sourceSets.sdkPresent.jniLibs.srcDir zkRuntime.output.map { it.dir('jniLibs') }
+    packaging.jniLibs.keepDebugSymbols += zkRuntime.names.collect { "**/$it".toString() }
 }
 
 dependencies {
@@ -140,11 +144,15 @@ if (providers.gradleProperty('zkFinger16kRuntime').isPresent()) {
     Map<String, String> sdkHashes = [:]
     if (sherpa) {
         def verifySdk = tasks.register("verify${flavor.capitalize()}RuntimeInputs") {
+            if (zk) dependsOn zkRuntime.prepare
             doLast {
                 def sdkInputs = [(sherpaAar.name): sherpaAar]
                 if (zk) {
                     sdkInputs.putAll(zkJars.collectEntries { [(it.name): it] })
-                    sdkInputs.putAll(fixture.zkNativeInputs(zkDirectory))
+                    def nativeFiles = fixture.zkNativeInputs(zkRuntime.output.get().asFile)
+                    nativeFiles.groupBy { path, file -> zkRuntime.pins[path] }.each { pinFile, inputs ->
+                        sdkHashes.putAll(fixture.verifySdkInputs(inputs, null, pinFile))
+                    }
                 }
                 sdkHashes.putAll(fixture.verifySdkInputs(sdkInputs, sherpaModel, sdkChecksums))
             }
@@ -171,7 +179,7 @@ if (providers.gradleProperty('zkFinger16kRuntime').isPresent()) {
                 assert modules.every { it.version == libraryVersion }
                 def type = buildType.toLowerCase(Locale.ROOT)
                 def apk = layout.buildDirectory.file("outputs/apk/$flavor/$type/app-$flavor-${type}.apk").get().asFile
-                def apkHash = fixture.verifySdkPayload(apk, sherpa, zk, sdkHashes['assets/sherpa-onnx/speaker-embedding.onnx'])
+                def apkHash = fixture.verifySdkPayload(apk, sherpa, zk, sdkHashes['assets/sherpa-onnx/speaker-embedding.onnx'], sdkHashes)
                 new ZipFile(apk).withCloseable { archive ->
                     fixture.verifySoterLicense(archive)
                     if (expected.contains('biometric-custom-face-tf')) {

@@ -4,6 +4,10 @@ apply plugin: 'kotlin-android'
 def localZkFingerSdkJars = rootProject.ext.zkFingerSdkJars
 def verifyOfficialJars = rootProject.ext.registerVendorSdkVerification(project, localZkFingerSdkJars)
 
+apply from: 'runtime.gradle'
+def runtime = registerZkFingerRuntime(rootProject.projectDir, rootProject.ext.zkFingerSdkDirectory)
+runtime.prepare.configure { dependsOn verifyOfficialJars }
+
 // A consumer-owned runtime, deliberately outside the library's source sets and publications.
 def forkDir = providers.gradleProperty('zkFinger16kDir')
 def forkPins = file('zkfinger10_16kb.properties')
