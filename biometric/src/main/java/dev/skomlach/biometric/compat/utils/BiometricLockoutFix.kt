@@ -33,6 +33,7 @@ object BiometricLockoutFix {
         SharedPreferenceProvider.getPreferences("BiometricCompat_Storage")
     )
 
+    @androidx.annotation.WorkerThread
     fun reset() {
         store.clear(store.snapshot())
         LegacyBiometric.resetSoftwareLockOut()
@@ -41,9 +42,11 @@ object BiometricLockoutFix {
     internal fun snapshotDeviceLockout(resetId: String?): Map<String, Any?> = store.snapshot(resetId)
 
     internal fun clearDeviceLockout(snapshot: Map<String, Any?>, isActive: () -> Boolean) {
-        store.clear(snapshot, isActive, durable = true)
+        store.clear(snapshot, isActive)
     }
 
+    /** Persists the lockout before returning. Call from a worker thread. */
+    @androidx.annotation.WorkerThread
     fun lockout(biometricType: BiometricType) {
         lockout(biometricType) { true }
     }
@@ -61,7 +64,8 @@ object BiometricLockoutFix {
         val timestamp = getLong(key, 0L)
         if (timestamp <= 0) return@read false
         if (TrustedTimeProvider.timerActive(this, key, timestamp, timeout)) return@read true
-        store.record(key, "$key.timer", isActive = { true }) {
+        // Expiry is already established. A later read can repeat this cleanup.
+        store.record(key, "$key.timer", isActive = { true }, durable = false) {
             remove(key)
             remove("$key.timer")
         }

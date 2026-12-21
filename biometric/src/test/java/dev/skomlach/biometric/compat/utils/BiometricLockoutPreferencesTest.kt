@@ -34,6 +34,48 @@ class BiometricLockoutPreferencesTest {
         BiometricErrorLockoutPermanentFix.resetBiometricSensorPermanentlyLocked { true }
     }
 
+    private fun withCommitResult(success: Boolean): BiometricLockoutPreferences =
+        BiometricLockoutPreferences(object : SharedPreferences by prefs {
+            override fun edit(): SharedPreferences.Editor {
+                val editor = prefs.edit()
+                return object : SharedPreferences.Editor by editor {
+                    override fun apply() = error("Lockout returned without confirming persistence")
+                    override fun commit(): Boolean = success && editor.commit()
+                }
+            }
+        })
+
+    @Test fun newLockoutCommitsBothKeysAndResetOwnershipBeforeReturning() {
+        val storage = withCommitResult(true)
+        assertTrue(storage.record("face", "face.timer", isActive = { true }, afterReset = { "operation" }) {
+            putLong("face", 123L)
+            putString("face.timer", "deadline")
+        })
+        assertEquals(123L, prefs.getLong("face", 0L))
+        assertEquals("deadline", prefs.getString("face.timer", null))
+        assertEquals("operation", prefs.getString("face.reset", null))
+        assertEquals("operation", prefs.getString("face.timer.reset", null))
+    }
+
+    @Test fun failedCommitCannotReportSuccessfulLockoutRecording() {
+        val failure = assertThrows(IllegalStateException::class.java) {
+            withCommitResult(false).record("finger", "finger-uptime", isActive = { true }) {
+                putBoolean("finger", false)
+                putLong("finger-uptime", 123L)
+            }
+        }
+        assertEquals("Could not persist biometric lockout", failure.message)
+    }
+
+    @Test fun explicitResetMustConfirmPersistenceBeforeReturning() {
+        assertTrue(prefs.edit().putLong("face", 123L).commit())
+        val storage = withCommitResult(false)
+        val failure = assertThrows(IllegalStateException::class.java) {
+            storage.clear(storage.snapshot())
+        }
+        assertEquals("Could not persist biometric lockout reset", failure.message)
+    }
+
     @Test fun bootRetryKeepsPermanentFailuresRecordedDuringPartialMaintenance() {
         Settings.Global.putInt(AndroidContext.appContext.contentResolver, Settings.Global.BOOT_COUNT, 11)
         val old = BiometricType.BIOMETRIC_FACE
@@ -150,7 +192,7 @@ class BiometricLockoutPreferencesTest {
         val beforeReset = store.snapshot()
 
         store.record("fingerprint", isActive = { true }) { putLong("fingerprint", 123L) }
-        store.clear(beforeReset, durable = true)
+        store.clear(beforeReset)
 
         assertFalse(prefs.contains("face"))
         assertEquals(123L, prefs.getLong("fingerprint", 0L))
@@ -160,7 +202,7 @@ class BiometricLockoutPreferencesTest {
         prefs.edit().clear().putLong("face", 123L).commit()
         val beforeReset = store.snapshot()
 
-        store.clear(beforeReset, isActive = { false }, durable = true)
+        store.clear(beforeReset, isActive = { false })
         store.record("fingerprint", isActive = { false }) { putLong("fingerprint", 456L) }
 
         assertTrue(prefs.contains("face"))

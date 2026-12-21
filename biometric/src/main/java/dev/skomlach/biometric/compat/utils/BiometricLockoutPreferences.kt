@@ -11,7 +11,8 @@ internal class BiometricLockoutPreferences(private val preferences: SharedPrefer
     fun record(
         vararg keys: String,
         isActive: () -> Boolean,
-        durable: Boolean = false,
+        // Authentication workers must finish the disk write before handing off the result.
+        durable: Boolean = true,
         afterReset: () -> String? = { null },
         write: SharedPreferences.Editor.() -> Unit
     ): Boolean =
@@ -38,7 +39,7 @@ internal class BiometricLockoutPreferences(private val preferences: SharedPrefer
         }.associateWith { revisions[it] }
     }
 
-    fun clear(snapshot: Map<String, Any?>, isActive: () -> Boolean = { true }, durable: Boolean = false) = synchronized(lock) {
+    fun clear(snapshot: Map<String, Any?>, isActive: () -> Boolean = { true }) = synchronized(lock) {
         if (!isActive()) return@synchronized
         val editor = preferences.edit()
         for ((key, revision) in snapshot) {
@@ -47,6 +48,6 @@ internal class BiometricLockoutPreferences(private val preferences: SharedPrefer
                 revisions.remove(key)
             }
         }
-        if (durable) check(editor.commit()) { "Could not persist biometric lockout reset" } else editor.apply()
+        check(editor.commit()) { "Could not persist biometric lockout reset" }
     }
 }

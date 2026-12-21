@@ -49,6 +49,8 @@ object BiometricErrorLockoutPermanentFix {
 
     private fun bootId(): String = bootCount()?.toString() ?: processId
 
+    /** Persists the lockout before returning. Call from a worker thread. */
+    @androidx.annotation.WorkerThread
     fun setBiometricSensorPermanentlyLocked(type: BiometricType) {
         setBiometricSensorPermanentlyLocked(type) { true }
     }
@@ -137,7 +139,7 @@ object BiometricErrorLockoutPermanentFix {
         if (!LegacyBiometric.resetSoftwarePermanentLockOutForDevice(afterBoot, isActive, operationId)) return
         if (temporaryBefore != null) BiometricLockoutFix.clearDeviceLockout(temporaryBefore, isActive)
         try {
-            store.clear(permanentBefore, isActive, durable = true)
+            store.clear(permanentBefore, isActive)
         } catch (error: IllegalStateException) {
             // Retain a retry marker even if the failed commit already cleared it in memory.
             if (PENDING_RESET in permanentBefore) {
