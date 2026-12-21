@@ -2,7 +2,43 @@ apply plugin: 'com.android.library'
 apply plugin: 'kotlin-android'
 
 def localZkFingerSdkJars = rootProject.ext.zkFingerSdkJars
-rootProject.ext.registerVendorSdkVerification(project, localZkFingerSdkJars)
+def verifyOfficialJars = rootProject.ext.registerVendorSdkVerification(project, localZkFingerSdkJars)
+
+// A consumer-owned runtime, deliberately outside the library's source sets and publications.
+def forkDir = providers.gradleProperty('zkFinger16kDir')
+def forkPins = file('zkfinger10_16kb.properties')
+def forkLibraries = providers.provider {
+    if (!forkDir.orNull?.trim()) {
+        throw new GradleException('Set -PzkFinger16kDir to the fork directory containing arm64-v8a/')
+    }
+    def root = rootProject.file(forkDir.get())
+    def pins = new Properties()
+    forkPins.withInputStream { pins.load(it) }
+    def expected = ['libslkidcap.so', 'libzkalg12.so', 'libzkfinger10.so', 'libzksensorcore.so']
+    expected.collectEntries { name ->
+        [(new File(root, "arm64-v8a/$name")): pins.getProperty("jniLibs/arm64-v8a/$name")]
+    }
+}
+def verifyFork = tasks.register('verifyZkFinger16kRuntime') {
+    group = 'verification'
+    dependsOn verifyOfficialJars
+    doLast {
+        forkLibraries.get().each { library, pin ->
+            if (!(pin ==~ /[0-9a-f]{64}/) || !library.isFile() ||
+                    java.security.MessageDigest.getInstance('SHA-256').digest(library.bytes).encodeHex().toString() != pin) {
+                throw new GradleException("Missing or mismatched experimental ZKFinger library: $library")
+            }
+        }
+    }
+}
+tasks.register('prepareZkFinger16kRuntime', Sync) {
+    group = 'verification'
+    description = 'Prepare the ARM64 test runtime without RELRO, outside the published AAR.'
+    dependsOn verifyFork
+    from(localZkFingerSdkJars) { into 'libs' }
+    from(forkLibraries.map { it.keySet() }) { into 'jniLibs/arm64-v8a' }
+    into layout.buildDirectory.dir('zkfinger16k-runtime')
+}
 
 android {
     lint {

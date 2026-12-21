@@ -73,6 +73,67 @@ dependencies {
     sdkPresentRuntimeOnly files(zkJars)
 }
 
+// This fork lacks RELRO. Keep its inputs, application ID and verdict separate from sdkPresent.
+if (providers.gradleProperty('zkFinger16kRuntime').isPresent()) {
+    def fork = rootProject.file(providers.gradleProperty('zkFinger16kRuntime').get())
+    def forkJars = zkJars.collect { new File(fork, "libs/$it.name") }
+    def pins = rootProject.file('../../../biometric-zkfinger/zkfinger10_16kb.properties')
+    def names = ['libslkidcap.so', 'libzkalg12.so', 'libzkfinger10.so', 'libzksensorcore.so']
+    def nativeInputs = names.collectEntries { name ->
+        [("jniLibs/arm64-v8a/$name".toString()): new File(fork, "jniLibs/arm64-v8a/$name")]
+    }
+    def verifyInputs = tasks.register('verifyZkForkRuntimeInputs') {
+        doLast {
+            fixture.verifySdkInputs(forkJars.collectEntries { [(it.name): it] }, null, sdkChecksums)
+            fixture.verifySdkInputs(nativeInputs, null, pins)
+        }
+    }
+    def jniDir = layout.buildDirectory.dir('zkFork/jniLibs')
+    def prepareNative = tasks.register('prepareZkForkNative', Sync) {
+        dependsOn verifyInputs
+        from(nativeInputs.values()) { into 'arm64-v8a' }
+        into jniDir
+    }
+    android.productFlavors.create('zkFork') {
+        dimension 'providers'
+        applicationIdSuffix '.zkfork'
+        ndk.abiFilters.add('arm64-v8a')
+        buildConfigField 'int', 'EXPECTED_PROVIDERS', '1'
+    }
+    def forkSelector = androidComponents.selector().withFlavor(new kotlin.Pair('providers', 'zkFork'))
+    androidComponents.beforeVariants(forkSelector) { variant ->
+        if (!(variant.buildType in ['debug', 'minified'])) variant.enable = false
+    }
+    androidComponents.onVariants(forkSelector) { variant ->
+        // Preserve the reviewed binaries byte-for-byte, including their ELF metadata.
+        names.each { variant.packaging.jniLibs.keepDebugSymbols.add("**/$it".toString()) }
+    }
+    android.sourceSets.zkFork.jniLibs.srcDir jniDir
+    dependencies.add('zkForkImplementation', "dev.skomlach:biometric-zkfinger:$libraryVersion")
+    dependencies.add('zkForkImplementation', files(forkJars))
+    ['Debug', 'Minified'].each { type ->
+        def folder = type.toLowerCase(Locale.ROOT)
+        tasks.matching { it.name == "preZkFork${type}Build" }.configureEach { dependsOn prepareNative }
+        tasks.register("verifyZkFork${type}") {
+            group = 'verification'
+            dependsOn "assembleZkFork${type}"
+            doLast {
+                def apk = layout.buildDirectory.file("outputs/apk/zkFork/$folder/app-zkFork-${folder}.apk").get().asFile
+                new ZipFile(apk).withCloseable { zip ->
+                    nativeInputs.each { name, file ->
+                        def entry = zip.getEntry(name.replace('jniLibs/', 'lib/'))
+                        assert entry != null && entry.size == file.length()
+                        zip.getInputStream(entry).withCloseable { stream ->
+                            assert java.util.Arrays.equals(stream.bytes, file.bytes) : "Packaged binary changed: $name"
+                        }
+                    }
+                }
+                logger.lifecycle("Experimental ARM64 ZKFinger APK verified (no RELRO, not a release check): $apk")
+            }
+        }
+    }
+}
+
 ['ktxOnly', 'sdkAbsent', 'sherpaOnly', 'sdkPresent'].each { flavor ->
     def sherpa = flavor in ['sherpaOnly', 'sdkPresent']
     def zk = flavor == 'sdkPresent'

@@ -29,6 +29,26 @@ Override the SDK root with `-PzkFingerSdkDir=<directory>` containing `libs/` and
 `jniLibs/`. Compilation and Dokka check all three JARs against the pinned SHA-256 inputs;
 unrelated project configuration does not require them. See [build preparation](../docs/publishing/README.md).
 
+## Optional ARM64 runtime for 16 KiB testing
+
+The unofficial [zkfinger10_16kb fork](https://github.com/Cat1m/zkfinger10_16kb/tree/07b7daf0c0e090ef55c119414759b5c40835db54)
+removes GNU RELRO protection. Use it only for isolated testing without personal data.
+Keep the four separately obtained files listed in [the fork pins](zkfinger10_16kb.properties)
+under `build/zkfinger10_16kb/arm64-v8a/` at the repository root. Keep the licensed
+JARs in the official SDK directory. Run from the checkout root in PowerShell.
+
+```powershell
+.\gradlew.bat :biometric-zkfinger:prepareZkFinger16kRuntime "-PzkFinger16kDir=build/zkfinger10_16kb" --console=plain
+```
+
+After this task succeeds, `biometric-zkfinger/build/zkfinger16k-runtime/` contains
+the verified JARs in `libs/` and the four verified libraries in `jniLibs/arm64-v8a/`.
+Use the [isolated consumer](../scripts/tests/maven-consumer/ZKFINGER-16K.md) to
+run the adapter with or without R8. The runtime is never included in the adapter AAR
+or selected by regular builds. The standard SDK validation remains mandatory for release.
+
+## Authentication
+
 The manager stores enrolled templates in protected encrypted preferences and reloads them into
 `ZKFingerService` for each active capture session. USB device permission is requested at runtime.
 
