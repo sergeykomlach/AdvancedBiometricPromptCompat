@@ -22,7 +22,7 @@ import org.junit.Assert.assertThrows
 @org.robolectric.annotation.Config(sdk = [29])
 class AbstractSoftwareBiometricManagerLockoutTest {
     @Test @org.robolectric.annotation.Config(sdk = [35], shadows = [CredentialTimeShadow::class])
-    fun firstFailureAfterPinStartsFreshCounterBeforeCleanup() {
+    fun firstFailureAfterPinStartsFreshCounterBeforeCleanup() = CredentialTimeShadow.withCurrentService {
         val prefs = FakeSharedPreferences()
         val manager = TestManager(prefs)
         Settings.Global.putInt(AndroidContext.appContext.contentResolver, Settings.Global.BOOT_COUNT, 5)
@@ -39,7 +39,7 @@ class AbstractSoftwareBiometricManagerLockoutTest {
     }
 
     @Test @org.robolectric.annotation.Config(sdk = [35], shadows = [CredentialTimeShadow::class])
-    fun softwareResetRequiresProofAndPreservesNewerFailure() {
+    fun softwareResetRequiresProofAndPreservesNewerFailure() = CredentialTimeShadow.withCurrentService {
         val prefs = FakeSharedPreferences()
         val manager = TestManager(prefs)
         val resolver = AndroidContext.appContext.contentResolver

@@ -18,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -26,6 +27,21 @@ import org.robolectric.annotation.Implements
 class CredentialTimeShadow {
     companion object {
         var lastPin = -1L
+
+        fun withCurrentService(test: () -> Unit) {
+            // AndroidContext can outlive Robolectric's per-test service and its shadow.
+            val cached = requireNotNull(AndroidContext.appInstance)
+            val current = RuntimeEnvironment.getApplication()
+            val name = Context.BIOMETRIC_SERVICE
+            val previous = cached.getSystemService(name)
+            if (cached !== current) shadowOf(cached).setSystemService(name, current.getSystemService(name))
+            try {
+                test()
+            } finally {
+                lastPin = -1L
+                if (cached !== current) shadowOf(cached).setSystemService(name, previous)
+            }
+        }
     }
 
     @Implementation(minSdk = 35)
@@ -50,7 +66,7 @@ class BiometricLockoutPreferencesTest {
     private val pending = pendingResetPreferences()
 
     @Test @Config(sdk = [35], shadows = [CredentialTimeShadow::class])
-    fun missingEvidenceCannotAuthorizeReset() {
+    fun missingEvidenceCannotAuthorizeReset() = CredentialTimeShadow.withCurrentService {
         val resolver = AndroidContext.appContext.contentResolver
         val fix = BiometricErrorLockoutPermanentFix
         Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, 8)
@@ -67,7 +83,7 @@ class BiometricLockoutPreferencesTest {
     }
 
     @Test @Config(sdk = [35], shadows = [CredentialTimeShadow::class])
-    fun onlyNewerDeviceCredentialClearsItsOwnGenerationOfLockout() {
+    fun onlyNewerDeviceCredentialClearsItsOwnGenerationOfLockout() = CredentialTimeShadow.withCurrentService {
         val resolver = AndroidContext.appContext.contentResolver
         Settings.Global.putInt(resolver, Settings.Global.BOOT_COUNT, 10)
         val fix = BiometricErrorLockoutPermanentFix
@@ -92,13 +108,16 @@ class BiometricLockoutPreferencesTest {
         BiometricErrorLockoutPermanentFix.resetBiometricSensorPermanentlyLocked { true }
     }
 
-    private fun withCommitResult(success: Boolean): BiometricLockoutPreferences =
+    private fun withCommitResult(success: Boolean, onCommit: () -> Unit = {}): BiometricLockoutPreferences =
         BiometricLockoutPreferences(object : SharedPreferences by prefs {
             override fun edit(): SharedPreferences.Editor {
                 val editor = prefs.edit()
                 return object : SharedPreferences.Editor by editor {
                     override fun apply() = error("Lockout returned without confirming persistence")
-                    override fun commit(): Boolean = success && editor.commit()
+                    override fun commit(): Boolean {
+                        onCommit()
+                        return success && editor.commit()
+                    }
                 }
             }
         })
@@ -123,6 +142,24 @@ class BiometricLockoutPreferencesTest {
             }
         }
         assertEquals("Could not persist biometric lockout", failure.message)
+    }
+
+    @Test fun resetCommitsLockoutAndOwnershipRemovalTogether() {
+        var commits = 0
+        val storage = withCommitResult(true) { commits++ }
+        storage.record("face", "face.timer", isActive = { true }, afterReset = { "prior" }) {
+            putLong("face", 123L)
+            putString("face.timer", "deadline")
+        }
+        val snapshot = storage.snapshot()
+        val keys = listOf("face", "face.timer", "face.reset", "face.timer.reset")
+        assertTrue(snapshot.keys.containsAll(keys))
+        commits = 0
+        storage.clear(snapshot)
+        assertEquals(1, commits)
+        for (key in keys) {
+            assertFalse(key, prefs.contains(key))
+        }
     }
 
     @Test fun explicitResetMustConfirmPersistenceBeforeReturning() {

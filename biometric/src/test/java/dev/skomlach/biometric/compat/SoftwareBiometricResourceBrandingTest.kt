@@ -1,10 +1,33 @@
 package dev.skomlach.biometric.compat
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 class SoftwareBiometricResourceBrandingTest {
+    // Match the brand and SDK names, but not "zk" embedded in localized words.
+    private val zkBrand = """ZK(?:Finger|Teco|Android|Sensor)|(?<![\p{L}\p{M}])ZK(?![\p{L}\p{M}])"""
+    private val technicalName = Regex(
+        ">([^<]*(?:FaceTF|$zkBrand|WideGamut|DeviceCredential|CryptoObject|PCM|precomputed|embedding|Biometric API)[^<]*)<",
+        RegexOption.IGNORE_CASE
+    )
+
+    @Test
+    fun czechWordsContainingZkAreNotBrandNames() {
+        for (text in listOf("Zkuste to znovu", "Nízké rozlišení", "Kvalita je nízká")) {
+            assertFalse(text, technicalName.containsMatchIn("<string>$text</string>"))
+        }
+    }
+
+    @Test
+    fun standaloneAndCompoundBrandNamesRemainForbidden() {
+        val names = listOf("ZK", "(zk)", "ZK-4500", "ZK4500", "ZKFinger10", "zkteco",
+            "zkandroidcore", "ZKSensor", "FaceTF", "PCM")
+        for (name in names) {
+            assertTrue(name, technicalName.containsMatchIn("<string>Reader: $name.</string>"))
+        }
+    }
 
     @Test
     fun softwareBiometricStringsDoNotExposeTechnicalNames() {
@@ -23,10 +46,7 @@ class SoftwareBiometricResourceBrandingTest {
                     .toList().also { assertTrue("No strings.xml under $root", it.isNotEmpty()) }
             }
             .flatMap { file ->
-                Regex(
-                    ">([^<]*(FaceTF|ZK|WideGamut|DeviceCredential|CryptoObject|PCM|precomputed|embedding|Biometric API)[^<]*)<",
-                    RegexOption.IGNORE_CASE
-                )
+                technicalName
                     .findAll(file.readText())
                     .map { match ->
                         "${file.path}: ${match.groupValues[1].trim()}"

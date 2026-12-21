@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.utils
 
+import android.annotation.SuppressLint
 import android.content.SharedPreferences
 
 internal class BiometricLockoutPreferences(private val preferences: SharedPreferences) {
@@ -39,6 +40,8 @@ internal class BiometricLockoutPreferences(private val preferences: SharedPrefer
         }.associateWith { revisions[it] }
     }
 
+    // KTX edit(commit = true) discards the commit result required to confirm the reset.
+    @SuppressLint("UseKtx")
     fun clear(snapshot: Map<String, Any?>, isActive: () -> Boolean = { true }) = synchronized(lock) {
         if (!isActive()) return@synchronized
         val editor = preferences.edit()
