@@ -1,0 +1,102 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
+import org.gradle.api.publish.maven.tasks.PublishToMavenLocal
+import org.gradle.plugins.signing.Sign
+
+// Isolated Android consumers use the same dependency metadata as the Maven artifacts.
+// Only unsigned AARs are copied, never to a shared Maven cache. Debug is the default.
+gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any {
+        it instanceof PublishToMavenRepository || it instanceof PublishToMavenLocal ||
+            it instanceof Sign || it.name == 'postRelease'
+    }) throw new GradleException('Mobile QA cannot sign or publish')
+}
+
+gradle.rootProject { root ->
+    def fixture = new GroovyClassLoader(getClass().classLoader).parseClass(root.file('scripts/tests/MavenConsumerFixture.groovy'))
+    root.tasks.register('verifyMobileStaging') {
+        doLast {
+            def modules = fixture.mobileModules(false)
+            def sandbox = Files.createTempDirectory(temporaryDir.toPath(), 'mobile-').toFile()
+            def base = new File(sandbox, 'build/mobile-release')
+            def source = 'release:' + fixture.sourceFingerprint(sandbox, modules)
+            def candidate = fixture.stage(base, '1', modules, source, true) { pending ->
+                modules.each { name ->
+                    def dir = new File(pending, "dev/skomlach/$name/1")
+                    dir.mkdirs()
+                    ['aar', 'pom'].each { ext -> new File(dir, "$name-1.$ext").text = "original-$name" }
+                }
+            }
+            def marker = new File(base, 'current.txt')
+            def rejected = { boolean vendor, String cause ->
+                try {
+                    fixture.mobileRepository(sandbox, 'release', '1', vendor)
+                    throw new AssertionError('An incomplete or mismatched stage was accepted')
+                } catch (IllegalStateException expected) {
+                    assert expected.message.startsWith(cause)
+                    logger.lifecycle("Rejected mobile fixture: ${expected.message}")
+                }
+            }
+            rejected(false, 'Stage mobile release first')
+            marker.text = candidate.name
+            assert fixture.mobileRepository(sandbox, 'release', '1', false) == candidate
+            rejected(true, 'Candidate manifest does not match')
+            def change = { String path ->
+                def input = new File(sandbox, path)
+                input.parentFile.mkdirs()
+                input.text = 'changed'
+            }
+            def debug = fixture.sourceFingerprint(sandbox, modules, 'debug')
+            change('biometric/src/debug/Debug.kt')
+            assert fixture.sourceFingerprint(sandbox, modules, 'debug') != debug
+            assert fixture.mobileRepository(sandbox, 'release', '1', false) == candidate
+            new File(candidate, 'dev/skomlach/common/1/common-1.aar').text = 'modified'
+            rejected(false, 'SHA-256 mismatch')
+            new File(candidate, 'dev/skomlach/common/1/common-1.aar').text = 'original-common'
+            def updatedDebug = fixture.sourceFingerprint(sandbox, modules, 'debug')
+            change('biometric-api/src/main/OemApi.kt')
+            rejected(false, 'Candidate source fingerprint does not match')
+            assert fixture.sourceFingerprint(sandbox, modules, 'debug') != updatedDebug
+            def afterApi = fixture.sourceFingerprint(sandbox, modules, 'debug')
+            def release = fixture.sourceFingerprint(sandbox, modules)
+            change('biometric/src/release/Release.kt')
+            assert fixture.sourceFingerprint(sandbox, modules, 'debug') == afterApi
+            assert fixture.sourceFingerprint(sandbox, modules) != release
+            def afterRelease = fixture.sourceFingerprint(sandbox, modules)
+            change('build.gradle')
+            assert fixture.sourceFingerprint(sandbox, modules) != afterRelease
+        }
+    }
+    ['Debug', 'Release'].each { variant ->
+        root.tasks.register("stageMobile${variant}") {
+            def modules = fixture.mobileModules(root.providers.gradleProperty('mobileVendorSdks').orNull == 'true')
+            def mode = variant.toLowerCase(Locale.ROOT)
+            def source = mode + ':' + fixture.sourceFingerprint(root.projectDir, modules, mode)
+            modules.each { name ->
+                dependsOn ":${name}:bundle${variant}Aar", ":${name}:generatePomFileForReleasePublication"
+            }
+            doLast {
+                def version = root.ext.libVersion
+                def base = root.layout.buildDirectory.dir("mobile-$mode").get().asFile
+                def repo = fixture.stage(base, version, modules, source, true) { target ->
+                    modules.each { name ->
+                        def module = root.project(":${name}")
+                        def dir = new File(target, "dev/skomlach/${name}/${version}")
+                        dir.mkdirs()
+                        def aar = module.tasks.named("bundle${variant}Aar").get().archiveFile.get().asFile
+                        def pom = module.layout.buildDirectory.file('publications/release/pom-default.xml').get().asFile
+                        Files.copy(aar.toPath(), new File(dir, "${name}-${version}.aar").toPath())
+                        Files.copy(pom.toPath(), new File(dir, "${name}-${version}.pom").toPath())
+                    }
+                }
+                fixture.verify(repo, version, modules, mode + ':' + fixture.sourceFingerprint(root.projectDir, modules, mode), true)
+                def pointer = Files.createTempFile(base.toPath(), '.current-', '.txt')
+                Files.writeString(pointer, repo.name)
+                Files.move(pointer, base.toPath().resolve('current.txt'),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                logger.lifecycle("Verified mobile $mode repository: $repo")
+            }
+        }
+    }
+}

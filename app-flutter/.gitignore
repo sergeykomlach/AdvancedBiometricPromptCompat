@@ -1,0 +1,7 @@
+.dart_tool/
+.flutter-plugins*
+android/local.properties
+android/.kotlin/
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+android/gradlew*
+android/gradle/wrapper/gradle-wrapper.jar

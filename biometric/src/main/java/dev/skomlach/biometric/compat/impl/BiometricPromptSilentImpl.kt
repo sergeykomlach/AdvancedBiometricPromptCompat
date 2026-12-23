@@ -264,6 +264,7 @@ class BiometricPromptSilentImpl(override val builder: BiometricPromptCompat.Buil
         }
         //non fatal
         if (!builder.isBehaviorFirstStage() && isRetryableBiometricFailure(failureReason, providerFinished)) {
+            callback?.onAuthAttemptFailed(normalizedModule?.type ?: BiometricType.BIOMETRIC_ANY)
             return
         }
         authFinished[normalizedModule?.type] =

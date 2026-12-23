@@ -25,6 +25,8 @@ def signDemoRelease = providers.gradleProperty('signDemoRelease').map { value ->
     if (value.equalsIgnoreCase('false')) return false
     throw new GradleException('signDemoRelease must be true or false')
 }.getOrElse(false)
+def qa = providers.gradleProperty('demoProfile').isPresent()
+if (qa && signDemoRelease) throw new GradleException('The local QA profile cannot use distribution signing')
 def demoSigningValues = [:]
 if (signDemoRelease) {
     def fields = ['ABPC_DEMO_KEYSTORE', 'ABPC_DEMO_STORE_PASSWORD',
@@ -43,6 +45,8 @@ android {
     }
     defaultConfig {
         applicationId "dev.skomlach.biometric.app"
+        if (!qa) buildConfigField 'boolean', 'VERIFY_DEMO_PROVIDERS', 'false'
+        manifestPlaceholders.reportAuthority = "dev.skomlach.biometric.fileprovider"
         minSdkVersion minSDK
         //targetSdkPreview targetSDK
         targetSdkVersion targetSDK
@@ -70,6 +74,11 @@ android {
             jniDebuggable false
             debuggable false
             if (signDemoRelease) signingConfig signingConfigs.demoRelease
+            if (qa) {
+                applicationIdSuffix '.qa'
+                manifestPlaceholders.reportAuthority = 'dev.skomlach.biometric.app.qa.fileprovider'
+                signingConfig signingConfigs.debug
+            }
             //renderscriptDebuggable false
             proguardFile "proguard-rules.pro"
             proguardFile getDefaultProguardFile("proguard-android-optimize.txt")
@@ -98,12 +107,12 @@ android {
             matchingFallbacks = ['debug']
         }
     }
-    def zkJni = project(':' + libArtifactId_biometric_zkfinger).layout.buildDirectory.dir('zkfinger-runtime/jniLibs')
-    ['debug', 'release'].each { type ->
-        sourceSets.getByName(type).jniLibs.srcDir zkJni
+    if (!qa) {
+        def zkJni = project(':' + libArtifactId_biometric_zkfinger).layout.buildDirectory.dir('zkfinger-runtime/jniLibs')
+        ['debug', 'release'].each { type -> sourceSets.getByName(type).jniLibs.srcDir zkJni }
+        packaging.jniLibs.keepDebugSymbols += ['**/libslkidcap.so', '**/libzkalg12.so', '**/libzkfinger10.so', '**/libzksensorcore.so']
+        sourceSets.debug.assets.srcDir new File(rootProject.ext.sherpaOnnxSdkDirectory, 'assets')
     }
-    packaging.jniLibs.keepDebugSymbols += ['**/libslkidcap.so', '**/libzkalg12.so', '**/libzkfinger10.so', '**/libzksensorcore.so']
-    sourceSets.debug.assets.srcDir new File(rootProject.ext.sherpaOnnxSdkDirectory, 'assets')
     sourceSets.sherpaOnly.assets.srcDir new File(rootProject.ext.sherpaOnnxSdkDirectory, 'assets')
     ['debug', 'sdkAbsent', 'sherpaOnly'].each { variant ->
         sourceSets.getByName(variant).java.srcDir 'src/leakCanary/java'
@@ -125,9 +134,16 @@ android {
     }
 
 }
-// AGP resolves JNI source directories without retaining FileCollection.builtBy.
-tasks.matching { it.name in ['preDebugBuild', 'preReleaseBuild'] }.configureEach {
-    dependsOn ":${libArtifactId_biometric_zkfinger}:prepareZkFingerRuntime"
+if (qa) {
+    ext.advancedBiometricRoot = rootProject.projectDir
+    ext.demoProviderBuildTypes = ['debug', 'release']
+    apply from: rootProject.file('app/src/mobile/profile.gradle')
+    apply from: rootProject.file('bindings/android/providers.gradle')
+} else {
+    // AGP resolves JNI source directories without retaining FileCollection.builtBy.
+    tasks.matching { it.name in ['preDebugBuild', 'preReleaseBuild'] }.configureEach {
+        dependsOn ":${libArtifactId_biometric_zkfinger}:prepareZkFingerRuntime"
+    }
 }
 androidComponents.onVariants(androidComponents.selector().all()) { variant ->
     // Avoid inflating the demo's DEX files on every cold start, especially on older ART.
@@ -143,22 +159,28 @@ dependencies {
     implementation project(":" + libArtifactId_common)
     implementation project(":" + libArtifactId_biometric)
     implementation project(":" + libArtifactId_biometric_ktx)
-    implementation project(":" + libArtifactId_biometric_custom_face_tf)
-    implementation project(":" + libArtifactId_biometric_custom_behavior)
-    implementation project(":" + libArtifactId_biometric_zkfinger)
-    implementation project(":" + libArtifactId_biometric_sherpa_onnx)
-    debugImplementation project(":" + libArtifactId_biometric_custom_voice)
-    releaseImplementation project(":" + libArtifactId_biometric_custom_voice)
+    // The two integration fixtures keep their own provider matrix in every demo profile.
+    def wrappers = [libArtifactId_biometric_custom_face_tf, libArtifactId_biometric_custom_behavior,
+                    libArtifactId_biometric_zkfinger, libArtifactId_biometric_sherpa_onnx]
+    wrappers.each { module ->
+        if (qa) {
+            sdkAbsentImplementation project(":" + module)
+            sherpaOnlyImplementation project(":" + module)
+        } else implementation project(":" + module)
+    }
     sdkAbsentImplementation project(":" + libArtifactId_biometric_custom_voice)
+    sherpaOnlyImplementation files(rootProject.ext.sherpaOnnxSdkAar)
+    if (!qa) {
+        debugImplementation project(":" + libArtifactId_biometric_custom_voice)
+        releaseImplementation project(":" + libArtifactId_biometric_custom_voice)
 
-    // Local-only runtime downloaded from the official sherpa-onnx release. It is intentionally
-    // absent from source control and release builds; production consumers add their own copy.
-    def localSherpaOnnxAar = rootProject.ext.sherpaOnnxSdkAar
-    debugImplementation files(localSherpaOnnxAar)
-    sherpaOnlyImplementation files(localSherpaOnnxAar)
-    // Sample runtime opt-ins never become dependencies of a library publication.
-    debugRuntimeOnly files(rootProject.ext.zkFingerSdkJars)
-    releaseRuntimeOnly files(rootProject.ext.zkFingerSdkJars)
+        // Local-only runtime downloaded from the official sherpa-onnx release. It is intentionally
+        // absent from source control and release builds; production consumers add their own copy.
+        debugImplementation files(rootProject.ext.sherpaOnnxSdkAar)
+        // Sample runtime opt-ins never become dependencies of a library publication.
+        debugRuntimeOnly files(rootProject.ext.zkFingerSdkJars)
+        releaseRuntimeOnly files(rootProject.ext.zkFingerSdkJars)
+    }
 
 //"dev.skomlach:biometric:${libsMajorVersion + "." + libsMinorVersion}"
     implementation libs.conscrypt.android

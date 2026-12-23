@@ -1,0 +1,15 @@
+# Only ship the plugin and the example source.
+/*
+!/lib/
+!/android/
+/android/*
+!/android/build.gradle
+!/android/src/
+!/example/
+/example/*
+!/example/lib/
+!/example/pubspec.yaml
+!/pubspec.yaml
+!/README.md
+!/LICENSE
+!/CHANGELOG.md

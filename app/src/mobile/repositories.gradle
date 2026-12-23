@@ -1,0 +1,20 @@
+// Resolve one complete, immutable candidate for this entire build.
+def checkout = file(providers.gradleProperty('advancedBiometricRoot').get()).canonicalFile
+def fixture = new GroovyClassLoader(getClass().classLoader).parseClass(new File(checkout, 'scripts/tests/MavenConsumerFixture.groovy'))
+def variant = providers.gradleProperty('mobileArtifactVariant').getOrElse('release')
+// Repository demos apply profile.gradle. Generated consumers use their own optional modules.
+def vendor = project.ext.has('demoWithVendor') ? demoWithVendor :
+        providers.gradleProperty('advancedBiometricProviders').getOrElse('').tokenize(',').any {
+            it.trim() in ['sherpa', 'zkfinger']
+        }
+def staged = fixture.mobileRepository(checkout, variant, providers.gradleProperty('advancedBiometricVersion').get(), vendor)
+allprojects {
+    repositories {
+        exclusiveContent {
+            forRepository { maven { url = staged.toURI() } }
+            filter { includeGroup 'dev.skomlach' }
+        }
+        google()
+        mavenCentral()
+    }
+}

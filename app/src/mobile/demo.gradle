@@ -1,0 +1,47 @@
+// Reuse the XML sample's screens and diagnostics in the other three Android hosts.
+def checkout = rootProject.file(project.property('advancedBiometricRoot'))
+def standalone = checkout != rootProject.projectDir
+apply from: new File(checkout, 'app/src/mobile/profile.gradle')
+apply from: new File(checkout, 'bindings/android/providers.gradle')
+android {
+    if (standalone) compileSdk { version = release(36) { it.minorApiLevel = 1 } }
+    buildFeatures {
+        viewBinding = true
+        buildConfig = true
+    }
+    sourceSets.main {
+        def shared = ['main', 'mobile', 'release'].collect { new File(checkout, "app/src/$it/java") }
+        if (standalone) shared.add(new File(checkout, 'app/src/mobile/bridge'))
+        java.srcDirs(shared)
+        // AGP 9's built-in Kotlin compiler uses a separate source directory set.
+        if (!project.pluginManager.hasPlugin('org.jetbrains.kotlin.android')) {
+            kotlin.srcDirs(shared)
+        }
+        res.srcDir new File(checkout, 'app/src/main/res')
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes.release {
+        minifyEnabled = true
+        shrinkResources = true
+        // Local test apps only. No production signing material required.
+        signingConfig = signingConfigs.debug
+    }
+}
+dependencies {
+    implementation libs.conscrypt.android
+    implementation libs.androidx.multidex
+    implementation libs.androidx.appcompat
+    implementation libs.material
+    implementation libs.androidx.constraintlayout
+    if (standalone) {
+        implementation libs.androidx.navigation.fragment.ktx
+        implementation libs.androidx.navigation.ui.ktx
+    }
+    implementation libs.dexlib2
+    implementation libs.okhttp
+    implementation libs.okhttp.urlconnection
+    implementation libs.gson
+}

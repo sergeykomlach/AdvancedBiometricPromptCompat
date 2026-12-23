@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.library'
+    id 'kotlin-android'
+    alias(libs.plugins.compose.compiler)
+}
+
+android {
+    namespace 'dev.skomlach.biometric.compose'
+    defaultConfig {
+        minSdkVersion minSDK
+        targetSdkVersion targetSDK
+    }
+    buildFeatures { compose true }
+    compileOptions {
+        sourceCompatibility javaVersion
+        targetCompatibility javaVersion
+    }
+}
+kotlin { jvmToolchain(javaVersion.ordinal() + 1) }
+
+dependencies {
+    api project(':biometric-ktx')
+    api "androidx.biometric:biometric-compose:${libs.versions.biometric.get()}"
+    api 'androidx.compose.runtime:runtime:1.10.6'
+    implementation 'androidx.activity:activity-compose:1.12.3'
+    implementation "androidx.lifecycle:lifecycle-viewmodel-compose:${libs.versions.lifecycleProcess.get()}"
+    testImplementation libs.junit
+}
+
+ext {
+    PUBLISH_GROUP_ID = libsGroupId
+    PUBLISH_ARTIFACT_ID = 'biometric-compose'
+    PUBLISH_VERSION = libVersion
+}
+apply from: "${rootProject.projectDir}/scripts/publish-mavencentral.gradle"

@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.application'
+    id 'kotlin-android'
+    alias(libs.plugins.compose.compiler)
+}
+
+android {
+    namespace 'dev.skomlach.biometric.compose.demo'
+    defaultConfig {
+        applicationId 'dev.skomlach.biometric.compose.demo'
+        minSdkVersion minSDK
+        targetSdkVersion targetSDK
+        versionCode libsVersionCode
+        versionName libVersion
+    }
+    buildFeatures { compose true }
+    compileOptions {
+        sourceCompatibility javaVersion
+        targetCompatibility javaVersion
+    }
+}
+kotlin { jvmToolchain(javaVersion.ordinal() + 1) }
+
+dependencies {
+    implementation project(':biometric-compose')
+    implementation libs.androidx.appcompat
+    implementation 'androidx.activity:activity-compose:1.12.3'
+    implementation 'androidx.compose.material3:material3:1.4.0'
+    testImplementation libs.junit
+}

@@ -1,0 +1,184 @@
+package dev.skomlach.biometric.bridge
+
+import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.annotation.MainThread
+import dev.skomlach.biometric.compat.AuthenticationResult
+import dev.skomlach.biometric.compat.BiometricAuthRequest
+import dev.skomlach.biometric.compat.BiometricManagerCompat
+import dev.skomlach.biometric.compat.BiometricPromptCompat
+import dev.skomlach.biometric.compat.auth.CompatAuthenticationLauncher
+import dev.skomlach.biometric.compat.auth.CompatAuthenticationResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Optional native integration point for provider-specific views and stricter application policy. */
+interface BiometricBridgeHost {
+    fun configureBiometricPrompt(builder: BiometricPromptCompat.Builder, setup: Boolean)
+}
+
+/** Verify the current account and consume a fresh, native enrollment grant on the main thread.
+ * Implementations must not block or trust a flag supplied by Dart or JavaScript. */
+fun interface BiometricEnrollmentAuthorizer {
+    fun authorizeBiometricEnrollment(request: BiometricAuthRequest): Boolean
+}
+
+private typealias Payload = Map<String, Any>
+private fun status(value: String): Payload = mapOf("status" to value)
+
+internal fun CompatAuthenticationResult.payload(): Payload {
+    fun factors(state: String, values: Set<AuthenticationResult>) = mapOf(
+        "status" to state,
+        "factors" to values.map { factor ->
+            buildMap {
+                factor.type?.let { put("type", it.name) }
+                if (state == "success") put("source", factor.source.name)
+                factor.reason?.let { put("reason", it.name) }
+            }
+        }
+    )
+    return when (this) {
+        is CompatAuthenticationResult.Success -> factors("success", results)
+        is CompatAuthenticationResult.Error -> factors("error", results)
+        is CompatAuthenticationResult.Canceled -> factors("canceled", results)
+        is CompatAuthenticationResult.CustomFallbackSelected -> mapOf("status" to "fallback", "index" to index)
+    }
+}
+
+/** One active operation per engine. Object identity protects against late callbacks after reuse. */
+internal class PendingCall {
+    private var active: Ticket? = null
+
+    inner class Ticket(private val reply: (Payload) -> Unit) {
+        var stop: (() -> Unit)? = null
+        private var cancellation: ((Payload) -> Unit)? = null
+        val canStart: Boolean get() = active === this && cancellation == null
+
+        fun requestCancel(acknowledge: (Payload) -> Unit) {
+            if (cancellation != null) return acknowledge(status("busy"))
+            cancellation = acknowledge
+            stop?.invoke()
+        }
+
+        fun finish(result: Payload) {
+            if (active !== this) return
+            active = null
+            stop = null
+            val acknowledge = cancellation
+            cancellation = null
+            try {
+                reply(if (acknowledge == null) result else status("canceled"))
+            } finally {
+                acknowledge?.invoke(status("canceled"))
+            }
+        }
+
+        fun abort() {
+            if (active !== this) return
+            try {
+                if (cancellation == null) requestCancel {}
+            } finally {
+                // Detaching a runtime cannot wait for a callback to its previous host.
+                finish(status("canceled"))
+            }
+        }
+    }
+
+    fun begin(reply: (Payload) -> Unit): Ticket? =
+        if (active != null) null else Ticket(reply).also { active = it }
+
+    fun cancel(reply: (Payload) -> Unit) {
+        val ticket = active ?: return reply(status("idle"))
+        ticket.requestCancel(reply)
+    }
+
+    fun detach() { active?.abort() }
+}
+
+/** Android entry point shared by Flutter and React Native. Create one instance per runtime. */
+class BiometricBridge {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val pending = PendingCall()
+    private var closed = false
+
+    @MainThread
+    fun call(host: Activity?, method: String, options: Map<*, *>, reply: (Map<String, Any>) -> Unit) {
+        if (closed) return reply(status("detached"))
+        if (method == "cancel") return pending.cancel(reply)
+        val setup = method == "setup" || method == "setupAuthorized"
+        if (!setup && method != "authenticate" && method != "capabilities") {
+            return reply(status("invalidRequest"))
+        }
+        val request = try {
+            BridgeRequest.parse(options)
+        } catch (_: IllegalArgumentException) {
+            return reply(status("invalidRequest"))
+        }
+        val ticket = pending.begin(reply) ?: return reply(status("busy"))
+        if (method == "capabilities") {
+            if (BiometricPromptCompat.API_ENABLED && !BiometricPromptCompat.isInitialized) {
+                return ticket.finish(status("initializing"))
+            }
+            // A blocking OEM query may outlive the deadline. It cannot own the reply.
+            val query = scope.async(Dispatchers.IO) {
+                val snapshot = BiometricManagerCompat.getAuthSnapshot(request.data.biometricAuthRequest)
+                mapOf("status" to "capabilities", "available" to snapshot.available,
+                    "readyForUsage" to snapshot.readyForUsage, "readyForEnroll" to snapshot.readyForEnroll,
+                    "routes" to snapshot.routes.map { it.source.name }.distinct())
+            }
+            val job = scope.launch {
+                val result = try {
+                    withTimeoutOrNull(10_000L) { query.await() } ?: status("timeout")
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    if (closed) throw cancel
+                    status("canceled")
+                } catch (_: Exception) {
+                    status("error")
+                } finally {
+                    query.cancel()
+                }
+                ticket.finish(result)
+            }
+            ticket.stop = { query.cancel(); job.cancel() }
+            return
+        }
+        if (host !is ComponentActivity) return ticket.finish(status("unsupportedHost"))
+        val launcher = CompatAuthenticationLauncher { ticket.finish(it.payload()) }
+        if (!launcher.canLaunch(host)) return ticket.finish(status("hostUnavailable"))
+        ticket.stop = launcher::cancel
+        try {
+            val authorizer = host as? BiometricEnrollmentAuthorizer
+            if (setup && (method == "setupAuthorized" || authorizer != null) &&
+                authorizer?.authorizeBiometricEnrollment(request.data.biometricAuthRequest) != true) {
+                return ticket.finish(status("authorizationRequired"))
+            }
+            // The host can sign out, detach or cancel while consuming its grant.
+            if (!ticket.canStart) return ticket.finish(status("canceled"))
+            val accepted = launcher.launch(host, request.data, setup) {
+                request.applyTo(this)
+                (host as? BiometricBridgeHost)?.configureBiometricPrompt(this, setup)
+            }
+            if (!accepted) ticket.finish(status("hostUnavailable"))
+        } catch (_: RuntimeException) {
+            launcher.dispose()
+            ticket.finish(status("error"))
+        }
+    }
+
+    @MainThread
+    fun detach() {
+        pending.detach()
+    }
+
+    @MainThread
+    fun close() {
+        closed = true
+        scope.cancel()
+        detach()
+    }
+}

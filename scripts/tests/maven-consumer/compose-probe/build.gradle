@@ -1,0 +1,24 @@
+// The Compose compiler checks for its runtime even in variants without composables.
+// Keep both out of the KTX, bridge and provider-only consumer classpaths.
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+
+android {
+    namespace 'dev.skomlach.biometric.mavenconsumer.compose'
+    compileSdk {
+        version = release(36) { it.minorApiLevel = 1 }
+    }
+    defaultConfig { minSdk 24 }
+    buildFeatures { compose true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+}
+
+dependencies {
+    api "dev.skomlach:biometric-compose:${providers.gradleProperty('biometricVersion').get()}"
+    implementation 'androidx.activity:activity-compose:1.12.3'
+}

@@ -1,5 +1,6 @@
 // No publishing plugins, credentials or network calls: only network-boundary stand-ins.
 // Register the coordinator first, as in production (common's transfer task comes later).
+ext.releaseModuleNames = ['common', 'alpha']
 apply from: '../../publish-release.gradle'
 
 // The real path requirement still runs. Supply local stand-ins for the artifact

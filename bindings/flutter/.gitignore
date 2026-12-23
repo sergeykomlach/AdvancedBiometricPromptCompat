@@ -1,0 +1,5 @@
+.dart_tool/
+.flutter-plugins-dependencies
+pubspec.lock
+android/.gradle/
+android/local.properties

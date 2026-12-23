@@ -221,6 +221,19 @@ class AuthFlowCompletionTest {
         assertEquals(setOf("FaceTF", "ZKFinger"), all.modules)
     }
 
+    @Test fun enrollmentAttributionUsesTheCapturedFactorsEvenAfterCompletionExpandsTheSet() {
+        val voice = BiometricType.BIOMETRIC_VOICE
+        val finger = BiometricType.BIOMETRIC_FINGERPRINT
+        val results = setOf(AuthenticationResult(voice), AuthenticationResult(finger))
+        val enrolled = mutableSetOf(voice)
+        val routes = mutableMapOf(voice to BiometricProviderType.SOFTWARE, finger to BiometricProviderType.HARDWARE)
+        val captured = enrollmentAcknowledgements(results, false, enrolled, routes::get)
+        enrolled += finger
+        routes.clear()
+        assertEquals(mapOf(voice to AuthenticationSource.SOFTWARE_BIOMETRIC, finger to AuthenticationSource.UNKNOWN),
+            captured.completedFactors(results, false) { it }.associate { it.type to it.source })
+    }
+
     @Test fun credentialSuccessChecksAccessibilityAfterAsynchronousCleanup() {
         val queue = mutableListOf<() -> Unit>()
         var active = true

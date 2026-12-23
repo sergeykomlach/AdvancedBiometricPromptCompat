@@ -29,8 +29,10 @@ kotlin {
 }
 dependencies {
     api project(":" + libArtifactId_biometric)
-    implementation libs.androidx.appcompat
+    api "androidx.fragment:fragment:1.8.9"
+    api libs.androidx.biometric
     testImplementation libs.junit
+    testImplementation libs.robolectric
 }
 
 // Publishing

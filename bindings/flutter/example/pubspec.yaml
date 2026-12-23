@@ -1,0 +1,12 @@
+name: advanced_biometric_example
+publish_to: none
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  advanced_biometric_prompt:
+    path: ../
+  material_ui: ^1.1.0
+flutter:
+  uses-material-design: true

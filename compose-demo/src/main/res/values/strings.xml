@@ -1,0 +1,12 @@
+<resources>
+    <string name="compose_demo_title">Biometric Compose demo</string>
+    <string name="compose_demo_compat">Compat providers</string>
+    <string name="compose_demo_system">AndroidX Class 3</string>
+    <string name="compose_demo_success">Authenticated</string>
+    <string name="compose_demo_credential">Device credential accepted. Biometric verification required.</string>
+    <string name="compose_demo_unknown">Could not confirm biometric verification.</string>
+    <string name="compose_demo_retry">No match. Try again.</string>
+    <string name="compose_demo_failed">Authentication unsuccessful</string>
+    <string name="compose_demo_cancel">Authentication canceled</string>
+    <string name="compose_demo_waiting">Waiting for authentication</string>
+</resources>

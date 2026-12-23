@@ -3,10 +3,22 @@ pluginManagement {
 }
 
 def fixture = new GroovyClassLoader(getClass().classLoader).parseClass(new File(settingsDir.parentFile, 'MavenConsumerFixture.groovy'))
-def repositoryPath = new File(providers.gradleProperty('mavenConsumerRepository').get())
-def source = fixture.sourceFingerprint(new File(settingsDir, '../../..'), fixture.ALL_MODULES)
-def repository = fixture.verify(repositoryPath, providers.gradleProperty('biometricVersion').get(), fixture.ALL_MODULES, source)
-println "Maven candidate: $repository (release source SHA-256: $source)"
+def checkout = new File(settingsDir, '../../..').canonicalFile
+def version = providers.gradleProperty('biometricVersion').get()
+def repository
+if (providers.gradleProperty('mobileProbe').orNull == 'true') {
+    if (providers.gradleProperty('mavenConsumerRepository').isPresent()) {
+        throw new GradleException('Choose either a publication candidate or an isolated mobile probe')
+    }
+    repository = fixture.mobileRepository(checkout, 'release', version,
+            providers.gradleProperty('mobileVendorSdks').orNull == 'true')
+    println "Mobile API probe only: $repository"
+} else {
+    def repositoryPath = new File(providers.gradleProperty('mavenConsumerRepository').get())
+    def source = fixture.sourceFingerprint(checkout, fixture.ALL_MODULES)
+    repository = fixture.verify(repositoryPath, version, fixture.ALL_MODULES, source)
+    println "Maven candidate: $repository (release source SHA-256: $source)"
+}
 
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
@@ -29,4 +41,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = 'biometric-maven-consumer'
-include ':app'
+include ':app', ':compose-probe'

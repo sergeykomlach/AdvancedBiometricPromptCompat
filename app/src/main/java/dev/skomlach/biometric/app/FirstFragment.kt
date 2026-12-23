@@ -69,6 +69,12 @@ class FirstFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        viewLifecycleOwner.observeDemoSettings { key ->
+            if (key == null || key == "allowDeviceCredentials") {
+                binding?.allowDeviceCredentials?.let { bindDeviceCredentials(it) }
+            }
+            updateUi()
+        }
         bindBiometricRequests(requireNotNull(binding).buttonsList, isRegister = false, onLoaded = ::checkDeviceInfo)
     }
 

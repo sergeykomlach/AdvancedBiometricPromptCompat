@@ -21,8 +21,19 @@ internal fun dispatchStatusFailure(
 
 internal data class EnrollmentAcknowledgements<M : Any>(
     val systemPrompt: Boolean = false,
-    val modules: Set<M> = emptySet()
-)
+    private val confirmed: Map<BiometricType, M> = emptyMap()
+) {
+    val modules = confirmed.values.toSet()
+
+    // An already enrolled type can satisfy ALL without participating in this operation.
+    fun completedFactors(
+        delivered: Set<AuthenticationResult>,
+        credential: Boolean,
+        provider: (M) -> BiometricProviderType
+    ): Set<AuthenticationResult> = delivered.mapTo(LinkedHashSet()) { factor ->
+        factor.completedFactor(credential) { type -> confirmed[type]?.let(provider) }
+    }
+}
 
 /** System prompts return an untyped result. Typed successes identify individual legacy modules. */
 internal fun <M : Any> enrollmentAcknowledgements(
@@ -32,13 +43,13 @@ internal fun <M : Any> enrollmentAcknowledgements(
     moduleFor: (BiometricType) -> M?
 ): EnrollmentAcknowledgements<M> {
     if (credential) return EnrollmentAcknowledgements()
-    val modules = LinkedHashSet<M>()
+    val modules = LinkedHashMap<BiometricType, M>()
     var systemPrompt = false
     for (result in results) {
         val type = result.type ?: continue
         if (result.reason != null || enrolledThisRun != null && type !in enrolledThisRun) continue
         if (type == BiometricType.BIOMETRIC_ANY) systemPrompt = true
-        else moduleFor(type)?.let(modules::add)
+        else moduleFor(type)?.let { modules[type] = it }
     }
     return EnrollmentAcknowledgements(systemPrompt, modules)
 }

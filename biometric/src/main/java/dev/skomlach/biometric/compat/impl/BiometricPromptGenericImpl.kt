@@ -338,6 +338,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
             }
             IconStateHelper.successType(normalizedModule?.type)
         } else if (normalizedAuthResult == AuthResult.AuthResultState.FATAL_ERROR) {
+            if (retryable) callback?.onAuthAttemptFailed(normalizedModule?.type ?: BiometricType.BIOMETRIC_ANY)
             val status = normalizedModule?.description?.takeIf { it.isNotBlank() }
                 ?.let { SoftwarePromptStatus(it, terminal = !retryable) }
             if (!retryable) {
@@ -547,7 +548,7 @@ class BiometricPromptGenericImpl(override val builder: BiometricPromptCompat.Bui
         fun ownsPrompt() = systemPermissionRetry === prompt && ownsRetry()
         try {
             builder.systemPromptOwnsUi = builder.systemPromptUiOwner() == AuthenticationUiOwner.SYSTEM
-            prompt.authenticate(object : BiometricPromptCompat.AuthenticationCallback() {
+            prompt.authenticate(object : StageAuthenticationCallback(callback, ::ownsPrompt) {
                 override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
                     if (!ownsPrompt()) return
                     super.onSucceeded(confirmed)

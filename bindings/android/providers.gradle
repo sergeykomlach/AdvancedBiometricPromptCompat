@@ -1,0 +1,74 @@
+// Apply once to the Android application after com.android.application.
+// Both mobile bindings share the same opt-in modules and verified vendor runtimes.
+def modules = [
+    face: 'biometric-custom-face-tf', voice: 'biometric-custom-voice',
+    behavior: 'biometric-custom-behavior', sherpa: 'biometric-sherpa-onnx',
+    zkfinger: 'biometric-zkfinger'
+]
+// A demo profile is complete even when the user's global Gradle properties opt into fewer providers.
+def selection = (project.findProperty('demoProviders') ?: project.findProperty('advancedBiometricProviders'))?.trim()
+if (!selection) return
+def requested = selection.split(',', -1).collect { it.trim() }.toSet()
+def unknown = requested - modules.keySet()
+if (unknown) throw new GradleException("Unknown biometric provider in '$selection'. Choose from ${modules.keySet()}")
+
+def version = providers.gradleProperty('advancedBiometricVersion').orNull
+// Only the XML demo has independent SDK isolation fixtures. Other hosts still opt in app-wide.
+def targets = project.ext.has('demoProviderBuildTypes') ? project.ext.demoProviderBuildTypes : ['main']
+def addDependency = { String configuration, dependency ->
+    targets.each { type ->
+        dependencies.add(type == 'main' ? configuration : type + configuration.capitalize(), dependency)
+    }
+}
+def addSources = { String kind, directory, prepare ->
+    targets.each { type ->
+        android.sourceSets.getByName(type)."${kind}".srcDir(files(directory).builtBy(prepare))
+        def preBuild = type == 'main' ? 'preBuild' : "pre${type.capitalize()}Build"
+        tasks.matching { it.name == preBuild }.configureEach { dependsOn prepare }
+    }
+}
+requested.each { key ->
+    def name = modules[key]
+    def local = findProject(":${name}")
+    if (!local && !version) throw new GradleException('Set advancedBiometricVersion to match biometric-bridge.')
+    addDependency('implementation', local ?: "dev.skomlach:${name}:${version}")
+}
+
+if (!requested.intersect(['sherpa', 'zkfinger'])) return
+def checkout = rootProject.file(project.property('advancedBiometricRoot'))
+ext.biometricVendorCheckout = checkout
+apply from: new File(checkout, 'scripts/vendor-sdks.gradle')
+def inputsToVerify = []
+if ('sherpa' in requested) {
+    inputsToVerify.add(sherpaOnnxSdkAar)
+    addDependency('implementation', files(sherpaOnnxSdkAar))
+    def assets = new File(sherpaOnnxSdkDirectory, 'assets')
+    def model = new File(assets, 'sherpa-onnx/speaker-embedding.onnx')
+    def notice = new File(assets, 'sherpa-onnx/NOTICE.txt')
+    def prepared = layout.buildDirectory.dir('biometric-sherpa-assets')
+    def verify = tasks.register('verifySherpaAssets') {
+        doLast {
+            if (!model.isFile() || !model.length() || !notice.isFile()) {
+                throw new GradleException("Provide the Sherpa model and NOTICE.txt in ${model.parent}")
+            }
+        }
+    }
+    def prepare = tasks.register('prepareSherpaAssets', Sync) {
+        dependsOn verify
+        from([model, notice]) { into 'sherpa-onnx' }
+        into prepared
+    }
+    addSources('assets', prepared, prepare)
+}
+if ('zkfinger' in requested) {
+    inputsToVerify.addAll(zkFingerSdkJars)
+    addDependency('runtimeOnly', files(zkFingerSdkJars))
+    apply from: new File(checkout, 'biometric-zkfinger/runtime.gradle')
+    // Keep the pre-existing default for third-party hosts without an explicit SDK choice.
+    def runtime = project.hasProperty('demoProviders')
+            ? registerZkFingerRuntime(checkout, zkFingerSdkDirectory, 'official')
+            : registerZkFingerRuntime(checkout, zkFingerSdkDirectory)
+    addSources('jniLibs', runtime.output.map { it.dir('jniLibs') }, runtime.prepare)
+    android.packaging.jniLibs.keepDebugSymbols += runtime.names.collect { "**/$it".toString() }
+}
+registerVendorSdkVerification(project, inputsToVerify)

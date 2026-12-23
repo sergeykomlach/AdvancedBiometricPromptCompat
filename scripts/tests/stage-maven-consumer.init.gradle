@@ -15,16 +15,29 @@ gradle.taskGraph.whenReady { graph ->
 gradle.projectsEvaluated {
     def root = gradle.rootProject
     def fixture = new GroovyClassLoader(getClass().classLoader).parseClass(root.file('scripts/tests/MavenConsumerFixture.groovy'))
-    def expectedDependencies = [
-        'common': [], 'biometric-api': [], 'biometric': ['common'], 'biometric-ktx': ['biometric'],
-        'biometric-custom-face-tf': ['common', 'biometric'],
-        'biometric-custom-voice': ['common', 'biometric'],
-        'biometric-sherpa-onnx': ['common', 'biometric'],
-        'biometric-zkfinger': ['common', 'biometric']
-    ]
-    assert root.subprojects.findAll { !(it.name in ['app', 'biometric-custom-behavior']) }*.name.toSet() == expectedDependencies.keySet() &&
-            expectedDependencies.keySet() == fixture.ALL_MODULES :
+    def expectedDependencies = fixture.DEPENDENCIES
+    assert root.ext.releaseModuleNames.toSet() == expectedDependencies.keySet() :
             'Update the Maven consumer contract for the selected release module set'
+    def verifyDependencies = { name, pom ->
+        def dependencies = pom.dependencies.dependency
+        def coordinates = dependencies.collect { "${it.groupId}:${it.artifactId}".toString() }
+        assert coordinates.toSet().size() == coordinates.size() : "Duplicate POM dependency in $name"
+        def internal = dependencies.findAll { it.groupId.text() == root.ext.libsGroupId }
+        assert internal.collect { it.artifactId.text() }.toSet() == expectedDependencies[name].toSet() : "Wrong internal dependencies in $name"
+        assert internal.every { it.version.text() == root.ext.libVersion && it.scope.text() == 'compile' }
+        assert !coordinates.any { it =~ /(?i)(sherpa-onnx|zkandroid|zkteco|localauthentication|huawei-sdk-stubs)/ } : "Vendor SDK leaked into $name POM"
+    }
+    root.tasks.register('verifyCandidatePoms') {
+        group = 'verification'
+        description = 'Verifies generated POMs without building AARs, staging or signing.'
+        dependsOn(expectedDependencies.keySet().collect { ":${it}:generatePomFileForReleasePublication" })
+        doLast {
+            expectedDependencies.keySet().each { name ->
+                def file = root.project(":${name}").layout.buildDirectory.file('publications/release/pom-default.xml').get().asFile
+                verifyDependencies(name, new XmlSlurper().parse(file))
+            }
+        }
+    }
     root.tasks.register('stageMavenConsumerRepository') {
         group = 'verification'
         description = 'Builds release publication inputs and stages an unsigned local Maven repository for consumer QA.'
@@ -36,7 +49,7 @@ gradle.projectsEvaluated {
         doLast {
             def base = root.layout.buildDirectory.dir("maven-consumer/${root.ext.libVersion}").get().asFile
             def repository = fixture.stage(base, root.ext.libVersion, expectedDependencies.keySet(), source) { candidate ->
-                expectedDependencies.each { name, expected ->
+                expectedDependencies.keySet().each { name ->
                     def library = root.project(":$name")
                     def publication = library.publishing.publications.getByName('release')
                     def pomFile = library.layout.buildDirectory.file('publications/release/pom-default.xml').get().asFile
@@ -44,15 +57,9 @@ gradle.projectsEvaluated {
                     def pom = new XmlSlurper().parse(staged['.pom'])
                     assert pom.groupId.text() == root.ext.libsGroupId
                     assert pom.artifactId.text() == name && pom.version.text() == root.ext.libVersion
-                    def dependencies = pom.dependencies.dependency
-                    def coordinates = dependencies.collect { "${it.groupId}:${it.artifactId}".toString() }
-                    assert coordinates.toSet().size() == coordinates.size() : "Duplicate POM dependency in $name"
-                    def internal = dependencies.findAll { it.groupId.text() == root.ext.libsGroupId }
-                    assert internal.collect { it.artifactId.text() }.toSet() == expected.toSet() : "Wrong internal dependencies in $name"
-                    assert internal.every { it.version.text() == root.ext.libVersion && it.scope.text() == 'compile' }
-                    assert !coordinates.any { it =~ /(?i)(sherpa-onnx|zkandroid|zkteco|localauthentication|huawei-sdk-stubs)/ } : "Vendor SDK leaked into $name POM"
+                    verifyDependencies(name, pom)
                     if (name == 'biometric') {
-                        def parcelize = dependencies.findAll {
+                        def parcelize = pom.dependencies.dependency.findAll {
                             it.groupId.text() == 'org.jetbrains.kotlin' && it.artifactId.text() == 'kotlin-parcelize-runtime'
                         }
                         assert parcelize.size() == 1 && parcelize[0].scope.text() == 'compile' &&

@@ -19,7 +19,12 @@
 
 <resources>
 
-    <style name="Theme.BiometricPromptDialog" parent="@android:style/Theme.DeviceDefault">
+    <style name="Theme.BiometricPromptDialog" parent="BiometricPromptDialogBase" />
+
+    <!-- FlutterFragmentActivity and other platform-themed hosts supply no AppCompat attributes. -->
+    <style name="BiometricPromptDialogBase" parent="Theme.AppCompat.DayNight.Dialog">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
         <item name="android:windowMinWidthMajor">75%</item>
         <item name="android:windowMinWidthMinor">100%</item>
         <item name="android:windowActionBar">false</item>

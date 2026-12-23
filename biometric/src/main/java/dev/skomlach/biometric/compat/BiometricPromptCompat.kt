@@ -392,6 +392,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             "BiometricPromptCompat.IBiometricPromptImpl - " +
                     "$isBiometricPrompt"
         )
+        if (builder.systemPolicy.systemOnly) return BiometricPromptApi28Impl(builder)
         val iBiometricPromptImpl = if (builder.isSilentAuthEnabled())
             BiometricPromptSilentImpl(builder)
         else if (isBiometricPrompt) {
@@ -484,6 +485,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             cancelCurrentFlow(cancelPendingEnrollment = true)
             return
         }
+        if (rejectsSystemPolicy(callback, authFlowId)) return
         if (!API_ENABLED) {
             val failureResults = builder.availableTypesForCancellation().map {
                     AuthenticationResult(
@@ -749,6 +751,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             return
         }
 
+        if (rejectsSystemPolicy(callback, authFlowId)) return
         if (!API_ENABLED) {
             val failureResults = builder.availableTypesForCancellation().map {
                     AuthenticationResult(
@@ -897,7 +900,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         authFlowId: Long,
         onReady: (AuthenticationCallback, Long) -> Unit
     ) {
-        if (timeout || builder.getBiometricAuthRequest().provider == BiometricProviderType.HARDWARE) {
+        if (timeout || !builder.systemPolicy.allowsSoftwarePreparation(builder.getBiometricAuthRequest())) {
             continueAfterInitialSoftwarePreparation(callback, timeout, authFlowId, onReady)
             return
         }
@@ -973,6 +976,11 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             val types = builder.prepareRoutes()
             val request = builder.getBiometricAuthRequest()
             val blocker = when {
+                builder.systemPolicy.identityCheck && runCatching {
+                    BiometricManager.from(builder.getContext()).canAuthenticate(
+                        BiometricManager.Authenticators.IDENTITY_CHECK
+                    )
+                }.getOrNull() != BiometricManager.BIOMETRIC_SUCCESS -> AuthenticationFailureReason.INSUFFICIENT_TRUST
                 !builder.enroll && request.confirmation == BiometricConfirmation.ALL &&
                     !canConfirmSystemModalities(request.confirmation,
                         builder.getAuthenticationExecutionTypes().filter {
@@ -1058,6 +1066,14 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 deliver { delegate.onCanceled(canceled.withMissingPermissionDescriptions()) }
             }
 
+            override fun onAuthAttemptFailed(type: BiometricType) {
+                deliver { delegate.onAuthAttemptFailed(type) }
+            }
+
+            override fun onSystemPromptError(code: Int, message: CharSequence) {
+                deliver { delegate.onSystemPromptError(code, message) }
+            }
+
             override fun onCustomFallbackSelected(optionIndex: Int) {
                 deliver { delegate.onCustomFallbackSelected(optionIndex) }
             }
@@ -1086,6 +1102,20 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
         val description = getMissingPermissionsDescription()
         return map { it.withMissingPermissionDescription(description) }.toSet()
+    }
+
+    private fun rejectsSystemPolicy(callback: AuthenticationCallback, authFlowId: Long): Boolean {
+        val policy = builder.systemPolicy
+        if (!policy.systemOnly) return false
+        if (policy.permits(Build.VERSION.SDK_INT, builder.getBiometricAuthRequest(), builder.enroll,
+                builder.isSilentAuthEnabled()) && (!policy.identityCheck ||
+                builder.getContext().checkSelfPermission(android.Manifest.permission.SET_BIOMETRIC_DIALOG_ADVANCED) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED)) return false
+        dispatchAfterFlowFinished({ finishAuthFlow(authFlowId) }, {
+            callback.onFailed(setOf(AuthenticationResult(BiometricType.BIOMETRIC_ANY,
+                reason = AuthenticationFailureReason.INSUFFICIENT_TRUST)))
+        })
+        return true
     }
 
     private fun checkHardware(): AuthenticationFailureReason {
@@ -1356,6 +1386,18 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                         return true
                     }
 
+                    override fun onAuthAttemptFailed(type: BiometricType) {
+                        postWhileActive {
+                            if (!restarting) runCatching { callbackOuter.onAuthAttemptFailed(type) }
+                        }
+                    }
+
+                    override fun onSystemPromptError(code: Int, message: CharSequence) {
+                        if (isCurrentAuthFlow(authFlowId) && !completion.isFinishing() && !restarting) {
+                            runCatching { callbackOuter.onSystemPromptError(code, message) }
+                        }
+                    }
+
                     private fun postWhileActive(task: () -> Unit) {
                         ExecutorHelper.post {
                             if (isCurrentAuthFlow(authFlowId) && !completion.isFinishing()) task()
@@ -1491,7 +1533,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                             }, timeoutMillis = TERMINAL_STATUS_TIMEOUT_MS) { verified ->
                                 restarting = false
                                 if (verified) {
-                                    deliverSuccess(confirmed.mapTo(LinkedHashSet()) { AuthenticationResult(it.type) },
+                                    deliverSuccess(confirmed.mapTo(LinkedHashSet()) { it.withoutCrypto() },
                                         credentialGeneration)
                                 } else {
                                     onCanceled(builder.availableTypesForCancellation().mapTo(LinkedHashSet()) {
@@ -1517,6 +1559,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                             return
                         }
                         enrollmentPublication?.observeHost(host)
+                        val factors = successfulSources.completedFactors(delivered, credentialGeneration != null) { module ->
+                            if (module is SoftwareBiometricModule) BiometricProviderType.SOFTWARE
+                            else BiometricProviderType.HARDWARE
+                        }
                         authenticationSucceeded = true
                         successCredentialGeneration = credentialGeneration
                         val accessibilityCancellation = credentialGeneration?.let { untrustedAccessibilityResults() }
@@ -1540,7 +1586,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                     AuthenticationResult(it.type, reason = reason)
                                 })
                             } else {
-                                callbackOuter.onSucceeded(delivered)
+                                callbackOuter.onSucceeded(factors)
                             }
                         }
                     }
@@ -1905,6 +1951,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         authFlowId: Long,
         authTask: () -> Unit
     ) {
+        if (!builder.systemPolicy.allowsSoftwarePreparation(builder.getBiometricAuthRequest())) {
+            authTask()
+            return
+        }
         if (builder.deferSoftwarePreparation) {
             // Permissions/sensor checks may have removed the native route since readiness.
             readFlowStatus(authFlowId, ::canStartNativeBeforeSoftwarePreparation) { canDefer ->
@@ -2431,6 +2481,14 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         @MainThread
         open fun onCustomFallbackSelected(optionIndex: Int) {}
 
+        /** A non-terminal mismatch. The current prompt remains active. */
+        @MainThread
+        open fun onAuthAttemptFailed(type: BiometricType) {}
+
+        /** Terminal for the system branch only. Other selected providers may still succeed. */
+        @MainThread
+        open fun onSystemPromptError(code: Int, message: CharSequence) {}
+
         @MainThread
         open fun onFailed(
             canceled: Set<AuthenticationResult>
@@ -2912,19 +2970,19 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
 
         internal fun requestsExplicitCredentialOnly(): Boolean =
-            canStartForcedCredentialOnly(
+            !systemPolicy.systemOnly && canStartForcedCredentialOnly(
                 enroll = setupFlow,
                 explicitlyAllowed = forcedCredentialOverride == true && isDeviceCredentialFallbackAllowed,
                 confirmation = biometricAuthRequest.confirmation,
                 minimumTrust = getBiometricTrustPolicy().minimumTrust
             )
 
-        internal fun allowsCredentialOnlyCompletion(): Boolean = canFinishWithDeviceCredential(
+        internal fun allowsCredentialOnlyCompletion(): Boolean = !systemPolicy.systemOnly && canFinishWithDeviceCredential(
             setupFlow, biometricAuthRequest.confirmation, getBiometricTrustPolicy().minimumTrust
         )
 
         fun isDeviceCredentialFallbackAllowed(): Boolean {
-            return isDeviceCredentialFallbackAllowed && (preparedCredentialStatus?.deviceSecure
+            return !systemPolicy.systemOnly && isDeviceCredentialFallbackAllowed && (preparedCredentialStatus?.deviceSecure
                 ?: (trustPolicyFlowId == -1L && BiometricManagerCompat.isDeviceSecureAvailable()))
         }
 
@@ -3112,6 +3170,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         )
 
         private fun permitsAuthentication(route: SelectedBiometricRoute): Boolean = runCatching {
+            if (systemPolicy.systemOnly && !route.usesBiometricPromptHardware) return@runCatching false
             val capture = (route.module as? SoftwareBiometricModule)?.routeTrust()
             getBiometricTrustPolicy().permitsSelectedAuthenticationRoute(
                 biometricAuthRequest, route, capture?.profile, capture?.trusted == true
@@ -3324,6 +3383,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             preparedAvailableTypes = emptySet()
             admittedAuthenticationTypes = null
             activeTrustPolicy = configuredTrustPolicy
+            activeSystemPolicy = configuredSystemPolicy
             activeCryptoRequest = configuredCryptoRequest
             trustPolicyFlowId = authFlowId
             setupFlow = enroll
@@ -3385,6 +3445,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 preparedAvailableTypes = emptySet()
                 admittedAuthenticationTypes = null
                 activeTrustPolicy = null
+                activeSystemPolicy = null
                 activeCryptoRequest = null
                 setupFlow = false
                 trustPolicyFlowId = -1L
@@ -3679,7 +3740,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             excluded: Set<Int>
         ): SelectedBiometricRoute? {
             val request = biometricAuthRequest
-            if (request.api == BiometricApi.BIOMETRIC_API) return biometricPromptRoute(type)
+            if (systemPolicy.systemOnly || request.api == BiometricApi.BIOMETRIC_API) return biometricPromptRoute(type)
             val biometricPromptRoute = if (request.api == BiometricApi.AUTO) biometricPromptRoute(type) else null
             val legacyHardwareRoute = legacyHardwareRoute(type, excluded)
             val fallbackRoute = if (request.provider == BiometricProviderType.HARDWARE) legacyHardwareRoute
@@ -3821,6 +3882,28 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         fun setInBubbleTask(value: Boolean): Builder {
             inBubbleTask = value
             return this
+        }
+
+        private var configuredSystemPolicy = SystemPromptPolicy()
+        private var activeSystemPolicy: SystemPromptPolicy? = null
+        internal val systemPolicy get() = activeSystemPolicy ?: configuredSystemPolicy
+
+        /** Explicit classes exclude software, legacy, silent, setup and device credential routes.
+         * Class 3 requires Android 11+, Class 2 Android 9+. Defaults to COMPAT. */
+        fun setMinStrength(strength: BiometricStrength): Builder = apply {
+            configuredSystemPolicy = configuredSystemPolicy.copy(strength = strength)
+            if (activeSystemPolicy == null) selectedRouteCache.invalidate()
+        }
+
+        /** Privileged clients only. Requires active Identity Check and Class 3. */
+        fun setIdentityCheckEnabled(enabled: Boolean): Builder = apply {
+            configuredSystemPolicy = configuredSystemPolicy.copy(identityCheck = enabled)
+            if (activeSystemPolicy == null) selectedRouteCache.invalidate()
+        }
+
+        /** Ask the system for explicit confirmation after passive recognition. */
+        fun setConfirmationRequired(required: Boolean): Builder = apply {
+            configuredSystemPolicy = configuredSystemPolicy.copy(confirmationRequired = required)
         }
 
         fun setCryptographyPurpose(

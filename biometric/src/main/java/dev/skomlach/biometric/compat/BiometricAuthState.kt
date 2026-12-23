@@ -29,6 +29,17 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
+// Software providers live in the module registry. Resolve before reading the cache as
+// older AUTO snapshots may include system enrollment even for software-only requests.
+internal fun BiometricAuthRequest.snapshotRequest(): BiometricAuthRequest? {
+    if (provider != BiometricProviderType.SOFTWARE) return this
+    return when (api) {
+        BiometricApi.AUTO -> withApi(BiometricApi.LEGACY_API)
+        BiometricApi.LEGACY_API -> this
+        BiometricApi.BIOMETRIC_API -> null
+    }
+}
+
 internal fun BiometricAuthRequest.stateCacheKey(name: String): String {
     return "$name-$api-$type-$provider"
 }

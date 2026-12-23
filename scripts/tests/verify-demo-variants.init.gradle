@@ -1,0 +1,32 @@
+import org.gradle.api.artifacts.FileCollectionDependency
+
+// Exercise the Android variant model without downloading or resolving vendor SDKs.
+gradle.beforeProject { app ->
+    if (app.path != ':app') return
+    app.tasks.register('verifyDemoVariants') {
+        doLast {
+            def profile = app.providers.gradleProperty('demoProfile').get()
+            def vendor = profile == 'all'
+            def base = ['biometric-custom-face-tf', 'biometric-custom-behavior'] as Set
+            def wrappers = ['biometric-sherpa-onnx', 'biometric-zkfinger'] as Set
+            def voice = ['biometric-custom-voice'] as Set
+            def known = base + wrappers + voice
+            def expected = base + voice + (vendor ? wrappers : [])
+            [sdkAbsent: known, sherpaOnly: base + wrappers, debug: expected, release: expected].each { type, modules ->
+                def deps = app.configurations.getByName(type + 'RuntimeClasspath').allDependencies
+                def selected = deps.collect { it.name }.findAll { it in known } as Set
+                assert selected == modules : "Unexpected providers for $type"
+                def files = deps.withType(FileCollectionDependency).collectMany { it.files.files*.name }
+                def direct = type in ['debug', 'release'] && vendor
+                def sherpa = type == 'sherpaOnly' || direct
+                assert files.any { it.startsWith('sherpa-onnx-') && it.endsWith('.aar') } == sherpa
+                assert files.any { it.startsWith('zkandroid') } == direct
+                def sources = ['main', type].collect { app.android.sourceSets.getByName(it) }
+                assert sources.any { it.assets.srcDirs.any { dir ->
+                    dir.name == 'biometric-sherpa-assets' || dir == new File(app.rootProject.ext.sherpaOnnxSdkDirectory, 'assets')
+                } } == sherpa
+                assert sources.any { it.jniLibs.srcDirs.any { dir -> dir.path.contains('zkfinger-runtime') } } == direct
+            }
+        }
+    }
+}

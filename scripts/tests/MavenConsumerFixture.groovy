@@ -14,37 +14,34 @@ import java.util.zip.ZipFile
 /** Contracts shared by the unsigned stage and the independent Maven consumers. */
 class MavenConsumerFixture {
     static final String GROUP = 'dev.skomlach'
-    static final Set<String> ALL_MODULES = Set.of('common', 'biometric-api', 'biometric', 'biometric-ktx',
-            'biometric-custom-face-tf', 'biometric-custom-voice', 'biometric-sherpa-onnx', 'biometric-zkfinger')
+    static final Map<String, List<String>> DEPENDENCIES = [
+            'common': [], 'biometric-api': [], 'biometric': ['common'], 'biometric-ktx': ['biometric'],
+            'biometric-compose': ['biometric-ktx'], 'biometric-bridge': ['biometric-ktx'],
+            'biometric-custom-face-tf': ['common', 'biometric'],
+            'biometric-custom-voice': ['common', 'biometric'],
+            'biometric-sherpa-onnx': ['common', 'biometric'],
+            'biometric-zkfinger': ['common', 'biometric']
+    ].asImmutable()
+    static final Set<String> ALL_MODULES = DEPENDENCIES.keySet()
     private static final List<String> ARTIFACT_SUFFIXES = ['.pom', '.aar', '-sources.jar', '-javadoc.jar']
     private static final String MANIFEST = 'candidate-integrity.json'
-    private static final String SHERPA_MODEL = 'sherpa-onnx/speaker-embedding.onnx'
-    private static final String FACE_TF_ASSETS = 'assets/tf_bio/'
-    private static final Map<String, String> FACE_TF_HASHES = [
-            'intel0095_float32.tflite': '0dd1addf3b165e61b1f1a1a957eeeaf1b9ce0c33472d48faa52b92a4fc9a83a0',
-            'intel0095.LICENSE.txt': 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
-            'intel0095.NOTICE.txt': 'a3aa97490af3766df7a781a7b44eb1aaad379cb5ed11b9727d1531278eb61afc',
-            'intel0095_gpu_prelu.patch': '5531889efa4b5c6c11b3c7d71dcfb000fe866087b53a59d861bfcda5308c2316',
-            'legacy_gpu_compatibility.bin': '30d5f4a5a98e82c2f2a9d67ab8b5a0459a64464d022e27af484a09e05c321d20',
-            'legacy_gpu_compatibility.LICENSE.txt': '71c6915d04265772a0339bed47276942c678b45cc01534210ebe6984fd1aec65',
-            'minifasnet_v2.tflite': '4ff758f470b757d9005b418c9978693f09b8f2a5e7b7ee848c160db21208e1b2',
-            'minifasnet_v2.LICENSE.txt': 'daf94bf1dc9cc5700fe5af2c7c0cbd1836e70d509ed78fd0bebef7432edee6fb',
-            'FaceAntiSpoofing.tflite': 'a980757d55e2835aff69f2fa9b04914e21d426dd8a43588c2982d50e8038ec02',
-            'FaceAntiSpoofing.LICENSE.txt': 'd04258d6b39d1b819edf55a0c92caeb81ad323fceb92f1f5c6f57948ada1ea72'
-    ]
-    private static final Set<String> RETIRED_FACE_TF_MODELS =
-            Set.of('mobile_face_net.tflite', 'deepfake_detection_model.tflite')
+    // GroovyClassLoader.parseClass(File) records the fixture file as its code source.
+    private static final Map PAYLOAD = new JsonSlurper().parse(new File(
+            new File(MavenConsumerFixture.protectionDomain.codeSource.location.toURI()).parentFile, 'mobile-payload.json'))
+    private static final String SHERPA_MODEL = PAYLOAD.sherpaModel
+    private static final String FACE_TF_ASSETS = PAYLOAD.faceDir
+    private static final Map<String, String> FACE_TF_HASHES = PAYLOAD.faceAssets
+    private static final Set<String> RETIRED_FACE_TF_MODELS = PAYLOAD.retiredFace as Set
     private static final String SOTER_LICENSE = 'TENCENT-SOTER-2.2.3-LICENSE.txt'
     private static final String SOTER_LICENSE_HASH = 'd9dec48dc571ae98138b73f2c5e829235f0672cc5c753b6bb782cfd8553e9f3e'
     private static final String SOTER_JAR_HASH = '97f8b8008d0d83a3523109dd6dcd11919c5540fca60107f97d38bb8c8564af69'
     private static final String HUAWEI_JAR_HASH = '852697c5f7189d681b24cb0e11e94e91e3956aae42ad1f038199008e1868cc10'
     // AGP 8.13.2 syncLibJars rewrites ZIP headers. All six class files match the original JAR.
     private static final String HUAWEI_REPACKED_JAR_HASH = 'b38b94b4ba31f9c44ddeeca6d134670e50ff8794098d508d0034420374d442d6'
-    private static final List<String> ARM_ABIS = ['arm64-v8a', 'armeabi-v7a']
-    private static final List<String> SHERPA_ABIS = ARM_ABIS + ['x86', 'x86_64']
-    private static final List<String> SHERPA_LIBS = ['libonnxruntime.so', 'libsherpa-onnx-c-api.so',
-            'libsherpa-onnx-cxx-api.so', 'libsherpa-onnx-jni.so']
-    private static final List<String> ZK_LIBS = ['libslkidcap.so', 'libzkalg12.so', 'libzkfinger10.so', 'libzksensorcore.so']
+    private static final List<String> ARM_ABIS = PAYLOAD.arm
+    private static final List<String> SHERPA_ABIS = ARM_ABIS + PAYLOAD.additionalSherpaAbis
+    private static final List<String> SHERPA_LIBS = PAYLOAD.sherpa
+    private static final List<String> ZK_LIBS = PAYLOAD.zkfinger
     private static final int ELF_PAGE_SHIFT = 14
     private static final int ELF_PAGE_SIZE = 1 << ELF_PAGE_SHIFT
     private static final List<String> BUILD_INPUTS = ['.gitattributes', 'build.gradle', 'settings.gradle', 'gradle.properties', 'gradle',
@@ -52,11 +49,14 @@ class MavenConsumerFixture {
             'biometric-zkfinger/zkfinger10_16kb.properties', 'scripts/vendor-sdk-checksums.properties',
             'scripts/publish-mavencentral.gradle', 'scripts/publish-release.gradle', 'docs/publishing/JAVADOC-README.md']
 
-    static String sourceFingerprint(File checkout, Set<String> modules) {
+    static String sourceFingerprint(File checkout, Set<String> modules, String variant = 'release') {
+        if (!(variant in ['debug', 'release'])) throw new IllegalArgumentException('Invalid source variant')
         Path root = checkout.toPath().toRealPath()
-        def inputs = BUILD_INPUTS + modules.collectMany { module ->
+        // Compile-only OEM stubs affect biometric bytecode but must not ship with the mobile AARs.
+        def sources = modules.contains('biometric') ? modules + ['biometric-api'] : modules
+        def inputs = BUILD_INPUTS + sources.collectMany { module ->
             def files = new File(checkout, module).listFiles()?.findAll { it.name.endsWith('.pro') } ?: []
-            (['build.gradle', 'src/main', 'src/release', 'libs', 'README.md', 'THIRD_PARTY_NOTICES.md',
+            (['build.gradle', 'src/main', "src/$variant".toString(), 'libs', 'README.md', 'THIRD_PARTY_NOTICES.md',
               'third-party-licenses'] + files*.name).collect { "$module/$it".toString() }
         }
         Map<String, File> files = new TreeMap<>()
@@ -82,8 +82,25 @@ class MavenConsumerFixture {
         return HexFormat.of().formatHex(digest.digest())
     }
 
-    static File stage(File base, String version, Set<String> modules, String source, Closure populate) {
-        Set<String> expected = artifactPaths(version, modules)
+    static Set<String> mobileModules(boolean vendor) {
+        def modules = ['common', 'biometric', 'biometric-ktx', 'biometric-bridge', 'biometric-compose',
+                       'biometric-custom-face-tf', 'biometric-custom-voice', 'biometric-custom-behavior']
+        if (vendor) modules += ['biometric-zkfinger', 'biometric-sherpa-onnx']
+        return modules.toSet()
+    }
+
+    static File mobileRepository(File checkout, String variant, String version, boolean vendor) {
+        if (!(variant in ['debug', 'release'])) throw new IllegalArgumentException('Invalid mobile variant')
+        def base = new File(checkout, "build/mobile-$variant")
+        def marker = new File(base, 'current.txt')
+        def id = marker.isFile() ? marker.text.trim() : ''
+        if (!(id ==~ /candidate-[a-f0-9-]{36}/)) throw new IllegalStateException("Stage mobile $variant first")
+        def modules = mobileModules(vendor)
+        return verify(new File(base, id), version, modules, variant + ':' + sourceFingerprint(checkout, modules, variant), true)
+    }
+
+    static File stage(File base, String version, Set<String> modules, String source, boolean mobile = false, Closure populate) {
+        Set<String> expected = artifactPaths(version, modules, mobile)
         Path parent = Files.createDirectories(base.toPath()).toRealPath()
         String id = UUID.randomUUID().toString()
         Path pending = Files.createDirectory(parent.resolve(".pending-$id"))
@@ -110,8 +127,8 @@ class MavenConsumerFixture {
         }
     }
 
-    static File verify(File directory, String version, Set<String> modules, String source) {
-        Set<String> expected = artifactPaths(version, modules)
+    static File verify(File directory, String version, Set<String> modules, String source, boolean mobile = false) {
+        Set<String> expected = artifactPaths(version, modules, mobile)
         if (!directory.isAbsolute() || !directory.isDirectory()) {
             throw new IllegalArgumentException('Set mavenConsumerRepository to the absolute path of a staged candidate.')
         }
@@ -178,11 +195,13 @@ class MavenConsumerFixture {
         return inputs
     }
 
-    private static Set<String> artifactPaths(String version, Set<String> modules) {
-        if (!(version ==~ /[A-Za-z0-9][A-Za-z0-9._-]*/) || modules.empty || !ALL_MODULES.containsAll(modules)) {
+    private static Set<String> artifactPaths(String version, Set<String> modules, boolean mobile = false) {
+        def allowed = mobile ? mobileModules(true) : ALL_MODULES
+        if (!(version ==~ /[A-Za-z0-9][A-Za-z0-9._-]*/) || modules.empty || !allowed.containsAll(modules)) {
             throw new IllegalArgumentException('Invalid Maven fixture version or module set')
         }
-        return modules.sort().collectMany { module -> ARTIFACT_SUFFIXES.collect { suffix ->
+        def suffixes = mobile ? ['.aar', '.pom'] : ARTIFACT_SUFFIXES
+        return modules.sort().collectMany { module -> suffixes.collect { suffix ->
             artifactPath(module, version, suffix)
         } }.toSet()
     }

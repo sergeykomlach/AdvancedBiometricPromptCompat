@@ -233,6 +233,16 @@ that replacement is durable.
 
 ## Optional modules
 
+Android integrations for [Flutter](bindings/flutter/README.md) and
+[React Native](bindings/react-native/README.md) share the [biometric bridge](bindings/README.md).
+They are available as local packages and require matching Android artifacts.
+The [Compose, Flutter and React Native test apps](docs/mobile-demo.md) exercise the same
+biometric routes, setup dialog, signature flow and diagnostics as `app`.
+
+See [Kotlin and Compose integration](docs/compose-and-bridges.md) for launcher ownership,
+system requests and optional providers.
+Run the standalone sample with `:compose-demo:installDebug`.
+
 The primary artifact is enough for standard integration. Add optional artifacts only when your product requires their capability:
 
 ```kotlin
@@ -241,6 +251,9 @@ dependencies {
 
     // Kotlin helpers
     implementation("dev.skomlach:biometric-ktx:<latest-version>")
+
+    // Optional Compose adapter (includes biometric-ktx)
+    implementation("dev.skomlach:biometric-compose:<latest-version>")
 
     // Optional software biometric providers
     implementation("dev.skomlach:biometric-custom-face-tf:<latest-version>")

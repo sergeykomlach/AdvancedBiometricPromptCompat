@@ -27,7 +27,6 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import androidx.annotation.ColorInt
-import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.biometric.BiometricPrompt.PromptInfo
 import androidx.core.content.ContextCompat
@@ -37,6 +36,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
+import dev.skomlach.biometric.compat.systemPromptSuccess
 import dev.skomlach.biometric.compat.AuthenticationUiOwner
 import dev.skomlach.biometric.compat.BiometricConfirmation
 import dev.skomlach.biometric.compat.BiometricCryptoObject
@@ -170,12 +170,10 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
 
             if (isAtLeastR)
                 promptInfoBuilder.setAllowedAuthenticators(
-                    if (builder.getAuthenticationCryptographyPurpose() != null) {
-                        BiometricManager.Authenticators.BIOMETRIC_STRONG
-                    } else BiometricManager.Authenticators.BIOMETRIC_WEAK
+                    builder.systemPolicy.authenticators(builder.getAuthenticationCryptographyPurpose() != null)
                 )
 
-            promptInfoBuilder.setConfirmationRequired(false)
+            promptInfoBuilder.setConfirmationRequired(builder.systemPolicy.confirmationRequired)
             return promptInfoBuilder.build()
         }
     private var biometricPrompt: BiometricPrompt? = null
@@ -202,6 +200,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 d("BiometricPromptApi28Impl.onAuthenticationFailed")
                 if (callback != null) {
                     dialog?.onFailure(false)
+                    callback?.onAuthAttemptFailed(BiometricType.BIOMETRIC_ANY)
                     for (module in nativePrimaryTypes) {
                         IconStateHelper.errorType(module)
                     }
@@ -218,6 +217,8 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 //...present normal failed screen...
 
                 ExecutorHelper.post(Runnable {
+                    if (!ownsAttempt()) return@Runnable
+                    callback?.onSystemPromptError(errorCode, errString)
                     if (!ownsAttempt()) return@Runnable
                     val failureReason = nativePromptFailureReason(errorCode)
                     if (failureReason == AuthenticationFailureReason.CANCELED ||
@@ -291,9 +292,9 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 val expected = pendingPromptCryptoObject.getAndSet(null)
                 checkAuthResult(
                     AuthResult.AuthResultState.SUCCESS,
-                    AuthenticationResult(
-                        BiometricType.BIOMETRIC_ANY,
-                        cryptoObject = expected?.takeIf {
+                    systemPromptSuccess(
+                        result.authenticationType,
+                        expected?.takeIf {
                             it.cryptoSecurityLevel == CryptoSecurityLevel.APP_FLOW_NOT_BIOMETRIC_BOUND ||
                                 it.matchesPrimitive(resultCryptoObject)
                         }
@@ -1160,6 +1161,11 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         fromSystemPrompt: Boolean = true
     ) {
         if (!isOpened.get()) return
+        if (builder.systemPolicy.systemOnly && !fromSystemPrompt && authResult == AuthResult.AuthResultState.SUCCESS) {
+            callback?.onFailed(setOf(AuthenticationResult(BiometricType.BIOMETRIC_ANY,
+                reason = AuthenticationFailureReason.INSUFFICIENT_TRUST)))
+            return
+        }
         d("BiometricPromptApi28Impl.checkAuthResult(): stage 1")
         if (fromSystemPrompt) updateSystemPromptStarted(false)
         val normalizedModule = normalizeCryptoResult(module, authResult)
@@ -1195,13 +1201,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         for (m in completedTypes) {
             authFinished[m] = AuthResult(
                 normalizedAuthResult,
-                AuthenticationResult(
-                    if (fromSystemPrompt) BiometricType.BIOMETRIC_ANY else m,
-                    normalizedModule?.cryptoObject,
-                    normalizedModule?.reason,
-                    normalizedModule?.description,
-                    normalizedModule?.cryptoSecurityLevel ?: CryptoSecurityLevel.NONE
-                )
+                normalizedModule ?: AuthenticationResult(if (fromSystemPrompt) BiometricType.BIOMETRIC_ANY else m)
             )
             // SystemUI owns its icon animation, but only we can retire our notification.
             if (!nativePromptOwnsFeedback || builder.isNotificationEnabled()) BiometricNotificationManager.dismiss(m)
@@ -1255,19 +1255,9 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 val fixCryptoObjects = builder.getAuthenticationCryptographyPurpose()?.purpose == null
                 d("BiometricPromptApi28Impl.checkAuthResult() -> onSucceeded")
 
-                callback?.onSucceeded(onlySuccess.keys.toList().mapNotNull {
-                    var result: AuthenticationResult? = null
-                    onlySuccess[it]?.result?.let { r ->
-                        result = AuthenticationResult(
-                            r.type,
-                            if (fixCryptoObjects) null else r.cryptoObject,
-                            r.reason,
-                            r.description,
-                            if (fixCryptoObjects) CryptoSecurityLevel.NONE else r.cryptoSecurityLevel
-                        )
-                    }
-                    result
-                }.toSet())
+                callback?.onSucceeded(onlySuccess.values.mapNotNullTo(LinkedHashSet()) { success ->
+                    success.result?.let { if (fixCryptoObjects) it.withoutCrypto() else it }
+                })
                 cancelAuthentication()
             } else if (error != null) {
                 e("BiometricPromptApi28Impl.checkAuthResult() -> onFailed ${authFinished.values.filter { it.authResultState == AuthResult.AuthResultState.FATAL_ERROR }}")
@@ -1354,6 +1344,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             if (!isRetryableBiometricFailure(result.reason)) {
                 checkAuthResult(AuthResult.AuthResultState.FATAL_ERROR, result, fromSystemPrompt = false)
             } else {
+                callback?.onAuthAttemptFailed(result.type ?: BiometricType.BIOMETRIC_ANY)
                 IconStateHelper.errorType(result.type)
                 dialog?.onFailure(false)
                 // Keep software feedback inside its dialog; the system owns its own error UI.

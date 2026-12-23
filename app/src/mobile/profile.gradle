@@ -1,0 +1,9 @@
+// Test hosts use the same dependencies. The XML distribution opts in explicitly.
+def profile = providers.gradleProperty('demoProfile').getOrElse('all')
+if (!(profile in ['portable', 'all'])) throw new GradleException('demoProfile must be portable or all')
+ext.demoWithVendor = profile == 'all'
+ext.demoProviders = demoWithVendor ? 'face,voice,behavior,sherpa,zkfinger' : 'face,voice,behavior'
+pluginManager.withPlugin('com.android.application') {
+    android.defaultConfig.buildConfigField 'boolean', 'VERIFY_DEMO_PROVIDERS',
+            providers.gradleProperty('demoProfile').isPresent().toString()
+}

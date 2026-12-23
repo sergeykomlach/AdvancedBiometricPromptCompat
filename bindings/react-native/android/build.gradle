@@ -1,0 +1,34 @@
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+    id 'com.facebook.react'
+}
+
+android {
+    namespace 'dev.skomlach.biometric.react'
+    compileSdk { version = release(36) { it.minorApiLevel = 1 } }
+    defaultConfig {
+        minSdk 24
+        consumerProguardFiles 'src/main/consumer-rules.pro'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+kotlin { jvmToolchain(17) }
+
+react {
+    libraryName = 'AdvancedBiometricSpec'
+    codegenJavaPackageName = 'dev.skomlach.biometric.react'
+}
+
+dependencies {
+    implementation 'com.facebook.react:react-android'
+    def localBridge = findProject(':biometric-bridge')
+    def version = providers.gradleProperty('advancedBiometricVersion').orNull
+    if (localBridge == null && !version) {
+        throw new GradleException('Set advancedBiometricVersion to the published biometric-bridge version.')
+    }
+    api(localBridge ?: "dev.skomlach:biometric-bridge:${version}")
+}

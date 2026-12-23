@@ -33,7 +33,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.findNavController
 import androidx.navigation.ui.AppBarConfiguration
@@ -69,7 +72,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appBarConfiguration: AppBarConfiguration
     private lateinit var binding: ActivityMainBinding
     private val secureContentOwners = mutableSetOf<Any>()
-    private var scanProgress: ProgressDialog? = null
+    private val reports by lazy { DemoReports(this) }
 
     private val controller: WindowInsetsControllerCompat by lazy {
         WindowInsetsControllerCompat(window, binding.root)
@@ -98,62 +101,7 @@ class MainActivity : AppCompatActivity() {
         appBarConfiguration = AppBarConfiguration(navController.graph)
         setupActionBarWithNavController(navController, appBarConfiguration)
 
-        binding.fab.setOnClickListener {
-            if (scanProgress != null) return@setOnClickListener
-            val progress = ProgressDialog(this@MainActivity).apply {
-                setTitle(getString(R.string.looking_for_apis))
-                setMessage(getString(R.string.please_wait))
-                setCancelable(true)
-                setCanceledOnTouchOutside(false)
-                show()
-            }
-            scanProgress = progress
-
-            val scan = lifecycleScope.launch {
-                val result = try {
-                    withContext(Dispatchers.IO) {
-                        Scan4Apis().getList()
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    BiometricLoggerImpl.e(e)
-                    null
-                } finally {
-                    dismissScanProgress()
-                }
-
-                if (!isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    if (result.isNullOrEmpty()) {
-                        Toast.makeText(
-                            AndroidContext.appContext,
-                            getString(R.string.unexpected_error_happens),
-                            Toast.LENGTH_LONG
-                        ).show()
-                    } else {
-                        MailTo.startDeviceReport(
-                            this@MainActivity,
-                            "s.komlach@gmail.com",
-                            getString(R.string.advanced_biometric_report_subject),
-                            result
-                        )
-                    }
-                }
-            }
-            progress.setOnCancelListener { scan.cancel() }
-        }
-
-    }
-
-    override fun onDestroy() {
-        dismissScanProgress()
-        super.onDestroy()
-    }
-
-    private fun dismissScanProgress() {
-        val progress = scanProgress
-        scanProgress = null
-        progress?.dismiss()
+        binding.fab.setOnClickListener { reports.scan() }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -196,20 +144,13 @@ class MainActivity : AppCompatActivity() {
 
         val color = if (DarkLightThemes.isNightMode(this)) Color.WHITE else Color.BLACK
         StatusBarTools.setNavBarAndStatusBarColors(window,
-            resolveColor(R.attr.colorSurface),
+            resolveColor(com.google.android.material.R.attr.colorSurface),
             color,
-            resolveColor(R.attr.colorPrimary))
+            resolveColor(androidx.appcompat.R.attr.colorPrimary))
 
     }
 
-    fun sendLogs() {
-        MailTo.startMailClient(
-            this,
-            "s.komlach@gmail.com",
-            getString(R.string.advanced_biometric_logs_subject),
-            LogCat.snapshot()
-        )
-    }
+    fun sendLogs() = reports.sendLogs()
 
     private fun hideSystemUI() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -233,5 +174,77 @@ class MainActivity : AppCompatActivity() {
         val navController = findNavController(R.id.nav_host_fragment_content_main)
         return navController.navigateUp(appBarConfiguration)
                 || super.onSupportNavigateUp()
+    }
+}
+
+internal class DemoReports(private val host: FragmentActivity) : DefaultLifecycleObserver {
+    private var scanProgress: ProgressDialog? = null
+
+    init {
+        host.lifecycle.addObserver(this)
+    }
+
+    fun scan() = with(host) {
+        if (scanProgress != null) return@with
+        val progress = ProgressDialog(host).apply {
+            setTitle(getString(R.string.looking_for_apis))
+            setMessage(getString(R.string.please_wait))
+            setCancelable(true)
+            setCanceledOnTouchOutside(false)
+            show()
+        }
+        scanProgress = progress
+
+        val scan = lifecycleScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    Scan4Apis().getList()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                BiometricLoggerImpl.e(e)
+                null
+            } finally {
+                dismissScanProgress()
+            }
+
+            if (!isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                if (result.isNullOrEmpty()) {
+                    Toast.makeText(
+                        AndroidContext.appContext,
+                        getString(R.string.unexpected_error_happens),
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    MailTo.startDeviceReport(
+                        host,
+                        "s.komlach@gmail.com",
+                        getString(R.string.advanced_biometric_report_subject),
+                        result
+                    )
+                }
+            }
+        }
+        progress.setOnCancelListener { scan.cancel() }
+    }
+
+    override fun onDestroy(owner: LifecycleOwner) {
+        dismissScanProgress()
+    }
+
+    private fun dismissScanProgress() {
+        val progress = scanProgress
+        scanProgress = null
+        progress?.dismiss()
+    }
+
+    fun sendLogs() = with(host) {
+        MailTo.startMailClient(
+            this,
+            "s.komlach@gmail.com",
+            getString(R.string.advanced_biometric_logs_subject),
+            LogCat.snapshot()
+        )
     }
 }

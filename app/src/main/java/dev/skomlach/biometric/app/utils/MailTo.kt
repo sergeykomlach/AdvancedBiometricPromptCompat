@@ -50,6 +50,9 @@ import java.util.zip.ZipOutputStream
 
 
 object MailTo {
+    internal fun reportAuthority(applicationId: String) =
+        applicationId.removeSuffix(".app") + ".fileprovider"
+
     private const val ARCHIVE_DIRECTORY = "zipfiles"
     private const val ARCHIVE_PREFIX = "biometric-"
     private const val ARCHIVE_TTL_MS = 60 * 60 * 1000L
@@ -174,7 +177,9 @@ object MailTo {
                     archive = file
                     zip(attachments(appContext), entryName, report(), file) { ensureActive() }
                     ensureActive()
-                    FileProvider.getUriForFile(appContext, "dev.skomlach.biometric.fileprovider", file)
+                    // Preserve the original demo's authority. Each sibling app has its own provider.
+                    val authority = reportAuthority(appContext.packageName)
+                    FileProvider.getUriForFile(appContext, authority, file)
                 }
                 if (ctx.isFinishing || !ctx.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
                 val builder = ShareCompat.IntentBuilder(ctx)

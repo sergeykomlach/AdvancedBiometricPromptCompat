@@ -3,5 +3,6 @@ buildscript {
     dependencies {
         classpath libs.gradle
         classpath libs.kotlin.gradle.plugin
+        classpath "org.jetbrains.kotlin:compose-compiler-gradle-plugin:${libs.versions.kotlinGradlePlugin.get()}"
     }
 }

@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             addView(status)
             addView(button)
+            addApiProbe(this@MainActivity)
         })
     }
 

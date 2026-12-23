@@ -9,6 +9,14 @@ import org.junit.Test
 
 class MailToTest {
     @Test
+    fun siblingDemosPreserveTheOriginalAuthorityAndShareOnlyTheirOwnReports() {
+        assertEquals("dev.skomlach.biometric.fileprovider", MailTo.reportAuthority("dev.skomlach.biometric.app"))
+        for (id in listOf("dev.skomlach.biometric.flutterdemo", "dev.skomlach.biometric.reactdemo")) {
+            assertEquals("$id.fileprovider", MailTo.reportAuthority(id))
+        }
+    }
+
+    @Test
     fun deviceReportAttachesOnlyMatchingSystemPackages() {
         val matchingPackage = "com.example.FaceUnlock"
         assertFalse(MailTo.isBiometricServiceAttachment(matchingPackage, 0))

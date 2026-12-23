@@ -49,7 +49,7 @@ suspend fun FragmentActivity.setupWithBiometrics(
         biometricAuthRequestData
     )
 
-    return authPrompt.setup()
+    return authPrompt.awaitSetup()
 }
 
 fun Fragment.startSetupBiometricAuthentication(
@@ -72,7 +72,7 @@ suspend fun Fragment.setupWithBiometrics(
         biometricAuthRequestData
     )
 
-    return authPrompt.setup()
+    return authPrompt.awaitSetup()
 }
 
 fun FragmentActivity.startBiometricAuthentication(
@@ -95,7 +95,7 @@ suspend fun FragmentActivity.authenticateWithBiometrics(
         biometricAuthRequestData
     )
 
-    return authPrompt.authenticate()
+    return authPrompt.awaitAuthentication()
 }
 
 fun Fragment.startBiometricAuthentication(
@@ -118,14 +118,18 @@ suspend fun Fragment.authenticateWithBiometrics(
         biometricAuthRequestData
     )
 
-    return authPrompt.authenticate()
+    return authPrompt.awaitAuthentication()
 }
 
-private suspend fun BiometricPromptCompat.setup(): Set<AuthenticationResult> =
-    awaitAuthenticationResult({ setupBiometric(it) }, ::cancelAuthentication)
+/** A custom action was selected. No authentication was granted. */
+class CustomFallbackSelectedException(val optionIndex: Int) : Exception()
 
-private suspend fun BiometricPromptCompat.authenticate(): Set<AuthenticationResult> =
+/** Use a fresh prompt per operation. Cancellation cancels its owned authentication flow. */
+suspend fun BiometricPromptCompat.awaitAuthentication(): Set<AuthenticationResult> =
     awaitAuthenticationResult(::authenticate, ::cancelAuthentication)
+
+suspend fun BiometricPromptCompat.awaitSetup(): Set<AuthenticationResult> =
+    awaitAuthenticationResult({ setupBiometric(it) }, ::cancelAuthentication)
 
 internal suspend fun awaitAuthenticationResult(
     start: (BiometricPromptCompat.AuthenticationCallback) -> Unit,
@@ -165,9 +169,16 @@ private fun startBiometricAuthenticationInternal(
     return prompt
 }
 
+/** Configure all compat providers without changing the binary contract of BiometricAuthRequestData. */
+fun FragmentActivity.biometricPrompt(
+    request: BiometricAuthRequestData = BiometricAuthRequestData(),
+    configure: BiometricPromptCompat.Builder.() -> Unit = {}
+): BiometricPromptCompat = buildBiometricAuthPrompt(AuthPromptHost(this), request, configure)
+
 private fun buildBiometricAuthPrompt(
     host: AuthPromptHost,
-    biometricAuthRequestData: BiometricAuthRequestData
+    biometricAuthRequestData: BiometricAuthRequestData,
+    configure: BiometricPromptCompat.Builder.() -> Unit = {}
 ): BiometricPromptCompat = BiometricPromptCompat.Builder(
     biometricAuthRequestData.biometricAuthRequest,
     (host.activity ?: host.fragment?.requireActivity())
@@ -186,4 +197,5 @@ private fun buildBiometricAuthPrompt(
             enableSilentAuth(biometricAuthRequestData.authWindow)
         }
     }
+    .apply(configure)
     .build()

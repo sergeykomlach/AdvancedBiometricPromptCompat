@@ -13,6 +13,19 @@ import org.junit.Test
 
 class BiometricSuspendAuthenticationTest {
     @Test
+    fun customFallbackSettlesCoroutineOnceEvenWithLateSuccess() = runBlocking {
+        try {
+            awaitAuthenticationResult({ callback ->
+                callback.onCustomFallbackSelected(3)
+                callback.onSucceeded(emptySet())
+            }, { error("A selected fallback is terminal") })
+            error("Fallback must not authorize")
+        } catch (selected: CustomFallbackSelectedException) {
+            assertEquals(3, selected.optionIndex)
+        }
+    }
+
+    @Test
     fun cancelledCoroutineDoesNotStartOrCancelAnotherPrompt() = runBlocking {
         var starts = 0
         var cancellations = 0

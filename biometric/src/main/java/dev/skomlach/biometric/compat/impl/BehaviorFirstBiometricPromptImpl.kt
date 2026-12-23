@@ -44,7 +44,7 @@ internal class BehaviorFirstBiometricPromptImpl(
                         else -> false
                     }
                     fun active() = generation == flow && stageGeneration == stage
-                    backend.authenticate(object : BiometricPromptCompat.AuthenticationCallback() {
+                    backend.authenticate(object : StageAuthenticationCallback(callback, ::active) {
                         override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
                             if (!active()) return
                             super.onSucceeded(confirmed)
@@ -57,8 +57,6 @@ internal class BehaviorFirstBiometricPromptImpl(
                         override fun onFailed(canceled: Set<AuthenticationResult>) { if (active()) listener.onFailed(canceled) }
                         override fun onCanceled(canceled: Set<AuthenticationResult>) { if (active()) listener.onCanceled(canceled) }
                         override fun onUIOpened() { if (active()) callback?.onUIOpened() }
-                        // Closing a child stage is not completion of the outer authentication.
-                        override fun onUIClosed() {}
                     })
                 }
             },

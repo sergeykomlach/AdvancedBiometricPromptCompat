@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.library'
+}
+
+// AGP 9 compiles Kotlin itself unless the host explicitly opted out.
+def legacyKotlin = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger() < 9 ||
+        providers.gradleProperty('android.builtInKotlin').orNull == 'false'
+if (legacyKotlin) {
+    pluginManager.apply('org.jetbrains.kotlin.android')
+    kotlin { jvmToolchain(17) }
+}
+
+android {
+    namespace 'dev.skomlach.biometric.flutter'
+    compileSdk { version = release(36) { it.minorApiLevel = 1 } }
+    defaultConfig { minSdk 24 }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    def localBridge = findProject(':biometric-bridge')
+    def version = providers.gradleProperty('advancedBiometricVersion').orNull
+    if (localBridge == null && !version) {
+        throw new GradleException('Set advancedBiometricVersion to the published biometric-bridge version.')
+    }
+    api(localBridge ?: "dev.skomlach:biometric-bridge:${version}")
+}

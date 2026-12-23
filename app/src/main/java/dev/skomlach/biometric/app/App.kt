@@ -28,7 +28,7 @@ import dev.skomlach.common.storage.SharedPreferenceProvider
 import org.conscrypt.Conscrypt
 import java.security.Security
 
-class App : MultiDexApplication() {
+open class App : MultiDexApplication() {
     override fun onCreate() {
         super.onCreate()
         MailTo.resumeArchiveCleanup(this)

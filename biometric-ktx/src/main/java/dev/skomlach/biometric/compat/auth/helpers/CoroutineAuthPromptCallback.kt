@@ -24,29 +24,34 @@ import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.auth.AuthPromptCanceledException
 import dev.skomlach.biometric.compat.auth.AuthPromptErrorException
 import kotlinx.coroutines.CancellableContinuation
-import kotlin.coroutines.resumeWithException
+import dev.skomlach.biometric.compat.auth.CustomFallbackSelectedException
+import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Implementation of [AuthPromptCallback] used to transform callback results for coroutine APIs.
- */
+/** Exactly one terminal event may settle the coroutine, including synchronous callbacks. */
 internal class CoroutineAuthPromptCallback(
     private val continuation: CancellableContinuation<Set<AuthenticationResult>>
 ) : BiometricPromptCompat.AuthenticationCallback() {
-    override fun onFailed(confirmed: Set<AuthenticationResult>) {
-        if (!continuation.isCompleted)
-            continuation.resumeWithException(
-                AuthPromptErrorException(confirmed)
-            )
+    private val completed = AtomicBoolean()
+
+    private fun finish(result: Result<Set<AuthenticationResult>>) {
+        if (completed.compareAndSet(false, true)) continuation.resumeWith(result)
     }
+
+    override fun onFailed(canceled: Set<AuthenticationResult>) =
+        finish(Result.failure(AuthPromptErrorException(canceled)))
 
     override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
         super.onSucceeded(confirmed)
-        if (!continuation.isCompleted)
-            continuation.resumeWith(Result.success(confirmed))
+        finish(Result.success(confirmed))
     }
 
-    override fun onCanceled(confirmed: Set<AuthenticationResult>) {
-        if (!continuation.isCompleted)
-            continuation.resumeWithException(AuthPromptCanceledException(confirmed))
+    override fun onCanceled(canceled: Set<AuthenticationResult>) =
+        finish(Result.failure(AuthPromptCanceledException(canceled)))
+
+    override fun onUIClosed() {
+        if (!completed.get()) onCanceled(emptySet())
     }
+
+    override fun onCustomFallbackSelected(optionIndex: Int) =
+        finish(Result.failure(CustomFallbackSelectedException(optionIndex)))
 }

@@ -26,6 +26,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -69,6 +70,8 @@ class AppCompactBaseDialogFragment : DialogFragment() {
         installBlurBackground(view)
 
         view.findViewById<LinearLayout>(R.id.buttons).visibility = View.GONE
+        // The signature test belongs to the main screen, not to the setup dialog.
+        view.findViewById<View>(R.id.button_signature_system).visibility = View.GONE
         view.findViewById<CheckBox>(R.id.checkboxFullscreen).visibility = View.GONE
         view.findViewById<CheckBox>(R.id.checkboxWindowSecure).isChecked =
             SharedPreferenceProvider.getPreferences("app_settings")
@@ -78,7 +81,8 @@ class AppCompactBaseDialogFragment : DialogFragment() {
             .setOnCheckedChangeListener { buttonView, isChecked ->
                 SharedPreferenceProvider.getPreferences("app_settings").edit()
                     .putBoolean("checkboxWindowSecure", isChecked).apply()
-                (activity as MainActivity).updateUI()
+                updateSecureWindow()
+                (activity as? MainActivity)?.updateUI()
                 Toast.makeText(
                     AndroidContext.appContext,
                     getString(R.string.changes_applied),
@@ -178,8 +182,18 @@ class AppCompactBaseDialogFragment : DialogFragment() {
         )
     }
 
+    private fun updateSecureWindow() {
+        val secure = SharedPreferenceProvider.getPreferences("app_settings")
+            .getBoolean("checkboxWindowSecure", false)
+        dialog?.window?.let {
+            if (secure) it.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            else it.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        updateSecureWindow()
         view?.findViewById<CheckBox>(R.id.allowDeviceCredentials)?.let { bindDeviceCredentials(it) }
     }
 

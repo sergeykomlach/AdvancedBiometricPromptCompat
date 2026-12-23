@@ -1,0 +1,32 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+apply from: rootProject.file("../../app/src/mobile/demo.gradle")
+
+react {
+    autolinkLibrariesWithApp()
+    extraPackagerArgs = ['--max-workers', '2']
+}
+
+android {
+    namespace "dev.skomlach.biometric.app"
+    ndkVersion rootProject.ext.ndkVersion
+    if (System.getProperty("os.name").startsWith("Windows")) {
+        // RN codegen repeats absolute paths. Keep Ninja's object paths below MAX_PATH.
+        def checkoutId = UUID.nameUUIDFromBytes(rootDir.canonicalPath.getBytes("UTF-8")).toString().take(12)
+        externalNativeBuild.cmake.buildStagingDirectory = new File(gradle.gradleUserHomeDir, "cxx/$checkoutId")
+    }
+    defaultConfig {
+        applicationId "dev.skomlach.biometric.reactdemo"
+        minSdk rootProject.ext.minSdkVersion
+        targetSdk rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0"
+    }
+    buildTypes.release.proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+}
+kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
+dependencies {
+    implementation("com.facebook.react:react-android")
+    implementation("com.facebook.react:hermes-android")
+}

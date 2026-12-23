@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application'
+    id 'kotlin-android'
+    alias(libs.plugins.compose.compiler)
+}
+
+ext.advancedBiometricRoot = rootProject.projectDir
+apply from: rootProject.file('app/src/mobile/demo.gradle')
+
+android {
+    namespace 'dev.skomlach.biometric.app'
+    defaultConfig {
+        applicationId 'dev.skomlach.biometric.composedemo'
+        minSdkVersion minSDK
+        targetSdkVersion targetSDK
+        versionCode libsVersionCode
+        versionName libVersion
+    }
+    buildFeatures { compose true }
+    buildTypes.release.proguardFile getDefaultProguardFile('proguard-android-optimize.txt')
+}
+kotlin { jvmToolchain(javaVersion.ordinal() + 1) }
+
+dependencies {
+    implementation project(':common')
+    implementation project(':biometric-compose')
+    // Shared XML screens. Navigation 2.10 pulls Lifecycle Compose 2.11 (AGP 9.1 / SDK 37).
+    implementation 'androidx.navigation:navigation-fragment-ktx:2.9.7'
+    implementation 'androidx.navigation:navigation-ui-ktx:2.9.7'
+    implementation 'androidx.activity:activity-compose:1.12.3'
+    implementation 'androidx.compose.material3:material3:1.4.0'
+    testImplementation libs.junit
+}

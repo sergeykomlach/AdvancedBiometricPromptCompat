@@ -1,0 +1,115 @@
+name: Mobile bindings
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'bindings/**'
+      - 'app/**'
+      - 'app-compose/**'
+      - 'app-flutter/**'
+      - 'app-react/**'
+      - 'compose-demo/**'
+      - 'gradle.properties'
+      - 'biometric*/**'
+      - 'common/**'
+      - 'scripts/**'
+      - 'gradle/**'
+      - '*.gradle'
+      - '.github/workflows/mobile-bindings.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+      - name: Stage Release artifacts and test Android adapters without vendor SDKs
+        run: |
+          sdkmanager "platforms;android-36.1" "build-tools;36.0.0" "cmake;4.1.2" "ndk;30.0.16248370" "ndk;27.2.12479018" "ndk;28.2.13676358"
+          bash gradlew -I scripts/tests/verify-demo-variants.init.gradle :app:verifyDemoVariants -PdemoProfile=all --console=plain
+          bash gradlew -I scripts/tests/verify-demo-variants.init.gradle :app:verifyDemoVariants \
+            -I scripts/tests/stage-mobile-debug.init.gradle :verifyMobileStaging :stageMobileRelease \
+            :biometric:testDebugUnitTest --tests '*SoftwareSnapshotTest' --tests '*PlatformHostThemeTest' --tests '*AuthenticationSourceTest' --tests '*SystemPromptPolicyTest' \
+              --tests '*StageAuthenticationCallbackTest' --tests '*BehaviorFirstSessionTest' --tests '*AuthFlowCompletionTest' \
+            :biometric-ktx:testDebugUnitTest --tests '*RegistrationTest' --tests '*CompatAuthenticationLauncherTest' --tests '*CompatPromptHandoffTest' \
+              --tests '*BiometricSuspendAuthenticationTest' --tests '*ClosedPromptTest' \
+            :biometric-compose:testDebugUnitTest --tests '*LauncherStoreTest' \
+            :biometric-bridge:testDebugUnitTest --tests '*BridgeTest' --tests '*RequestDefaultsTest' \
+            :app:testDebugUnitTest --tests '*DemoSettingsTest' --tests '*DemoRoutesTest' --tests '*BiometricRequestListTest' --tests '*MailToTest' \
+            :app-compose:testDebugUnitTest --tests '*DemoDashboardTest' \
+            :app:assembleRelease :app-compose:assembleRelease -PdemoProfile=portable -PadvancedBiometricProviders=face --console=plain --no-configure-on-demand
+          version=$(sed -n 's/^advancedBiometricVersion=//p' app-react/android/gradle.properties)
+          bash gradlew -p scripts/tests/maven-consumer :app:verifyComposeOnlyMinified :app:verifyBridgeOnlyMinified \
+            -PbiometricVersion="$version" -PmobileProbe=true --console=plain
+      - name: Test and shrink the repository Flutter app
+        working-directory: app-flutter
+        run: |
+          flutter pub get
+          printf 'flutter.sdk=%s\n' "$FLUTTER_ROOT" > android/local.properties
+          flutter analyze --no-pub lib test
+          flutter test --no-pub test/dashboard_test.dart
+          gradle -p android :app:assembleRelease -Ptarget-platform=android-arm64 -Pshrink=true -PdemoProfile=portable -PadvancedBiometricProviders=zkfinger --console=plain
+      - name: Test and shrink the repository React Native app
+        working-directory: app-react
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run typecheck
+          npm test -- App.test.tsx
+          bash "$GITHUB_WORKSPACE/gradlew" -p android :app:assembleRelease -PreactNativeArchitectures=arm64-v8a -PdemoProfile=portable -PadvancedBiometricProviders=zkfinger --console=plain
+      - name: Verify all four sample APKs and R8 configurations
+        run: |
+          python3 -B scripts/tests/test_mobile_payload.py
+          python3 scripts/tests/verify-mobile-release.py
+      - name: Check Flutter API and package
+        working-directory: bindings/flutter
+        run: |
+          flutter pub get
+          flutter test --no-pub test/bridge_test.dart test/selectors_test.dart test/typed_test.dart
+          flutter analyze --no-pub lib test example/lib
+          dart pub publish --dry-run
+      - name: Generate standalone Android consumers
+        shell: pwsh
+        run: ./bindings/integration/create-hosts.ps1 -Destination build/hosts -Variant release
+      - name: Build Flutter example with built-in Kotlin
+        working-directory: build/hosts/fl
+        run: |
+          flutter pub get
+          printf 'flutter.sdk=%s\n' "$FLUTTER_ROOT" > android/local.properties
+          gradle -p android :app:assembleDebug :app:assembleRelease -Ptarget-platform=android-arm64 -Pshrink=true --console=plain
+      - name: Install packed TurboModule and build React Native example
+        working-directory: build/hosts/package/template
+        run: |
+          npm install --before=2026-03-01 --ignore-scripts --no-audit --no-fund
+          node node_modules/typescript/bin/tsc --noEmit --strict --skipLibCheck --jsx react-jsx --esModuleInterop --module commonjs --target es2020 App.tsx
+          bash "$GITHUB_WORKSPACE/gradlew" -p android :app:assembleDebug :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain
+      - name: Verify standalone packages use their own consumer rules
+        run: python3 scripts/tests/verify-mobile-release.py --hosts build/hosts
+      - name: Check React Native API and package
+        working-directory: bindings/react-native
+        run: |
+          deps="$GITHUB_WORKSPACE/build/hosts/package/template/node_modules"
+          node "$deps/typescript/bin/tsc" --strict --skipLibCheck --module commonjs --target es2020 --baseUrl "$deps" --outDir build/js src/index.ts
+          node "$deps/typescript/bin/tsc" --strict --skipLibCheck --module commonjs --target es2020 --baseUrl "$deps" --noEmit test/public-api.ts
+          node --test test/bridge.test.cjs test/selectors.test.cjs test/typed.test.cjs
+          npm pack --dry-run --ignore-scripts

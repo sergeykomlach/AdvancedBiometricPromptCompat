@@ -244,7 +244,8 @@ object BiometricManagerCompat {
         api: BiometricAuthRequest = BiometricAuthRequest.default(),
         ignoreCameraCheck: Boolean = true
     ): BiometricAuthSnapshot {
-        if (!BiometricPromptCompat.API_ENABLED) {
+        val request = api.snapshotRequest()
+        if (!BiometricPromptCompat.API_ENABLED || request == null) {
             return BiometricAuthSnapshot(
                 request = api,
                 routes = emptyList(),
@@ -257,18 +258,19 @@ object BiometricManagerCompat {
             return BiometricAuthSnapshot(
                 request = api,
                 routes = emptyList(),
-                state = cachedAuthState(api, ignoreCameraCheck)
+                state = cachedAuthState(request, ignoreCameraCheck)
             )
         }
 
-        val baseSnapshot = if (api.api == BiometricApi.AUTO) {
-            autoAuthSnapshot(api)
+        val baseSnapshot = if (request.api == BiometricApi.AUTO) {
+            autoAuthSnapshot(request)
         } else {
-            directAuthSnapshot(api)
+            directAuthSnapshot(request)
         }
 
-        persistAuthState(api, baseSnapshot.state)
-        return baseSnapshot.withEnvironmentState(ignoreCameraCheck)
+        persistAuthState(request, baseSnapshot.state)
+        val result = baseSnapshot.withEnvironmentState(ignoreCameraCheck)
+        return if (request === api) result else result.copy(request = api)
     }
 
     // Refine a terminal diagnostic only. Do not change route eligibility or credential fallback.

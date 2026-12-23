@@ -11,8 +11,22 @@ gradle.taskGraph.whenReady { graph ->
 }
 gradle.projectsEvaluated {
     def root = gradle.rootProject
+    def verifyKtxPom = root.tasks.register('verifyKtxPom') {
+        dependsOn ':biometric-ktx:generatePomFileForReleasePublication'
+        doLast {
+            def ktx = root.project(':biometric-ktx')
+            def pom = new XmlSlurper().parse(ktx.layout.buildDirectory.file('publications/release/pom-default.xml').get().asFile)
+            [(root.ext.libsGroupId): root.ext.libVersion, 'androidx.biometric': root.libs.versions.biometric.get()].each { group, version ->
+                def matches = pom.dependencies.dependency.findAll {
+                    it.groupId.text() == group && it.artifactId.text() == 'biometric'
+                }
+                assert matches.size() == 1 && matches[0].scope.text() == 'compile' &&
+                        matches[0].version.text() == version : "KTX must export $group:biometric:$version exactly once"
+            }
+        }
+    }
     root.tasks.register('verifyOptionalConsumerContract') {
-        dependsOn ':app:assembleSdkAbsent', ':biometric-ktx:generatePomFileForReleasePublication'
+        dependsOn ':app:assembleSdkAbsent', verifyKtxPom
         doLast {
             def app = root.project(':app')
             // AGP publishes multiple artifact types per variant; select the class artifact
@@ -47,10 +61,6 @@ gradle.projectsEvaluated {
                 }
                 assert leakedNative.empty : "Vendor native libraries leaked into APK: ${leakedNative}"
             }
-            def ktx = root.project(':biometric-ktx')
-            def pom = new XmlSlurper().parse(ktx.layout.buildDirectory.file('publications/release/pom-default.xml').get().asFile)
-            def core = pom.dependencies.dependency.findAll { it.artifactId.text() == 'biometric' }
-            assert core.size() == 1 && core[0].scope.text() == 'compile' : 'KTX must export core exactly once'
             println 'Consumer contract passed: SDK-absent APK built, vendor runtimes absent, KTX core dependency present.'
         }
     }

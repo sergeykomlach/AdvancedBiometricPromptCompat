@@ -22,11 +22,31 @@ package dev.skomlach.biometric.compat.impl
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
 import dev.skomlach.biometric.compat.AuthenticationResult
 import dev.skomlach.biometric.compat.BiometricPromptCompat
+import dev.skomlach.biometric.compat.BiometricType
 
 interface IBiometricPromptImpl {
     fun authenticate(callback: BiometricPromptCompat.AuthenticationCallback?)
     fun cancelAuthentication()
     val builder: BiometricPromptCompat.Builder
+}
+
+/** Child prompts own their terminal handling. Only the current stage may report progress. */
+internal open class StageAuthenticationCallback(
+    private val outer: BiometricPromptCompat.AuthenticationCallback?,
+    private val ownsStage: () -> Boolean
+) : BiometricPromptCompat.AuthenticationCallback() {
+    final override fun onAuthAttemptFailed(type: BiometricType) {
+        if (ownsStage()) outer?.onAuthAttemptFailed(type)
+    }
+
+    final override fun onSystemPromptError(code: Int, message: CharSequence) {
+        if (ownsStage()) outer?.onSystemPromptError(code, message)
+    }
+
+    override fun onUIClosed() {
+        // Resolve the child through its own listener. A handoff already retired the old stage.
+        if (ownsStage()) onCanceled(emptySet())
+    }
 }
 
 internal fun Set<AuthenticationResult>.containsInternalError(): Boolean =

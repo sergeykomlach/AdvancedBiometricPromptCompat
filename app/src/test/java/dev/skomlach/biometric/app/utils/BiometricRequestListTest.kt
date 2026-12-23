@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import dev.skomlach.biometric.app.R
 import dev.skomlach.biometric.compat.BiometricAuthRequest
 import dev.skomlach.biometric.compat.BiometricType
@@ -197,6 +198,37 @@ class BiometricRequestListTest {
         assertEquals(0, receivers)
     }
 
+    @Test fun activityDashboardRetiresResultsWhilePausedWithoutRunningDiscovery() {
+        shadowOf(application).grantPermissions(application.packageName + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        val activity = Robolectric.buildActivity(RequestActivity::class.java).setup()
+        val host = activity.get()
+        var invalidations = 0
+        val read = CountDownLatch(1)
+        var ready = false
+        try {
+            host.observeBiometricRequests(host.window.decorView, { ready }, {
+                read.countDown()
+                listOf(BiometricAuthRequest.default())
+            },
+                onLoading = {}, onError = { _, _ -> error("Unexpected timeout") },
+                onRequests = {}, onHardwareChanged = { invalidations++ }, onLoaded = {})
+            activity.pause().stop()
+            ready = true
+            application.sendBroadcast(Intent(UsbManager.ACTION_USB_DEVICE_DETACHED))
+            main.idleFor(1, TimeUnit.SECONDS)
+            assertEquals(1, invalidations)
+            assertEquals(1L, read.count)
+            activity.restart().start().resume()
+            main.idle()
+            assertEquals(1, receivers)
+            assertTrue(read.await(3, TimeUnit.SECONDS))
+        } finally {
+            if (host.lifecycle.currentState == Lifecycle.State.RESUMED) activity.pause().stop()
+            activity.destroy()
+        }
+        assertEquals(0, receivers)
+    }
+
     @Test fun destroyingAWaitingScreenDoesNotStartDiscoveryLater() {
         val screen = RequestFragment()
         withScreen(screen) { assertEquals(1, receivers) }
@@ -231,6 +263,40 @@ class BiometricRequestListTest {
                 main.idle()
                 assertEquals(0, fragment.loaded)
                 assertSame(retry, fragment.buttons.getChildAt(1))
+            }
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test fun retryCanFinishWhileTheTimedOutVendorReadIsStillBlocked() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val any = BiometricAuthRequest.default()
+        val finger = any.withType(BiometricType.BIOMETRIC_FINGERPRINT)
+        val screen = RequestFragment().apply {
+            ready = true
+            read = {
+                started.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                finished.countDown()
+                listOf(any)
+            }
+        }
+        try {
+            withScreen(screen) { fragment ->
+                assertTrue(started.await(3, TimeUnit.SECONDS))
+                main.idleFor(6, TimeUnit.SECONDS)
+                fragment.read = { listOf(finger) }
+                assertTrue(fragment.buttons.getChildAt(1).performClick())
+                waitFor { fragment.loaded == 1 }
+                assertEquals(finger, fragment.buttons.getChildAt(0).tag)
+                release.countDown()
+                assertTrue(finished.await(3, TimeUnit.SECONDS))
+                main.idle()
+                assertEquals(1, fragment.loaded)
+                assertEquals(finger, fragment.buttons.getChildAt(0).tag)
             }
         } finally {
             release.countDown()

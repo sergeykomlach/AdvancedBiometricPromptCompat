@@ -12,7 +12,8 @@ gradle.taskGraph.whenReady { graph ->
 
 gradle.projectsEvaluated {
     def root = gradle.rootProject
-    def published = root.subprojects.findAll { !(it.name in ['app', 'biometric-custom-behavior']) }
+    def fixture = new GroovyClassLoader(getClass().classLoader).parseClass(root.file('scripts/tests/MavenConsumerFixture.groovy'))
+    def published = fixture.ALL_MODULES.collect { root.project(":${it}") }
     def publicationNotices = [
         biometric: ['THIRD_PARTY_NOTICES.md', 'third-party-licenses/TENCENT-SOTER-2.2.3-LICENSE.txt'],
         'biometric-custom-face-tf': ['THIRD_PARTY_NOTICES.md'],
@@ -51,6 +52,8 @@ gradle.projectsEvaluated {
     def verifyPlan = root.tasks.register('verifyPublishingPlan') {
         doLast {
             def failures = []
+            assert published.size() == 10 && published.every { it.plugins.hasPlugin('com.android.library') }
+            assert root.ext.releaseModuleNames.toSet() == fixture.ALL_MODULES
             def credentialCheck = root.tasks.getByName('verifyReleasePublishingCredentials')
             def candidateCheck = root.tasks.getByName('verifyReleaseCandidate')
             def requireCandidate = root.tasks.getByName('requireReleaseCandidate')
@@ -92,8 +95,8 @@ gradle.projectsEvaluated {
                 if (task == null) failures += "Missing root ${name} coordinator"
                 else {
                     def tasks = closureOf(task)
-                    if ((tasks*.path as Set).intersect(expectedUploads) != expectedUploads) failures += "${name}: missing release upload"
-                    if (tasks.any { it.path.startsWith(':biometric-custom-behavior:') }) failures += "${name}: includes experimental Behavior"
+                    def uploads = tasks.findAll { it instanceof PublishToMavenRepository }*.path as Set
+                    if (uploads != expectedUploads) failures += "${name}: unexpected release plan $uploads"
                 }
             }
             def behaviorPublish = root.project(':biometric-custom-behavior').tasks.getByName('publish')

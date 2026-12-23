@@ -1,8 +1,8 @@
 import java.security.MessageDigest
 
 // Shared by the adapter's local runtime export and the independent Maven consumer.
-ext.registerZkFingerRuntime = { File checkout, File sdk ->
-    def mode = providers.gradleProperty('zkFingerRuntime').getOrElse('fork16k')
+ext.registerZkFingerRuntime = { File checkout, File sdk, String defaultMode = 'fork16k' ->
+    def mode = providers.gradleProperty('zkFingerRuntime').getOrElse(defaultMode)
     if (!(mode in ['fork16k', 'official'])) {
         throw new GradleException('zkFingerRuntime must be fork16k or official')
     }

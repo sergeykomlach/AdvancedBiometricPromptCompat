@@ -1,0 +1,28 @@
+plugins {
+    id 'com.android.library'
+    id 'kotlin-android'
+}
+
+android {
+    namespace 'dev.skomlach.biometric.bridge'
+    defaultConfig { minSdkVersion minSDK }
+    compileOptions {
+        sourceCompatibility javaVersion
+        targetCompatibility javaVersion
+    }
+}
+kotlin { jvmToolchain(javaVersion.ordinal() + 1) }
+
+dependencies {
+    api project(':biometric-ktx')
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    testImplementation libs.junit
+    testImplementation libs.robolectric
+}
+
+ext {
+    PUBLISH_GROUP_ID = libsGroupId
+    PUBLISH_ARTIFACT_ID = 'biometric-bridge'
+    PUBLISH_VERSION = libVersion
+}
+apply from: "${rootProject.projectDir}/scripts/publish-mavencentral.gradle"

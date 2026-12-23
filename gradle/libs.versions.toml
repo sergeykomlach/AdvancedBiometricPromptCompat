@@ -29,7 +29,8 @@ kotlinGradlePlugin = "2.3.21"
 leakcanaryAndroid = "2.14"
 # Chucker 4.4 pulls Kotlin 2.4 into the Android runtime classpath.
 chuckerLibrary = "4.3.1"
-lifecycleProcess = "2.11.1"
+# Lifecycle is version-aligned. Its 2.11 Compose artifacts require SDK 37 / AGP 9.1.
+lifecycleProcess = "2.10.0"
 litert = "2.4.2"
 droiduvc = "0.2.1"
 localbroadcastmanager = "1.1.0"
@@ -94,3 +95,4 @@ droiduvc = { module = "io.github.mikimn:droiduvc", version.ref = "droiduvc" }
 litert-gpu = { module = "com.google.ai.edge.litert:litert-gpu", version.ref = "litert" }
 
 [plugins]
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlinGradlePlugin" }

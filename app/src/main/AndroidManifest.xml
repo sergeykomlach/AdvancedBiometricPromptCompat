@@ -126,7 +126,7 @@
         </activity>
         <provider
                 android:name="androidx.core.content.FileProvider"
-                android:authorities="dev.skomlach.biometric.fileprovider"
+                android:authorities="${reportAuthority}"
                 android:exported="false"
                 android:grantUriPermissions="true">
             <meta-data

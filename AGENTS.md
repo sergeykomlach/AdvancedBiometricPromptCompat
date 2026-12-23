@@ -36,6 +36,13 @@
 
 ## Biometric retries and input
 
+- Forward attempt failures and system errors through each intermediate prompt
+  callback only while its stage owns the request. Test a retired stage separately.
+- Report cancellation of an active prompt after the core releases its session.
+  Test a new launch directly from the cancellation callback as well as
+  cancellation before a native prompt starts. Result adapters must also settle
+  on close without a result. A late close must preserve an accepted result,
+  pending crypto work and any replacement session.
 - Keep the selected capture source bound to the whole authentication request,
   including automatic retries. Test source replacement between attempts and
   allow a fresh request to select its own source.
@@ -47,6 +54,26 @@
   the timing of its replacement.
 - Discard partial input and its device selection when changing capture modes.
   Keep the explicit restart requirement after invalid input.
+
+## Cross-platform biometric consumers
+
+- Test software-only capabilities with an enrolled system fingerprint and
+  no software profile. Check both cached and live routing before reporting readiness.
+- Exercise compat dialogs on a platform-themed FragmentActivity as well as
+  an AppCompat host. Verify the pending request and its cancellation on the client.
+- Preserve AndroidX authentication type through result conversion and crypto
+  removal. A successful untyped route alone cannot identify the completed factor.
+  Attribute enrollment only to factors confirmed during this operation.
+- Check host readiness before consuming an enrollment grant and again after
+  the host callback. Recheck prepared demo requests at the Android launch boundary.
+- In each demo, check recovery from a discovery error before the next user action.
+  Exercise retry while a timed-out vendor read is still blocked. A result
+  from a retired route must not be announced after recovery. Test a USB change
+  with identical selectors, including while paused, separately from rotation
+  with an unchanged reader.
+- Include compile-only OEM stubs and variant sources when validating staged
+  mobile artifacts. Check model assets and all required JNI libraries per APK ABI.
+  Keep sdkAbsent and sherpaOnly isolated under both mobile demo profiles.
 
 ## Protected biometric profiles
 

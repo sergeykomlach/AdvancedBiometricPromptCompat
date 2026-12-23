@@ -40,4 +40,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "biometric"
-include ":app", ":biometric", ":biometric-api", ':biometric-ktx', ":common", ":biometric-custom-face-tf", ":biometric-zkfinger", ":biometric-custom-behavior", ":biometric-custom-voice", ":biometric-sherpa-onnx"
+include ':biometric-bridge'
+include ':app-compose'
+include ":app", ":biometric", ":biometric-api", ':biometric-ktx', ':biometric-compose', ':compose-demo', ":common", ":biometric-custom-face-tf", ":biometric-zkfinger", ":biometric-custom-behavior", ":biometric-custom-voice", ":biometric-sherpa-onnx"

@@ -10,6 +10,7 @@ android {
     }
     defaultConfig {
         minSdkVersion minSDK
+        consumerProguardFiles 'consumer-rules.pro'
         //targetSdkPreview targetSDK
         targetSdkVersion targetSDK
         multiDexEnabled true

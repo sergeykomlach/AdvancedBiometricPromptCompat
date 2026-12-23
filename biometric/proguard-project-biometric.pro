@@ -45,6 +45,11 @@
 -keep class com.tencent.soter.soterserver.** { *; }
 -keep interface com.tencent.soter.soterserver.** { *; }
 
+# SDK 37 removed FingerprintManager from android.jar. Older devices call these overrides.
+-keepclassmembers class dev.skomlach.biometric.compat.engine.internal.fingerprint.API23FingerprintModule$FrameworkCallback {
+    public void onAuthentication*(...);
+}
+
 # R8 recognizes Java ServiceLoader usage and adapts META-INF/services to the
 # obfuscated interface and implementation names. Keep only constructors so the
 # providers cannot be removed before that rewrite.

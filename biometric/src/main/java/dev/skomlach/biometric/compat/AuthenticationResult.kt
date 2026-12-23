@@ -20,6 +20,8 @@
 
 package dev.skomlach.biometric.compat
 
+import androidx.biometric.BiometricPrompt
+
 /**
  * Result payload delivered by biometric authentication callbacks.
  *
@@ -39,4 +41,40 @@ data class AuthenticationResult(
     /** Security binding level for [cryptoObject] or an app-managed cryptography result. */
     val cryptoSecurityLevel: CryptoSecurityLevel =
         cryptoObject?.cryptoSecurityLevel ?: CryptoSecurityLevel.NONE
-)
+) {
+    /** Origin of the delivered factor. Synthetic results and data-class copies are UNKNOWN. */
+    var source: AuthenticationSource = AuthenticationSource.UNKNOWN
+        private set
+
+    // Keep the existing constructor, copy, component methods, equality and hash code intact.
+    internal fun attributedTo(origin: AuthenticationSource): AuthenticationResult =
+        copy().also { it.source = origin }
+
+    internal fun withoutCrypto(): AuthenticationResult =
+        copy(cryptoObject = null, cryptoSecurityLevel = CryptoSecurityLevel.NONE).also { it.source = source }
+}
+
+/** Describes the completed factor, independently of sensor strength and crypto binding. */
+enum class AuthenticationSource {
+    UNKNOWN, DEVICE_CREDENTIAL, SYSTEM_BIOMETRIC, LEGACY_HARDWARE, SOFTWARE_BIOMETRIC
+}
+
+internal fun systemPromptSuccess(authenticationType: Int, crypto: BiometricCryptoObject?): AuthenticationResult {
+    val result = AuthenticationResult(BiometricType.BIOMETRIC_ANY, crypto)
+    return if (authenticationType == BiometricPrompt.AUTHENTICATION_RESULT_TYPE_BIOMETRIC)
+        result.attributedTo(AuthenticationSource.SYSTEM_BIOMETRIC) else result
+}
+
+internal fun AuthenticationResult.completedFactor(
+    credential: Boolean,
+    providerFor: (BiometricType) -> BiometricProviderType?
+): AuthenticationResult = attributedTo(when {
+    reason != null || type == null -> AuthenticationSource.UNKNOWN
+    credential -> AuthenticationSource.DEVICE_CREDENTIAL
+    type == BiometricType.BIOMETRIC_ANY -> source
+    else -> when (providerFor(type)) {
+        BiometricProviderType.SOFTWARE -> AuthenticationSource.SOFTWARE_BIOMETRIC
+        BiometricProviderType.HARDWARE -> AuthenticationSource.LEGACY_HARDWARE
+        else -> AuthenticationSource.UNKNOWN
+    }
+})

@@ -32,7 +32,9 @@ android {
         versionCode 1
         versionName libraryVersion
     }
-    buildFeatures { buildConfig true }
+    buildFeatures {
+        buildConfig true
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -42,6 +44,7 @@ android {
         debug { minifyEnabled false }
         minified {
             initWith debug
+            matchingFallbacks = ['release']
             debuggable false
             signingConfig signingConfigs.debug
             minifyEnabled true
@@ -53,11 +56,16 @@ android {
     flavorDimensions 'providers'
     productFlavors {
         ktxOnly { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '0' }
+        composeOnly { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '0' }
+        bridgeOnly { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '0' }
         sdkAbsent { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '4' }
         sherpaOnly { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '1' }
         sdkPresent { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '4' }
     }
     sourceSets.sherpaOnly.assets.srcDir new File(sherpaDirectory, 'assets')
+    ['ktxOnly', 'sdkAbsent', 'sherpaOnly', 'sdkPresent'].each { flavor ->
+        sourceSets.getByName(flavor).java.srcDir 'src/coreProbe/java'
+    }
     sourceSets.sdkPresent.assets.srcDir new File(sherpaDirectory, 'assets')
     sourceSets.sdkPresent.jniLibs.srcDir zkRuntime.output.map { it.dir('jniLibs') }
     packaging.jniLibs.keepDebugSymbols += zkRuntime.names.collect { "**/$it".toString() }
@@ -65,7 +73,11 @@ android {
 
 dependencies {
     // MainActivity uses core types and a KTX extension, proving KTX's transitive API contract.
-    implementation "dev.skomlach:biometric-ktx:$libraryVersion"
+    ['ktxOnly', 'sdkAbsent', 'sherpaOnly', 'sdkPresent'].each { flavor ->
+        add("${flavor}Implementation", "dev.skomlach:biometric-ktx:$libraryVersion")
+    }
+    composeOnlyImplementation project(':compose-probe')
+    bridgeOnlyImplementation "dev.skomlach:biometric-bridge:$libraryVersion"
     ['sdkAbsent', 'sdkPresent'].each { flavor ->
         ['biometric-custom-face-tf', 'biometric-custom-voice', 'biometric-sherpa-onnx', 'biometric-zkfinger'].each { artifact ->
             add("${flavor}Implementation", "dev.skomlach:$artifact:$libraryVersion")
@@ -112,7 +124,9 @@ if (providers.gradleProperty('zkFinger16kRuntime').isPresent()) {
         // Preserve the reviewed binaries byte-for-byte, including their ELF metadata.
         names.each { variant.packaging.jniLibs.keepDebugSymbols.add("**/$it".toString()) }
     }
+    android.sourceSets.zkFork.java.srcDir 'src/coreProbe/java'
     android.sourceSets.zkFork.jniLibs.srcDir jniDir
+    dependencies.add('zkForkImplementation', "dev.skomlach:biometric-ktx:$libraryVersion")
     dependencies.add('zkForkImplementation', "dev.skomlach:biometric-zkfinger:$libraryVersion")
     dependencies.add('zkForkImplementation', files(forkJars))
     ['Debug', 'Minified'].each { type ->
@@ -138,7 +152,7 @@ if (providers.gradleProperty('zkFinger16kRuntime').isPresent()) {
     }
 }
 
-['ktxOnly', 'sdkAbsent', 'sherpaOnly', 'sdkPresent'].each { flavor ->
+['ktxOnly', 'composeOnly', 'bridgeOnly', 'sdkAbsent', 'sherpaOnly', 'sdkPresent'].each { flavor ->
     def sherpa = flavor in ['sherpaOnly', 'sdkPresent']
     def zk = flavor == 'sdkPresent'
     Map<String, String> sdkHashes = [:]
@@ -171,6 +185,8 @@ if (providers.gradleProperty('zkFinger16kRuntime').isPresent()) {
                         .incoming.resolutionResult.allComponents*.id
                 def modules = components.findAll { it instanceof ModuleComponentIdentifier && it.group == 'dev.skomlach' }
                 def expected = ['common', 'biometric', 'biometric-ktx'] as Set
+                if (flavor == 'composeOnly') expected.add('biometric-compose')
+                if (flavor == 'bridgeOnly') expected.add('biometric-bridge')
                 if (flavor == 'sherpaOnly') expected.add('biometric-sherpa-onnx')
                 if (flavor in ['sdkAbsent', 'sdkPresent']) {
                     expected.addAll(['biometric-custom-face-tf', 'biometric-custom-voice', 'biometric-sherpa-onnx', 'biometric-zkfinger'])

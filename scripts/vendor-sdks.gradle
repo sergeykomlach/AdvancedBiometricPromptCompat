@@ -1,15 +1,30 @@
 import java.security.MessageDigest
 
 // One location contract for adapters, the sample and artifact-consumer checks.
-ext.sherpaOnnxSdkDirectory = file(providers.gradleProperty('sherpaOnnxSdkDir')
-        .getOrElse('biometric-sherpa-onnx/vendor-sdk'))
-ext.zkFingerSdkDirectory = file(providers.gradleProperty('zkFingerSdkDir')
-        .getOrElse('biometric-zkfinger/vendor-sdk'))
-ext.sherpaOnnxSdkAar = new File(sherpaOnnxSdkDirectory, "libs/sherpa-onnx-${libs.versions.sherpaOnnx.get()}.aar")
+def external = ext.has('biometricVendorCheckout')
+def checkout = external ? ext.biometricVendorCheckout : rootProject.projectDir
+def checksumsFile = new File(checkout, 'scripts/vendor-sdk-checksums.properties')
+def sdkDirectory = { String property, String module ->
+    def configured = providers.gradleProperty(property).orNull
+    configured ? rootProject.file(configured) : new File(checkout, "${module}/vendor-sdk")
+}
+ext.sherpaOnnxSdkDirectory = sdkDirectory('sherpaOnnxSdkDir', 'biometric-sherpa-onnx')
+ext.zkFingerSdkDirectory = sdkDirectory('zkFingerSdkDir', 'biometric-zkfinger')
+def sherpaFile
+if (external) {
+    // A consuming app has its own version catalog. Use our pinned binary name.
+    def pins = new Properties()
+    checksumsFile.withInputStream { pins.load(it) }
+    def names = pins.stringPropertyNames().findAll { it ==~ /sherpa-onnx-.*\.aar/ }
+    if (names.size() != 1) throw new GradleException('Expected exactly one pinned Sherpa AAR')
+    sherpaFile = names.first()
+} else {
+    sherpaFile = "sherpa-onnx-${libs.versions.sherpaOnnx.get()}.aar"
+}
+ext.sherpaOnnxSdkAar = new File(sherpaOnnxSdkDirectory, "libs/$sherpaFile")
 ext.zkFingerSdkJars = ['zkandroidcore.jar', 'zkandroidfingerservice.jar', 'zkandroidfpreader.jar']
         .collect { new File(zkFingerSdkDirectory, "libs/$it") }
 
-def checksumsFile = file('scripts/vendor-sdk-checksums.properties')
 ext.registerVendorSdkVerification = { Project adapter, List<File> sdkFiles ->
     def verification = adapter.tasks.register('verifyVendorSdk') {
         group = 'verification'

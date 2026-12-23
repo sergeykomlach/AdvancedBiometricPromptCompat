@@ -39,5 +39,5 @@ The SHA-256 of `specifications.json` is
 `92811316b5b9b279aaf4077d2f7cfbf9122678fd1e8a54df3a0cde8e75f17b2e`.
 The [GSMArena terms of use](https://www.gsmarena.com/terms.php3) limit document
 copying to personal, informational, non-commercial use and require prior written
-permission for wider distribution. A redistribution grant for this compilation
-has yet to be recorded in the project.
+permission for wider distribution. The project owner confirmed permission to
+distribute this snapshot via Maven Central in 2.4.rc-56.

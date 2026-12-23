@@ -1,0 +1,17 @@
+    override fun onStart() {
+        super.onStart()
+        Thread {
+            try {
+                val api = dev.skomlach.biometric.compat.custom.SoftwareBiometricProvider::class.java
+                val providers = java.util.ServiceLoader.load(api, api.classLoader).map { it.javaClass.simpleName }.sorted()
+                android.util.Log.i("BioQA", "ABPCQA providers " + providers.joinToString(","))
+                val external = listOf("com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor", "com.zkteco.android.biometric.module.fingerprintreader.FingerprintFactory")
+                for (name in external) {
+                    val found = runCatching { Class.forName(name, false, api.classLoader) }.isSuccess
+                    android.util.Log.i("BioQA", "ABPCQA " + name.substringAfterLast('.') + "=" + found)
+                }
+            } catch (error: Throwable) {
+                android.util.Log.e("BioQA", "ABPCQA provider-error " + error.javaClass.name)
+            }
+        }.start()
+    }
