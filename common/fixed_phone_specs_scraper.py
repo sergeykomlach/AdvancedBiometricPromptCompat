@@ -13,7 +13,7 @@ from uuid import uuid4
 from bs4 import BeautifulSoup, NavigableString, CData
 
 from fixed_phone_review_url_scraper import fingerprint, review_revision
-from gsmarena_http import BASE_DOMAIN, PoliteHttpClient, ScrapeError, validate_url
+from gsmarena_http import BASE_DOMAIN, DEFAULT_REQUEST_DELAY_SECONDS, PoliteHttpClient, ScrapeError, validate_url
 from gsmarena_io import exclusive_gsmarena_refresh, load_json, save_json, save_csv
 from gsmarena_review_policy import NonDeviceReview, non_device_reason, PROSE_ONLY_REVIEW_TITLES
 from gsmarena_cache import fetch_page
@@ -393,7 +393,7 @@ def schedule_rechecks(rows, review_checks, now, limit):
 
 
 def scrape_specs_from_csv(csv_file, output_file="gsmarena_specifications.json",
-                          output_csv="gsmarena_specifications.csv", max_phones=None, delay=15,
+                          output_csv="gsmarena_specifications.csv", max_phones=None, delay=DEFAULT_REQUEST_DELAY_SECONDS,
                           start_from=0, state_file=DEFAULT_STATE_FILE, client=None, *, force_refresh=False,
                           publish=None):
     if start_from < 0 or (max_phones is not None and max_phones < 1):

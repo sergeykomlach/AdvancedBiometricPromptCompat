@@ -80,6 +80,15 @@ class HttpTests(unittest.TestCase):
             self.client(response()).get_html(REVIEW_URL)
         self.assertEqual((4, 17), self.session.get.call_args.kwargs["timeout"])
 
+    def test_explicit_pacing_overrides_defaults_without_changing_timeouts(self):
+        self.session.get.return_value = response()
+        with patch.dict(os.environ, {"GSMARENA_DELAY_MIN_SECONDS": "20", "GSMARENA_DELAY_MAX_SECONDS": "35"}):
+            with patch("gsmarena_http.random.uniform", return_value=25) as jitter:
+                PoliteHttpClient(session=self.session).get_html(REVIEW_URL)
+        jitter.assert_called_once_with(20, 35)
+        self.sleeper.assert_called_once_with(25)
+        self.assertEqual((10, 20), self.session.get.call_args.kwargs["timeout"])
+
     def test_invalid_timeouts_fail_without_an_http_request(self):
         for value in ("0", "-1", "nan", "inf"):
             with self.subTest(value=value), patch.dict(os.environ, {"GSMARENA_READ_TIMEOUT_SECONDS": value}):
@@ -124,7 +133,7 @@ class HttpTests(unittest.TestCase):
         with patch("gsmarena_http.random.uniform", side_effect=lambda _minimum, maximum: maximum):
             self.assertIsNone(PoliteHttpClient(session=self.session).get_with_retry(REVIEW_URL).error)
 
-        self.assertEqual([22.5, 35, 65, 125, 180], [call.args[0] for call in self.sleeper.call_args_list])
+        self.assertEqual([33.75, 50, 95, 180, 180], [call.args[0] for call in self.sleeper.call_args_list])
 
     def test_authentication_permanent_errors_and_redirect_are_not_retried(self):
         for status in (401, 404, 410, 451, 302):
@@ -715,12 +724,31 @@ class ScraperTests(unittest.TestCase):
         self.assertEqual(audit_bytes, audit.read_bytes())
         self.assertFalse((self.root / "gsmarena_reviews.json").exists())
 
+    def test_standalone_scrapers_pace_index_articles_and_specs(self):
+        session = Mock(headers={})
+        article = self.article("Phone review", f'<li class="meta-link-specs"><a href="{SPEC_URL}">Specs</a></li>')
+        session.get.side_effect = [response(body=index_html()), response(body=article), response(body=SPEC_HTML)]
+        source = self.root / "reviews.csv"
+        with (
+            patch("gsmarena_http.requests.Session", return_value=session),
+            patch("gsmarena_http.time.sleep") as sleep,
+            patch("gsmarena_http.random.uniform", side_effect=lambda minimum, _maximum: minimum) as jitter,
+        ):
+            rows = reviews.scrape_gsmarena_reviews(json_output=self.root / "reviews.json",
+                                                   state_file=self.root / "index_state.json")
+            reviews.save_to_csv(rows, source)
+            specs.scrape_specs_from_csv(source, output_file=self.root / "specs.json",
+                                        output_csv=self.root / "specs.csv", state_file=self.root / "specs_state.json")
+
+        self.assertEqual([(18, 27), (22.5, 33.75), (22.5, 33.75)], [call.args for call in jitter.call_args_list])
+        self.assertEqual([18, 22.5, 22.5], [call.args[0] for call in sleep.call_args_list])
+
     def test_default_device_refresh_randomizes_pacing_and_respects_retry_after(self):
         published = self.root / "src/main/assets/devices/specifications.json"
         published.parent.mkdir(parents=True)
         save_json([self.record()], published)
 
-        for retry_after, wait in (("0", 35), ("Thu, 01 Jan 1970 00:01:30 GMT", 90)):
+        for retry_after, wait in (("0", 50), ("Thu, 01 Jan 1970 00:01:30 GMT", 90)):
             with self.subTest(retry_after=retry_after):
                 session = Mock(headers={})
                 session.get.side_effect = [
@@ -736,8 +764,8 @@ class ScraperTests(unittest.TestCase):
                 ):
                     result = pipeline.run(self.root)
 
-                self.assertEqual((15, 22.5), jitter.call_args_list[0].args)
-                self.assertEqual([22.5, wait], [call.args[0] for call in sleep.call_args_list])
+                self.assertEqual((22.5, 33.75), jitter.call_args_list[0].args)
+                self.assertEqual([33.75, wait], [call.args[0] for call in sleep.call_args_list])
                 self.assertEqual([SPEC_URL, SPEC_URL], [call.args[0] for call in session.get.call_args_list])
                 session_factory.assert_called_once_with()
                 session.close.assert_called_once_with()

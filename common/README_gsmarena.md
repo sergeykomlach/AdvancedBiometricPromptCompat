@@ -11,9 +11,9 @@ Run manually from `common/`:
 python -X utf8 gsmarena_scrape.py
 ```
 
-The default device-ID refresh and the combined review pipeline randomly wait
-15–22.5 seconds before each request. A standalone review-index run waits
-12–18 seconds. The connection timeout is 10 seconds and the read timeout is 20 seconds.
+The default device-ID refresh, the combined review pipeline and the standalone CSV
+scraper randomly wait 22.5–33.75 seconds before each request. A standalone review-index
+run waits 18–27 seconds. The connection timeout is 10 seconds and the read timeout is 20 seconds.
 Timeouts, connection failures and transient 5xx responses share a budget of five attempts
 per URL and retry with backoff.
 These settings override the default pacing and timeouts:
@@ -34,7 +34,7 @@ as 404/410/451, and redirects stop the run. HTTP 429 retries in the same session
 the server sends a usable `Retry-After` within the 180-second wait budget. Both an HTTP date
 and a delay in seconds are supported. The retry waits for the longer of the server's delay
 and local backoff, including jitter, and shares the same five-attempt budget. In device-ID
-mode the first retry still waits at least 30 seconds. If the server asks for more than
+mode the first retry waits at least 45 seconds. If the server asks for more than
 180 seconds, the run stops and retains its checkpoint for a later retry.
 
 Use `-PgsmarenaSpecsOnly=false` with Gradle or `GSMARENA_SPECS_ONLY=0` with Python to select

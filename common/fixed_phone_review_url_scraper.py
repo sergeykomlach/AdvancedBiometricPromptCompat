@@ -141,7 +141,7 @@ def sample_pages(last_page, previous_middle):
     return (1, 2, middle, last_page - 1, last_page), middle
 
 
-def scrape_gsmarena_reviews(base_url=DEFAULT_BASE_URL, start_page=1, max_pages=None, delay=12.0,
+def scrape_gsmarena_reviews(base_url=DEFAULT_BASE_URL, start_page=1, max_pages=None, delay=18.0,
                             json_output="gsmarena_reviews.json", state_file=DEFAULT_STATE_FILE,
                             stop_on_known_review=True, client=None):
     if not 1 <= start_page <= MAX_INDEX_PAGES or (max_pages is not None and max_pages < 1):

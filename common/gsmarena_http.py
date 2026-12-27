@@ -17,7 +17,7 @@ DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
 )
-DEFAULT_REQUEST_DELAY_SECONDS = 15.0
+DEFAULT_REQUEST_DELAY_SECONDS = 22.5
 
 
 class ScrapeError(RuntimeError):
