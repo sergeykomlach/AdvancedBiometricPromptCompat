@@ -31,7 +31,7 @@ leakcanaryAndroid = "2.14"
 chuckerLibrary = "4.3.1"
 # Lifecycle is version-aligned. Its 2.11 Compose artifacts require SDK 37 / AGP 9.1.
 lifecycleProcess = "2.10.0"
-litert = "2.4.2"
+litert = "2.5.0"
 droiduvc = "0.2.1"
 localbroadcastmanager = "1.1.0"
 material = "1.14.0"

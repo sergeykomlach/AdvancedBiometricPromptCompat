@@ -73,7 +73,7 @@ A capture gap resets the evidence. A definitive spoof ends the attempt without a
 automatic retry. It counts once against the sign-in budget. Enrollment cannot reset
 the budget. Camera capture is required by default for both operations.
 
-With bundled LiteRT 2.4.2, adaptive `AUTO` chooses a common execution preference
+With bundled LiteRT 2.5.0, adaptive `AUTO` chooses a common execution preference
 for Intel 0095 and MiniFASNetV2 at the first usable frame of a trusted sign-in.
 It starts on CPU when there is no history or either GPU model is still preparing.
 It learns across captures from complete foreground pairs, without running extra
@@ -123,7 +123,7 @@ lockout, or identity-ranking boundaries are recalculated on CPU.
 PAD uses CPU for scores near the threshold. If the mean of a window containing
 GPU scores is within the GPU tolerance of the threshold, the window is reset
 and fresh CPU scores are required before making a decision.
-Bundled LiteRT 2.4.2 has native binaries for `arm64-v8a`, `armeabi-v7a`, and
+Bundled LiteRT 2.5.0 has native binaries for `arm64-v8a`, `armeabi-v7a`, and
 `x86_64`. FaceTF requires a compatible native library in the host process.
 
 `TensorFlowFaceConfig(requireAntiSpoofingForAuthentication = false)` is an explicit compatibility opt-out: unavailable PAD may be accepted. To disable PAD entirely this opt-out must accompany `antiSpoofingEnabled = false` or the relevant flow/mode setting. This reduces assurance and should not be used for sensitive operations.

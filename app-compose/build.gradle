@@ -27,7 +27,7 @@ dependencies {
     // Shared XML screens. Navigation 2.10 pulls Lifecycle Compose 2.11 (AGP 9.1 / SDK 37).
     implementation 'androidx.navigation:navigation-fragment-ktx:2.9.7'
     implementation 'androidx.navigation:navigation-ui-ktx:2.9.7'
-    implementation 'androidx.activity:activity-compose:1.12.3'
+    implementation 'androidx.activity:activity-compose:1.13.1'
     implementation 'androidx.compose.material3:material3:1.4.0'
     testImplementation libs.junit
 }

@@ -97,4 +97,4 @@ Read 132,604 bytes from offset 388,624 in `jni/arm64-v8a/libtensorflowlite_gpu_j
 to reproduce the snapshot, with SHA-256
 `30d5f4a5a98e82c2f2a9d67ab8b5a0459a64464d022e27af484a09e05c321d20`.
 The AAR's license ships as `tf_bio/legacy_gpu_compatibility.LICENSE.txt`. The snapshot
-only informs profile selection. Inference uses LiteRT 2.4.2 and its CPU fallback.
+only informs profile selection. Inference uses LiteRT 2.5.0 and its CPU fallback.

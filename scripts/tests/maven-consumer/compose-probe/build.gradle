@@ -20,5 +20,5 @@ android {
 
 dependencies {
     api "dev.skomlach:biometric-compose:${providers.gradleProperty('biometricVersion').get()}"
-    implementation 'androidx.activity:activity-compose:1.12.3'
+    implementation 'androidx.activity:activity-compose:1.13.1'
 }

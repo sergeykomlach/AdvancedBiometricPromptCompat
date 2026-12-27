@@ -21,8 +21,8 @@ kotlin { jvmToolchain(javaVersion.ordinal() + 1) }
 dependencies {
     api project(':biometric-ktx')
     api "androidx.biometric:biometric-compose:${libs.versions.biometric.get()}"
-    api 'androidx.compose.runtime:runtime:1.10.6'
-    implementation 'androidx.activity:activity-compose:1.12.3'
+    api 'androidx.compose.runtime:runtime:1.13.1'
+    implementation 'androidx.activity:activity-compose:1.13.1'
     implementation "androidx.lifecycle:lifecycle-viewmodel-compose:${libs.versions.lifecycleProcess.get()}"
     testImplementation libs.junit
 }
