@@ -1,28 +1,112 @@
 import React from 'react';
 import TestRenderer, {act} from 'react-test-renderer';
-import {DeviceEventEmitter, NativeModules} from 'react-native';
+import {DeviceEventEmitter, NativeModules, ScrollView} from 'react-native';
+import type {Metrics, SafeAreaViewProps} from 'react-native-safe-area-context';
 import {biometrics} from 'react-native-advanced-biometric-prompt';
 
-jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+// Observe what the dashboard receives without replacing the provider or computing insets in JS.
+const mockMetrics = jest.fn();
+jest.mock('react-native-safe-area-context', () => {
+  const actual = jest.requireActual<typeof import('react-native-safe-area-context')>('react-native-safe-area-context');
+  return {
+    ...actual,
+    SafeAreaView(props: SafeAreaViewProps) {
+      mockMetrics({frame: actual.useSafeAreaFrame(), insets: actual.useSafeAreaInsets()});
+      return <actual.SafeAreaView {...props} />;
+    },
+  };
+});
 jest.mock('react-native-advanced-biometric-prompt', () => ({
   AuthenticationSource: {unknown: 'UNKNOWN'},
   biometrics: {authenticate: jest.fn(), cancel: jest.fn()},
 }));
-NativeModules.BiometricDemo = {perform: jest.fn().mockResolvedValue(true)};
+const perform = jest.fn();
+NativeModules.BiometricDemo = {perform};
 const App = require('./App').default;
+
+const portrait: Metrics = {
+  frame: {x: 0, y: 0, width: 390, height: 844},
+  insets: {top: 44, right: 0, bottom: 24, left: 0},
+};
+const actions = {setup: 'Dialog', signature: 'Sign', logs: 'Logs', scan: 'Scan', refresh: 'Refresh',
+  pending: 'Please wait', cancel: 'Cancel'};
+
+let tree: TestRenderer.ReactTestRenderer;
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  perform.mockReset().mockResolvedValue(true);
+  await act(async () => { tree = TestRenderer.create(<App />); });
+});
+
+afterEach(async () => {
+  await act(async () => { tree.unmount(); });
+});
+
+function nativeView(name: string) {
+  return tree.root.find(node => node.type === name);
+}
+
+function actionButton(scope: TestRenderer.ReactTestInstance, label: string) {
+  return scope.find(node => node.props.accessibilityRole === 'button' &&
+    typeof node.props.onPress === 'function' && node.findAllByProps({children: label}).length > 0);
+}
+
+// Exercise the real provider and view up to the native layout boundary.
+async function updateSafeArea(metrics: Metrics) {
+  await act(async () => {
+    nativeView('RNCSafeAreaProvider').props.onInsetsChange({nativeEvent: metrics});
+  });
+  expect(mockMetrics).toHaveBeenLastCalledWith(metrics);
+}
+
+test('the scrollable dashboard keeps its last action across safe area changes', async () => {
+  const landscape: Metrics = {
+    frame: {x: 0, y: 0, width: 844, height: 390},
+    insets: {top: 0, right: 48, bottom: 0, left: 32},
+  };
+  expect(perform).not.toHaveBeenCalled();
+  await updateSafeArea(portrait);
+  expect(perform).toHaveBeenCalledWith('state', '');
+  await act(async () => {
+    DeviceEventEmitter.emit('demoState', {
+      actions, version: 1, device: 'Test device', message: '', result: '', pending: false,
+      settings: [], requests: [],
+    });
+  });
+  const scroll = tree.root.findByType(ScrollView);
+  const pressScan = async () => {
+    const safeView = nativeView('RNCSafeAreaView');
+    expect(safeView.props.edges).toEqual({
+      top: 'additive', right: 'additive', bottom: 'additive', left: 'additive',
+    });
+    expect(safeView.findByType(ScrollView)).toBe(scroll);
+    expect(scroll.props.scrollEnabled).not.toBe(false);
+    const scan = actionButton(scroll, actions.scan);
+    expect(scan.props).toMatchObject({accessibilityState: {disabled: false}, disabled: false});
+    const calls = perform.mock.calls.length;
+    await act(async () => { scan.props.onPress(); });
+    expect(perform).toHaveBeenCalledTimes(calls + 1);
+    expect(perform).toHaveBeenLastCalledWith('scan', '');
+  };
+  await pressScan();
+  await updateSafeArea(landscape);
+  await pressScan();
+  await updateSafeArea(portrait);
+  await pressScan();
+});
 
 test('only one prompt, correct selectors, cancellation, enrollment and native crypto', async () => {
   const route = {api: 'AUTO', type: 'BIOMETRIC_FACE', provider: 'SOFTWARE', confirmation: 'ANY',
     allowDeviceCredential: false};
   let nativeCrypto = false;
-  NativeModules.BiometricDemo.perform.mockImplementation(async (action: string) =>
+  perform.mockImplementation(async (action: string) =>
     action === 'prepare' ? (nativeCrypto ? null : route) : true);
   let version = 1;
   const state = (checked: boolean, message = '') => DeviceEventEmitter.emit('demoState', {
     message, version, pending: false, result: '',
     settings: [{key: 'crypto', label: 'Crypto', checked}], device: 'Test device',
-    actions: {setup: 'Dialog', signature: 'Sign', logs: 'Logs', scan: 'Scan', refresh: 'Refresh',
-      pending: 'Please wait', cancel: 'Cancel'},
+    actions,
     requests: [{...route, key: 'route1'}],
   });
   let settle: () => void;
@@ -33,15 +117,9 @@ test('only one prompt, correct selectors, cancellation, enrollment and native cr
     settle();
     return {status: 'canceled'};
   });
-  let tree!: TestRenderer.ReactTestRenderer;
-  await act(async () => { tree = TestRenderer.create(<App />); });
+  await updateSafeArea(portrait);
   await act(async () => { state(false); });
-  const press = (label: string) => {
-    const button = tree.root.findAll(item => item.props.accessibilityRole === 'button' &&
-      item.props.onPress && item.findAllByProps({children: label}).length > 0)[0];
-    if (!button) throw Error('Missing ' + label);
-    button.props.onPress();
-  };
+  const press = (label: string) => actionButton(tree.root, label).props.onPress();
   await act(async () => { press('AUTO/BIOMETRIC_FACE'); press('AUTO/BIOMETRIC_FACE'); });
   expect(biometrics.authenticate).toHaveBeenCalledTimes(1);
   expect(biometrics.authenticate).toHaveBeenCalledWith(route);
@@ -60,23 +138,22 @@ test('only one prompt, correct selectors, cancellation, enrollment and native cr
   await act(async () => { state(false); });
   expect(announcement()).toBe('');
   let release!: () => void;
-  NativeModules.BiometricDemo.perform.mockImplementationOnce(() =>
+  perform.mockImplementationOnce(() =>
     new Promise(resolve => { release = () => resolve(route); }));
   await act(async () => { press('AUTO/BIOMETRIC_FACE'); });
   version++;
   await act(async () => { state(false); release(); });
   expect(biometrics.authenticate).toHaveBeenCalledTimes(2);
   await act(async () => { press('Dialog'); });
-  expect(NativeModules.BiometricDemo.perform).toHaveBeenLastCalledWith('setup', '');
+  expect(perform).toHaveBeenLastCalledWith('setup', '');
   // The native preference has changed but JS still displays the old switch.
   nativeCrypto = true;
   await act(async () => { press('AUTO/BIOMETRIC_FACE'); });
-  expect(NativeModules.BiometricDemo.perform).toHaveBeenLastCalledWith('prepare', 'route1');
+  expect(perform).toHaveBeenLastCalledWith('prepare', 'route1');
   expect(biometrics.authenticate).toHaveBeenCalledTimes(2);
   const checkbox = tree.root.findAllByProps({accessibilityRole: 'checkbox'})[0];
-  const calls = NativeModules.BiometricDemo.perform.mock.calls.length;
+  const calls = perform.mock.calls.length;
   await act(async () => { checkbox.props.onPress(); press('AUTO/BIOMETRIC_FACE'); });
-  expect(NativeModules.BiometricDemo.perform.mock.calls.length).toBe(calls + 1);
-  expect(NativeModules.BiometricDemo.perform).toHaveBeenLastCalledWith('toggle', 'crypto');
-  await act(async () => { tree.unmount(); });
+  expect(perform).toHaveBeenCalledTimes(calls + 1);
+  expect(perform).toHaveBeenLastCalledWith('toggle', 'crypto');
 });
