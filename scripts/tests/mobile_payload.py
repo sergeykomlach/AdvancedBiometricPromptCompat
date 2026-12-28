@@ -11,7 +11,7 @@ def supported_abis(contract=PAYLOAD):
     return set(contract["arm"]) | set(contract["additionalSherpaAbis"])
 
 
-def verify_payload(archive, vendor, model_hash, contract=PAYLOAD, *, expected_abis=None):
+def verify_payload(archive, vendor, model_hash, contract=PAYLOAD, *, expected_abis=None, react_demo=False):
     """Verify the exact build targets when supplied, then each ABI's required files."""
     if vendor and not model_hash:
         raise ValueError("Expected a reference Sherpa model digest")
@@ -31,6 +31,9 @@ def verify_payload(archive, vendor, model_hash, contract=PAYLOAD, *, expected_ab
     expected = {contract["faceDir"] + key: digest for key, digest in contract["faceAssets"].items()}
     for abi in abis:
         expected[f"lib/{abi}/libabpc_hookprobe.so"] = None
+        if react_demo:
+            for lib in ("reactnative", "hermesvm", "appmodules", "fbjni", "jsi"):
+                expected[f"lib/{abi}/lib{lib}.so"] = None
         if vendor:
             for lib in contract["sherpa"] + (contract["zkfinger"] if abi in arm else []):
                 expected[f"lib/{abi}/{lib}"] = None
@@ -53,6 +56,8 @@ def verify_payload(archive, vendor, model_hash, contract=PAYLOAD, *, expected_ab
         seen.add(path)
         if path.endswith(".tflite") and entry.compress_type != ZIP_STORED:
             raise ValueError(f"Compressed FaceTF model: {path}")
+        if react_demo and path.endswith(".so") and entry.compress_type == ZIP_STORED:
+            raise ValueError(f"React demo needs JNI extraction for ARM translation: {path}")
         if expected[path] and hashlib.sha256(archive.read(entry)).hexdigest() != expected[path]:
             raise ValueError(f"Incorrect model or asset: {path}")
     if missing := expected.keys() - seen:

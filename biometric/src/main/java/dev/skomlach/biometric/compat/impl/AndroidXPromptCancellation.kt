@@ -9,6 +9,8 @@ import androidx.biometric.internal.BiometricFragment
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
+import dev.skomlach.common.misc.ExecutorHelper
+import java.lang.ref.WeakReference
 
 /** Keeps the AndroidX-internal fallback in one adapter; authentication never depends on lookup. */
 @SuppressLint("RestrictedApi")
@@ -44,6 +46,51 @@ internal class AndroidXPromptCancellation(
             cancellation.capture(fragment)
         }
         // Do not clear on detach: the retained reference is the cancellation fallback.
+    }
+
+    fun pendingDismissal(): PendingDismissal? =
+        fragmentManager.fragments.firstOrNull { it is BiometricFragment }?.let {
+            PendingDismissal(fragmentManager, it)
+        }
+
+    /** AndroidX can deliver an old cancellation to a new client until the old fragment detaches. */
+    class PendingDismissal(
+        private val manager: FragmentManager,
+        previous: Fragment
+    ) : FragmentManager.FragmentLifecycleCallbacks() {
+        private val previous = WeakReference(previous)
+        private val pending = PendingAuthStart(ExecutorHelper::postDelayed, ExecutorHelper::removeCallbacks)
+        private var resume: (() -> Unit)? = null
+
+        fun schedule(timeoutMillis: Long, onTimeout: () -> Unit, onReady: () -> Unit) {
+            if (resume != null) return
+            resume = onReady
+            if (previous.get()?.isAdded != true) {
+                dispatch()
+                return
+            }
+            manager.registerFragmentLifecycleCallbacks(this, false)
+            pending.schedule(timeoutMillis) {
+                cancel()
+                onTimeout()
+            }
+        }
+
+        override fun onFragmentDetached(fm: FragmentManager, f: Fragment) {
+            if (f === previous.get()) dispatch()
+        }
+
+        private fun dispatch() {
+            manager.unregisterFragmentLifecycleCallbacks(this)
+            // A new prompt can commit transactions only after this transaction finishes.
+            pending.schedule(0L) { resume?.invoke() }
+        }
+
+        fun cancel() {
+            manager.unregisterFragmentLifecycleCallbacks(this)
+            pending.cancel()
+            resume = null
+        }
     }
 
     /** AndroidX dismisses its own fragment after a terminal result. */

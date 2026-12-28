@@ -220,7 +220,7 @@ class BehaviorBiometricManager internal constructor(
 
         val isEnrollment = capture.enrollment
         val data = capture.data
-        val sample = data?.samples?.lastOrNull()
+        val sample = data?.submitted
         val devices = BehaviorInputDevices.read(context)
         if (!devices.available || sample != null && (!data.source.accepts(sample.mode) || !devices.supports(data.source))) {
             finishWithError(callback, CUSTOM_BIOMETRIC_ERROR_HW_UNAVAILABLE,
@@ -288,7 +288,8 @@ class BehaviorBiometricManager internal constructor(
 
         if (isEnrollment) {
             val tag = try {
-                store.save(capture.tag, data.samples, data.account, data.source, session) ?: return
+                store.save(capture.tag, data.samples, data.account, data.source, session,
+                    requireUnbound = data.step.extendedSelection) ?: return
             } catch (_: IllegalArgumentException) {
                 // A single externally supplied capture can exceed the bounded storage format.
                 finishWithError(callback, CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
@@ -301,15 +302,14 @@ class BehaviorBiometricManager internal constructor(
             return
         }
 
-        val references = store.references(data.account, data.source, sample.mode)
+        val matches = store.verify(data.account, data.source, sample)
         if (!session.isActive) return
-        if (references.isEmpty()) {
+        if (matches == null) {
             finishWithError(callback, CUSTOM_BIOMETRIC_ERROR_NO_BIOMETRIC,
                 localized(R.string.biometriccompat_behavior_help_not_registered))
             return
         }
-        val score = BehaviorMatcher.score(references, sample, data.source)
-        if (BehaviorMatcher.matches(score, sample, data.source)) {
+        if (matches) {
             session.runIfActive { resetTemporaryLockoutState(prefs) } ?: return
             onMatched(localized(R.string.biometriccompat_behavior_help_accepted), generation, data.source)
         } else {

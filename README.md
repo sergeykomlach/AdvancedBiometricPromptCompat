@@ -235,7 +235,9 @@ that replacement is durable.
 
 Android integrations for [Flutter](bindings/flutter/README.md) and
 [React Native](bindings/react-native/README.md) share the [biometric bridge](bindings/README.md).
-They are available as local packages and require matching Android artifacts.
+Both local `0.1.0-rc.1` packages select Android `2.4.rc-57` by default. Use the
+[local Maven candidate](docs/publishing/README.md#maven-artifact-consumer-explicit-release-validation)
+until the artifacts are available in Central.
 The [Compose, Flutter and React Native test apps](docs/mobile-demo.md) exercise the same
 biometric routes, setup dialog, signature flow and diagnostics as `app`.
 
@@ -259,7 +261,11 @@ dependencies {
     implementation("dev.skomlach:biometric-custom-face-tf:<latest-version>")
     implementation("dev.skomlach:biometric-custom-voice:<latest-version>")
 
-    // Optional ZK fingerprint provider
+    // Experimental supplemental signal from 2.4.rc-57 onwards
+    implementation("dev.skomlach:biometric-custom-behavior:<latest-version>")
+
+    // These adapters require separate vendor runtimes
+    implementation("dev.skomlach:biometric-sherpa-onnx:<latest-version>")
     implementation("dev.skomlach:biometric-zkfinger:<latest-version>")
 }
 ```

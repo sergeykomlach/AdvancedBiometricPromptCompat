@@ -107,7 +107,10 @@ object BehaviorScorer {
         return ((dtwScore * 0.78f) + (shapeScore * 0.22f)).coerceIn(0f, 1f)
     }
 
-    private fun resampleByPathLength(points: List<BehaviorPoint>): List<BehaviorPoint> {
+    internal fun resampleByPathLength(
+        points: List<BehaviorPoint>, count: Int = RESAMPLED_SIGNATURE_POINTS
+    ): List<BehaviorPoint> {
+        require(count in 2..RESAMPLED_SIGNATURE_POINTS)
         if (points.size < 2) return emptyList()
         val cumulative = DoubleArray(points.size)
         for (index in 1..points.lastIndex) {
@@ -124,10 +127,10 @@ object BehaviorScorer {
         val totalLength = cumulative.last()
         if (totalLength <= 0.0) return emptyList()
 
-        val result = ArrayList<BehaviorPoint>(RESAMPLED_SIGNATURE_POINTS)
+        val result = ArrayList<BehaviorPoint>(count)
         var sourceIndex = 1
-        for (targetIndex in 0 until RESAMPLED_SIGNATURE_POINTS) {
-            val targetLength = (targetIndex * totalLength) / (RESAMPLED_SIGNATURE_POINTS - 1)
+        for (targetIndex in 0 until count) {
+            val targetLength = (targetIndex * totalLength) / (count - 1)
             while (sourceIndex < cumulative.lastIndex && cumulative[sourceIndex] < targetLength) {
                 sourceIndex++
             }
@@ -147,7 +150,7 @@ object BehaviorScorer {
         return result
     }
 
-    private fun normalize(points: List<BehaviorPoint>): List<BehaviorPoint> {
+    internal fun normalize(points: List<BehaviorPoint>): List<BehaviorPoint> {
         if (points.isEmpty()) return emptyList()
         val minX = points.minOf { it.x }
         val maxX = points.maxOf { it.x }

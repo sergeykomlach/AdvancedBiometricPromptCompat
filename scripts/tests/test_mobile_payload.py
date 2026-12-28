@@ -33,12 +33,31 @@ class PayloadTest(unittest.TestCase):
         self.portable = {k: v for k, v in self.files.items() if k.endswith(("face.tflite", "hookprobe.so"))}
         self.arm_only = {k: v for k, v in self.files.items() if "/x86/" not in k}
 
-    def check(self, files, vendor=True, compressed=False, expected_abis=None):
+    def check(self, files, vendor=True, compressed=False, expected_abis=None, react_demo=False, extract=False):
         with ZipFile(io.BytesIO(), "w", compression=ZIP_DEFLATED if compressed else 0) as archive:
             for path, data in files.items():
-                archive.writestr(path, data)
+                archive.writestr(path, data, compress_type=ZIP_DEFLATED if extract and path.endswith(".so") else None)
             verify_payload(archive, vendor, hashlib.sha256(b"voice").hexdigest(), self.contract,
-                           expected_abis=expected_abis)
+                           expected_abis=expected_abis, react_demo=react_demo)
+
+    def test_arm_react_demo_requires_extracted_jni_for_translation(self):
+        files = dict(self.arm_only)
+        for lib in ("reactnative", "hermesvm", "appmodules", "fbjni", "jsi"):
+            files[f"lib/arm64-v8a/lib{lib}.so"] = b"native"
+        with self.assertRaisesRegex(ValueError, "extraction"):
+            self.check(files, react_demo=True)
+        self.check(files, react_demo=True, extract=True)
+        self.check(self.arm_only)  # Other clients can use direct APK loading.
+
+    def test_react_demo_requires_runtime_in_each_target_abi(self):
+        files = dict(self.portable)
+        for abi in ("arm64-v8a", "x86"):
+            for lib in ("reactnative", "hermesvm", "appmodules", "fbjni", "jsi"):
+                files[f"lib/{abi}/lib{lib}.so"] = b"native"
+        self.check(files, vendor=False, react_demo=True, extract=True)
+        del files["lib/x86/libreactnative.so"]
+        with self.assertRaisesRegex(ValueError, "x86/libreactnative.so"):
+            self.check(files, vendor=False, react_demo=True, extract=True)
 
     def test_requires_every_target_abi_even_when_all_its_files_are_missing(self):
         targets = ["x86", "arm64-v8a"]

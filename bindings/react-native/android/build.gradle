@@ -25,10 +25,5 @@ react {
 
 dependencies {
     implementation 'com.facebook.react:react-android'
-    def localBridge = findProject(':biometric-bridge')
-    def version = providers.gradleProperty('advancedBiometricVersion').orNull
-    if (localBridge == null && !version) {
-        throw new GradleException('Set advancedBiometricVersion to the published biometric-bridge version.')
-    }
-    api(localBridge ?: "dev.skomlach:biometric-bridge:${version}")
 }
+apply from: file('biometric.gradle')

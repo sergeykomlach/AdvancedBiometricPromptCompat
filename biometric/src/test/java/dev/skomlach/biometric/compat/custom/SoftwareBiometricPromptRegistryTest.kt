@@ -12,6 +12,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SoftwareBiometricPromptRegistryTest {
+    @Test fun anyDoesNotEvenPrepareBehaviorWithoutOptIn() {
+        for (optedIn in listOf(false, true)) {
+            val behavior = fakeRuntime(FakeFactory(BiometricType.BIOMETRIC_BEHAVIOR), -100, moduleId = 1)
+            val manager = behavior.manager as FakeManager
+            manager.initializationState = SoftwareBiometricInitializationState.NEW
+            var completed = 0
+            SoftwareBiometricRuntimeSelection(listOf(behavior)).prepareInitial(
+                BiometricType.BIOMETRIC_ANY, { true }, enroll = true, includeBehavior = optedIn
+            ) { completed++ }
+            assertEquals(if (optedIn) 1 else 0, manager.preparationCalls)
+            assertEquals(1, completed)
+        }
+    }
     @Test fun initialFailureKeepsRegisteredFallbackForEveryModality() {
         for (type in BiometricType.entries) {
             val fallback = fakeRuntime(FakeFactory(type), -100, moduleId = -20001)

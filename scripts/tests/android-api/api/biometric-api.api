@@ -1,0 +1,684 @@
+A android/hardware/face/IFaceCommandCallback onFaceCmd(I[B)V 1025
+A android/hardware/face/OplusFaceManager$FaceCommandCallback onFaceCmd(I[B)V 1025
+A com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognizeCallback onCallbackEvent(IIII)V 1025
+A com/huawei/facerecognition/FaceRecognizeManager$FaceRecognizeCallback onCallbackEvent(IIII)V 1025
+A org/ifaa/android/manager/IFAAManager getDeviceModel()Ljava/lang/String; 1025
+A org/ifaa/android/manager/IFAAManager getSupportBIOTypes(Landroid/content/Context;)I 1025
+A org/ifaa/android/manager/IFAAManager getVersion()I 1025
+A org/ifaa/android/manager/IFAAManager startBIOManager(Landroid/content/Context;I)I 1025
+A org/ifaa/android/manager/face/IFAAFaceManager authenticate(IILorg/ifaa/android/manager/face/IFAAFaceManager$AuthenticatorCallback;)V 1025
+A org/ifaa/android/manager/face/IFAAFaceManager cancel(I)I 1025
+A org/ifaa/android/manager/face/IFAAFaceManager getVersion()I 1025
+C android/hardware/biometrics/CryptoObject java/lang/Object  17
+C android/hardware/biometrics/IOplusBiometricFaceConstantsEx java/lang/Object  1537
+C android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion java/lang/Object  17
+C android/hardware/face/Face java/lang/Object  17
+C android/hardware/face/FaceAuthenticateOptions java/lang/Object  17
+C android/hardware/face/FaceAuthenticateOptions$AuthenticateReason java/lang/Object  1537
+C android/hardware/face/FaceAuthenticateOptions$Builder java/lang/Object  17
+C android/hardware/face/FaceAuthenticateOptions$Companion java/lang/Object  17
+C android/hardware/face/FaceManager java/lang/Object  17
+C android/hardware/face/FaceManager$AuthenticationCallback java/lang/Object  1025
+C android/hardware/face/FaceManager$AuthenticationResult java/lang/Object  17
+C android/hardware/face/IFaceCommandCallback java/lang/Object android/os/IInterface 1537
+C android/hardware/face/IFaceCommandCallback$Default java/lang/Object android/hardware/face/IFaceCommandCallback 1
+C android/hardware/face/IFaceCommandCallback$Stub android/os/Binder android/hardware/face/IFaceCommandCallback 1025
+C android/hardware/face/OplusFaceManager java/lang/Object  17
+C android/hardware/face/OplusFaceManager$FaceCommandCallback java/lang/Object  1537
+C android/hardware/face/OplusFaceManager$OplusAuthenticationCallback java/lang/Object  1025
+C android/hardware/face/OppoMirrorFaceManager java/lang/Object  17
+C android/hardware/face/OppoMirrorFaceManager$AuthenticationCallback java/lang/Object  1025
+C android/hardware/face/OppoMirrorFaceManager$AuthenticationResult java/lang/Object  17
+C android/hardware/fingerprint/FingerprintManager java/lang/Object  17
+C android/hardware/fingerprint/FingerprintManager$AuthenticationCallback java/lang/Object  1025
+C android/hardware/fingerprint/FingerprintManager$AuthenticationResult java/lang/Object  17
+C android/hardware/fingerprint/FingerprintManager$Companion java/lang/Object  17
+C android/hardware/fingerprint/FingerprintManager$CryptoObject java/lang/Object  17
+C android/hardware/iris/Iris java/lang/Object  17
+C android/hardware/iris/IrisManager java/lang/Object  17
+C android/hardware/iris/IrisManager$AuthenticationCallback java/lang/Object  1025
+C android/hardware/iris/IrisManager$AuthenticationResult java/lang/Object  17
+C com/hihonor/android/facerecognition/FaceRecognizeManager java/lang/Object  17
+C com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo java/lang/Object  1537
+C com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion java/lang/Object  17
+C com/hihonor/android/facerecognition/FaceRecognizeManager$Companion java/lang/Object  17
+C com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode java/lang/Object  1537
+C com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion java/lang/Object  17
+C com/hihonor/android/facerecognition/FaceRecognizeManager$FaceInfo java/lang/Object  17
+C com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognitionAbility java/lang/Object  17
+C com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognizeCallback java/lang/Object  1537
+C com/huawei/facerecognition/FaceRecognizeManager java/lang/Object  17
+C com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo java/lang/Object  1537
+C com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion java/lang/Object  17
+C com/huawei/facerecognition/FaceRecognizeManager$Companion java/lang/Object  17
+C com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode java/lang/Object  1537
+C com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion java/lang/Object  17
+C com/huawei/facerecognition/FaceRecognizeManager$FaceInfo java/lang/Object  17
+C com/huawei/facerecognition/FaceRecognizeManager$FaceRecognitionAbility java/lang/Object  17
+C com/huawei/facerecognition/FaceRecognizeManager$FaceRecognizeCallback java/lang/Object  1537
+C com/samsung/android/bio/face/Face java/lang/Object  17
+C com/samsung/android/bio/face/SemBioFaceManager java/lang/Object  17
+C com/samsung/android/bio/face/SemBioFaceManager$AuthenticationCallback java/lang/Object  1025
+C com/samsung/android/bio/face/SemBioFaceManager$AuthenticationResult java/lang/Object  17
+C com/samsung/android/bio/face/SemBioFaceManager$CryptoObject java/lang/Object  17
+C com/samsung/android/camera/iris/Iris java/lang/Object  17
+C com/samsung/android/camera/iris/SemIrisManager java/lang/Object  17
+C com/samsung/android/camera/iris/SemIrisManager$AuthenticationCallback java/lang/Object  1025
+C com/samsung/android/camera/iris/SemIrisManager$AuthenticationResult java/lang/Object  17
+C com/samsung/android/camera/iris/SemIrisManager$CryptoObject java/lang/Object  17
+C dev/skomlach/biometric/apis/BuildConfig java/lang/Object  17
+C org/ifaa/android/manager/IFAAManager java/lang/Object  1025
+C org/ifaa/android/manager/IFAAManager$Companion java/lang/Object  17
+C org/ifaa/android/manager/IFAAManagerFactory java/lang/Object  17
+C org/ifaa/android/manager/face/IFAAFaceManager java/lang/Object  1025
+C org/ifaa/android/manager/face/IFAAFaceManager$AuthenticatorCallback java/lang/Object  1025
+C org/ifaa/android/manager/face/IFAAFaceManagerFactory java/lang/Object  17
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx Companion Landroid/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion; 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_CAMERA_PREVIEW I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_DEPTH_TOO_NEARLY I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_DOE_CHECK I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_DOE_PRECHECK I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_FACEDOE_IMAGE_READY I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_IR_HKER I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_IR_PATTERN I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_MOUTH_OCCLUSION I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_MULTI_FACE I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_NOSE_OCCLUSION I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_NOT_FRONTAL_FACE I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_NO_FACE I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_NO_FOCUS I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_SWITCH_DEPTH I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ACQUIRED_SWITCH_IR I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_AUTHENTICATE_AUTO I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_AUTHENTICATE_BY_FINGERPRINT I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_AUTHENTICATE_BY_USER I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_AUTHENTICATE_BY_USER_WITH_ANIM I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_AUTHENTICATE_PAY I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_ERROR_CAMERA_UNAVAILABLE I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_KEYGUARD_CANCELED_BY_SCREEN_OFF Ljava/lang/String; 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx FACE_WITH_EYES_CLOSED I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_CAMERA_PREVIEW I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_DEPTH_TOO_NEARLY I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_DOE_CHECK I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_DOE_PRECHECK I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_FACEDOE_IMAGE_READY I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_IR_HKER I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_IR_PATTERN I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_MOUTH_OCCLUSION I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_MULTI_FACE I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_NOSE_OCCLUSION I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_NOT_FRONTAL_FACE I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_NO_FACE I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_NO_FOCUS I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_SWITCH_DEPTH I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ACQUIRED_SWITCH_IR I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_AUTHENTICATE_AUTO I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_AUTHENTICATE_BY_FINGERPRINT I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_AUTHENTICATE_BY_USER I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_AUTHENTICATE_BY_USER_WITH_ANIM I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_AUTHENTICATE_PAY I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_ERROR_CAMERA_UNAVAILABLE I 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_KEYGUARD_CANCELED_BY_SCREEN_OFF Ljava/lang/String; 25
+F android/hardware/biometrics/IOplusBiometricFaceConstantsEx$Companion FACE_WITH_EYES_CLOSED I 25
+F android/hardware/face/FaceAuthenticateOptions AUTHENTICATE_REASON_ALTERNATE_BIOMETRIC_BOUNCER_SHOWN I 25
+F android/hardware/face/FaceAuthenticateOptions AUTHENTICATE_REASON_ASSISTANT_VISIBLE I 25
+F android/hardware/face/FaceAuthenticateOptions AUTHENTICATE_REASON_NOTIFICATION_PANEL_CLICKED I 25
+F android/hardware/face/FaceAuthenticateOptions AUTHENTICATE_REASON_OCCLUDING_APP_REQUESTED I 25
+F android/hardware/face/FaceAuthenticateOptions AUTHENTICATE_REASON_PICK_UP_GESTURE_TRIGGERED I 25
+F android/hardware/face/FaceAuthenticateOptions AUTHENTICATE_REASON_PRIMARY_BOUNCER_SHOWN I 25
+F android/hardware/face/FaceAuthenticateOptions AUTHENTICATE_REASON_QS_EXPANDED I 25
+F android/hardware/face/FaceAuthenticateOptions AUTHENTICATE_REASON_STARTED_WAKING_UP I 25
+F android/hardware/face/FaceAuthenticateOptions AUTHENTICATE_REASON_SWIPE_UP_ON_BOUNCER I 25
+F android/hardware/face/FaceAuthenticateOptions AUTHENTICATE_REASON_UDFPS_POINTER_DOWN I 25
+F android/hardware/face/FaceAuthenticateOptions AUTHENTICATE_REASON_UNKNOWN I 25
+F android/hardware/face/FaceAuthenticateOptions Companion Landroid/hardware/face/FaceAuthenticateOptions$Companion; 25
+F android/hardware/face/IFaceCommandCallback DESCRIPTOR Ljava/lang/String; 25
+F android/hardware/fingerprint/FingerprintManager Companion Landroid/hardware/fingerprint/FingerprintManager$Companion; 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ACQUIRED_GOOD I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ACQUIRED_IMAGER_DIRTY I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ACQUIRED_INSUFFICIENT I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ACQUIRED_PARTIAL I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ACQUIRED_TOO_FAST I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ACQUIRED_TOO_SLOW I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ERROR_CANCELED I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ERROR_HW_NOT_PRESENT I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ERROR_HW_UNAVAILABLE I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ERROR_LOCKOUT I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ERROR_LOCKOUT_PERMANENT I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ERROR_NO_FINGERPRINTS I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ERROR_NO_SPACE I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ERROR_TIMEOUT I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ERROR_UNABLE_TO_PROCESS I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ERROR_USER_CANCELED I 25
+F android/hardware/fingerprint/FingerprintManager FINGERPRINT_ERROR_VENDOR I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager CODE_CALLBACK_ACQUIRE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager CODE_CALLBACK_BUSY I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager CODE_CALLBACK_CANCEL I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager CODE_CALLBACK_OUT_OF_MEM I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager CODE_CALLBACK_RESULT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager Companion Lcom/hihonor/android/facerecognition/FaceRecognizeManager$Companion; 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager INVALID_FACE_ID I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager REQUEST_OK I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager TYPE_CALLBACK_AUTH I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager TYPE_CALLBACK_ENROLL I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager TYPE_CALLBACK_REMOVE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo Companion Lcom/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion; 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_ENROLL_INFO_BEGIN I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_FACE_ANGLE_BASE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_FACE_DETECTED I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_FACE_MOVED I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_HAS_REGISTERED I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_NOT_GAZE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_NOT_THE_SAME_FACE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_OUT_OF_BOUNDS I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_BAD_QUALITY I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_BLUR I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_DARKLIGHT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_DARKPIC I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_DOWN I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_EYE_CLOSE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_EYE_OCCLUSION I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_HALF_SHADOW I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_HIGHTLIGHT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_KEEP I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_MOUTH_OCCLUSION I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_MULTI I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_NOT_COMPLETE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_NOT_FOUND I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_OFFSET_BOTTOM I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_OFFSET_LEFT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_OFFSET_RIGHT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_OFFSET_TOP I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_RISE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_ROTATED_LEFT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_ROTATED_RIGHT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_SCALE_TOO_LARGE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_SCALE_TOO_SMALL I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FAILURE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_IMAGE_BLUR I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_INVALID_ARGUMENT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_INVALID_HANDLE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_LIVENESS_FAILURE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_LIVENESS_WARNING I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_OK I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo MG_UNLOCK_COMPARE_FAILURE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_ENROLL_INFO_BEGIN I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_FACE_ANGLE_BASE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_FACE_DETECTED I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_FACE_MOVED I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_HAS_REGISTERED I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_NOT_GAZE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_NOT_THE_SAME_FACE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_OUT_OF_BOUNDS I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_BAD_QUALITY I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_BLUR I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_DARKLIGHT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_DARKPIC I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_DOWN I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_EYE_CLOSE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_EYE_OCCLUSION I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_HALF_SHADOW I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_HIGHTLIGHT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_KEEP I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_MOUTH_OCCLUSION I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_MULTI I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_NOT_COMPLETE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_NOT_FOUND I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_OFFSET_BOTTOM I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_OFFSET_LEFT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_OFFSET_RIGHT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_OFFSET_TOP I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_RISE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_ROTATED_LEFT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_ROTATED_RIGHT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_SCALE_TOO_LARGE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_SCALE_TOO_SMALL I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FAILURE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_IMAGE_BLUR I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_INVALID_ARGUMENT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_INVALID_HANDLE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_LIVENESS_FAILURE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_LIVENESS_WARNING I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_OK I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$AcquireInfo$Companion MG_UNLOCK_COMPARE_FAILURE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode ALGORITHM_NOT_INIT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode BUSY I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode CAMERA_FAIL I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode CANCELED I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode COMPARE_FAIL I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode Companion Lcom/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion; 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode ERRCODE_NOT_GAZE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode FAILED I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode HAL_INVALIDE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode INVALID_PARAMETERS I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode IN_LOCKOUT_MODE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode NO_FACE_DATA I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode OVER_MAX_FACES I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode SUCCESS I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode TIMEOUT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode UNKNOWN I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion ALGORITHM_NOT_INIT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion BUSY I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion CAMERA_FAIL I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion CANCELED I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion COMPARE_FAIL I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion ERRCODE_NOT_GAZE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion FAILED I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion HAL_INVALIDE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion INVALID_PARAMETERS I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion IN_LOCKOUT_MODE I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion NO_FACE_DATA I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion OVER_MAX_FACES I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion SUCCESS I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion TIMEOUT I 25
+F com/hihonor/android/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion UNKNOWN I 25
+F com/huawei/facerecognition/FaceRecognizeManager CODE_CALLBACK_ACQUIRE I 25
+F com/huawei/facerecognition/FaceRecognizeManager CODE_CALLBACK_BUSY I 25
+F com/huawei/facerecognition/FaceRecognizeManager CODE_CALLBACK_CANCEL I 25
+F com/huawei/facerecognition/FaceRecognizeManager CODE_CALLBACK_OUT_OF_MEM I 25
+F com/huawei/facerecognition/FaceRecognizeManager CODE_CALLBACK_RESULT I 25
+F com/huawei/facerecognition/FaceRecognizeManager Companion Lcom/huawei/facerecognition/FaceRecognizeManager$Companion; 25
+F com/huawei/facerecognition/FaceRecognizeManager INVALID_FACE_ID I 25
+F com/huawei/facerecognition/FaceRecognizeManager REQUEST_OK I 25
+F com/huawei/facerecognition/FaceRecognizeManager TYPE_CALLBACK_AUTH I 25
+F com/huawei/facerecognition/FaceRecognizeManager TYPE_CALLBACK_ENROLL I 25
+F com/huawei/facerecognition/FaceRecognizeManager TYPE_CALLBACK_REMOVE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo Companion Lcom/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion; 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_ENROLL_INFO_BEGIN I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_FACE_ANGLE_BASE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_FACE_DETECTED I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_FACE_MOVED I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_HAS_REGISTERED I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_NOT_GAZE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_NOT_THE_SAME_FACE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACEID_OUT_OF_BOUNDS I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_BAD_QUALITY I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_BLUR I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_DARKLIGHT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_DARKPIC I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_DOWN I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_EYE_CLOSE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_EYE_OCCLUSION I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_HALF_SHADOW I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_HIGHTLIGHT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_KEEP I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_MOUTH_OCCLUSION I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_MULTI I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_NOT_COMPLETE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_NOT_FOUND I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_OFFSET_BOTTOM I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_OFFSET_LEFT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_OFFSET_RIGHT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_OFFSET_TOP I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_RISE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_ROTATED_LEFT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_ROTATED_RIGHT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_SCALE_TOO_LARGE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FACE_SCALE_TOO_SMALL I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_FAILURE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_IMAGE_BLUR I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_INVALID_ARGUMENT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_INVALID_HANDLE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_LIVENESS_FAILURE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_LIVENESS_WARNING I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo FACE_UNLOCK_OK I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo MG_UNLOCK_COMPARE_FAILURE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_ENROLL_INFO_BEGIN I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_FACE_ANGLE_BASE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_FACE_DETECTED I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_FACE_MOVED I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_HAS_REGISTERED I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_NOT_GAZE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_NOT_THE_SAME_FACE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACEID_OUT_OF_BOUNDS I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_BAD_QUALITY I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_BLUR I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_DARKLIGHT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_DARKPIC I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_DOWN I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_EYE_CLOSE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_EYE_OCCLUSION I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_HALF_SHADOW I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_HIGHTLIGHT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_KEEP I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_MOUTH_OCCLUSION I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_MULTI I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_NOT_COMPLETE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_NOT_FOUND I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_OFFSET_BOTTOM I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_OFFSET_LEFT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_OFFSET_RIGHT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_OFFSET_TOP I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_RISE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_ROTATED_LEFT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_ROTATED_RIGHT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_SCALE_TOO_LARGE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FACE_SCALE_TOO_SMALL I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_FAILURE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_IMAGE_BLUR I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_INVALID_ARGUMENT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_INVALID_HANDLE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_LIVENESS_FAILURE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_LIVENESS_WARNING I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion FACE_UNLOCK_OK I 25
+F com/huawei/facerecognition/FaceRecognizeManager$AcquireInfo$Companion MG_UNLOCK_COMPARE_FAILURE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode ALGORITHM_NOT_INIT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode BUSY I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode CAMERA_FAIL I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode CANCELED I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode COMPARE_FAIL I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode Companion Lcom/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion; 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode ERRCODE_NOT_GAZE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode FAILED I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode HAL_INVALIDE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode INVALID_PARAMETERS I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode IN_LOCKOUT_MODE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode NO_FACE_DATA I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode OVER_MAX_FACES I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode SUCCESS I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode TIMEOUT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode UNKNOWN I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion ALGORITHM_NOT_INIT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion BUSY I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion CAMERA_FAIL I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion CANCELED I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion COMPARE_FAIL I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion ERRCODE_NOT_GAZE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion FAILED I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion HAL_INVALIDE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion INVALID_PARAMETERS I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion IN_LOCKOUT_MODE I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion NO_FACE_DATA I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion OVER_MAX_FACES I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion SUCCESS I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion TIMEOUT I 25
+F com/huawei/facerecognition/FaceRecognizeManager$FaceErrorCode$Companion UNKNOWN I 25
+F com/samsung/android/bio/face/SemBioFaceManager INSTANCE Lcom/samsung/android/bio/face/SemBioFaceManager; 25
+F com/samsung/android/camera/iris/SemIrisManager INSTANCE Lcom/samsung/android/camera/iris/SemIrisManager; 25
+F dev/skomlach/biometric/apis/BuildConfig BUILD_TYPE Ljava/lang/String; 25
+F dev/skomlach/biometric/apis/BuildConfig DEBUG Z 25
+F dev/skomlach/biometric/apis/BuildConfig LIBRARY_PACKAGE_NAME Ljava/lang/String; 25
+F org/ifaa/android/manager/IFAAManager Companion Lorg/ifaa/android/manager/IFAAManager$Companion; 25
+F org/ifaa/android/manager/IFAAManagerFactory INSTANCE Lorg/ifaa/android/manager/IFAAManagerFactory; 25
+F org/ifaa/android/manager/face/IFAAFaceManagerFactory INSTANCE Lorg/ifaa/android/manager/face/IFAAFaceManagerFactory; 25
+M android/hardware/biometrics/CryptoObject <init>(Ljava/security/Signature;)V 1
+M android/hardware/biometrics/CryptoObject <init>(Ljavax/crypto/Cipher;)V 1
+M android/hardware/biometrics/CryptoObject <init>(Ljavax/crypto/Mac;)V 1
+M android/hardware/biometrics/CryptoObject getCipher()Ljavax/crypto/Cipher; 17
+M android/hardware/biometrics/CryptoObject getMac()Ljavax/crypto/Mac; 17
+M android/hardware/biometrics/CryptoObject getSignature()Ljava/security/Signature; 17
+M android/hardware/face/Face <init>()V 1
+M android/hardware/face/FaceAuthenticateOptions <init>(IIIIILjava/lang/String;Ljava/lang/String;)V 1
+M android/hardware/face/FaceAuthenticateOptions getAttributionTag()Ljava/lang/String; 17
+M android/hardware/face/FaceAuthenticateOptions getAuthenticateReason()I 17
+M android/hardware/face/FaceAuthenticateOptions getDisplayState()I 17
+M android/hardware/face/FaceAuthenticateOptions getOpPackageName()Ljava/lang/String; 17
+M android/hardware/face/FaceAuthenticateOptions getSensorId()I 17
+M android/hardware/face/FaceAuthenticateOptions getUserId()I 17
+M android/hardware/face/FaceAuthenticateOptions getWakeReason()I 17
+M android/hardware/face/FaceAuthenticateOptions setAttributionTag(Ljava/lang/String;)Landroid/hardware/face/FaceAuthenticateOptions; 17
+M android/hardware/face/FaceAuthenticateOptions setOpPackageName(Ljava/lang/String;)Landroid/hardware/face/FaceAuthenticateOptions; 17
+M android/hardware/face/FaceAuthenticateOptions setSensorId(I)Landroid/hardware/face/FaceAuthenticateOptions; 17
+M android/hardware/face/FaceAuthenticateOptions$Builder <init>()V 1
+M android/hardware/face/FaceAuthenticateOptions$Builder build()Landroid/hardware/face/FaceAuthenticateOptions; 17
+M android/hardware/face/FaceAuthenticateOptions$Builder setAttributionTag(Ljava/lang/String;)Landroid/hardware/face/FaceAuthenticateOptions$Builder; 17
+M android/hardware/face/FaceAuthenticateOptions$Builder setAuthenticateReason(I)Landroid/hardware/face/FaceAuthenticateOptions$Builder; 17
+M android/hardware/face/FaceAuthenticateOptions$Builder setDisplayState(I)Landroid/hardware/face/FaceAuthenticateOptions$Builder; 17
+M android/hardware/face/FaceAuthenticateOptions$Builder setOpPackageName(Ljava/lang/String;)Landroid/hardware/face/FaceAuthenticateOptions$Builder; 17
+M android/hardware/face/FaceAuthenticateOptions$Builder setSensorId(I)Landroid/hardware/face/FaceAuthenticateOptions$Builder; 17
+M android/hardware/face/FaceAuthenticateOptions$Builder setUserId(I)Landroid/hardware/face/FaceAuthenticateOptions$Builder; 17
+M android/hardware/face/FaceAuthenticateOptions$Builder setWakeReason(I)Landroid/hardware/face/FaceAuthenticateOptions$Builder; 17
+M android/hardware/face/FaceAuthenticateOptions$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M android/hardware/face/FaceManager <init>()V 1
+M android/hardware/face/FaceManager authenticate(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;ILandroid/hardware/face/FaceManager$AuthenticationCallback;Landroid/os/Handler;)V 17
+M android/hardware/face/FaceManager authenticate(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;ILandroid/hardware/face/FaceManager$AuthenticationCallback;Landroid/os/Handler;I)V 17
+M android/hardware/face/FaceManager authenticate(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;Landroid/hardware/face/FaceManager$AuthenticationCallback;Landroid/os/Handler;I)V 17
+M android/hardware/face/FaceManager authenticate(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;Landroid/hardware/face/FaceManager$AuthenticationCallback;Landroid/os/Handler;IZ)V 17
+M android/hardware/face/FaceManager authenticate(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;Landroid/hardware/face/FaceManager$AuthenticationCallback;Landroid/os/Handler;Landroid/hardware/face/FaceAuthenticateOptions;)V 17
+M android/hardware/face/FaceManager getEnrolledFaces()Ljava/util/List; 17 ()Ljava/util/List<Landroid/hardware/face/Face;>;
+M android/hardware/face/FaceManager getEnrolledFaces(I)Ljava/util/List; 17 (I)Ljava/util/List<Landroid/hardware/face/Face;>;
+M android/hardware/face/FaceManager hasEnrolledTemplates()Z 17
+M android/hardware/face/FaceManager hasEnrolledTemplates(I)Z 17
+M android/hardware/face/FaceManager isHardwareDetected()Z 17
+M android/hardware/face/FaceManager$AuthenticationCallback <init>()V 1
+M android/hardware/face/FaceManager$AuthenticationCallback onAuthenticationAcquired(I)V 1
+M android/hardware/face/FaceManager$AuthenticationCallback onAuthenticationError(ILjava/lang/CharSequence;)V 1
+M android/hardware/face/FaceManager$AuthenticationCallback onAuthenticationFailed()V 1
+M android/hardware/face/FaceManager$AuthenticationCallback onAuthenticationHelp(ILjava/lang/CharSequence;)V 1
+M android/hardware/face/FaceManager$AuthenticationCallback onAuthenticationSucceeded(Landroid/hardware/face/FaceManager$AuthenticationResult;)V 1
+M android/hardware/face/FaceManager$AuthenticationCallback onProgressChanged(I)V 1
+M android/hardware/face/FaceManager$AuthenticationResult <init>(Landroid/hardware/biometrics/CryptoObject;Landroid/hardware/face/Face;I)V 1
+M android/hardware/face/FaceManager$AuthenticationResult getCryptoObject()Landroid/hardware/biometrics/CryptoObject; 17
+M android/hardware/face/FaceManager$AuthenticationResult getFace()Landroid/hardware/face/Face; 17
+M android/hardware/face/FaceManager$AuthenticationResult getUserId()I 17
+M android/hardware/face/IFaceCommandCallback$Default <init>()V 1
+M android/hardware/face/IFaceCommandCallback$Default asBinder()Landroid/os/IBinder; 1
+M android/hardware/face/IFaceCommandCallback$Default onFaceCmd(I[B)V 1
+M android/hardware/face/IFaceCommandCallback$Stub <init>()V 1
+M android/hardware/face/IFaceCommandCallback$Stub asBinder()Landroid/os/IBinder; 1
+M android/hardware/face/IFaceCommandCallback$Stub asInterface(Landroid/os/IBinder;)Landroid/hardware/face/IFaceCommandCallback; 9
+M android/hardware/face/IFaceCommandCallback$Stub onTransact(ILandroid/os/Parcel;Landroid/os/Parcel;I)Z 1
+M android/hardware/face/OplusFaceManager <init>(Landroid/content/Context;)V 1
+M android/hardware/face/OplusFaceManager authenticateAON(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;ILandroid/hardware/face/OplusFaceManager$OplusAuthenticationCallback;I[BLandroid/os/Handler;)V 17
+M android/hardware/face/OplusFaceManager cancelAONAuthentication(Landroid/hardware/biometrics/CryptoObject;)V 17
+M android/hardware/face/OplusFaceManager getFaceProcessMemory()I 17
+M android/hardware/face/OplusFaceManager getFailedAttempts()I 17
+M android/hardware/face/OplusFaceManager getLockoutAttemptDeadline(I)J 17
+M android/hardware/face/OplusFaceManager regsiterFaceCmdCallback(Landroid/hardware/face/OplusFaceManager$FaceCommandCallback;)I 17
+M android/hardware/face/OplusFaceManager resetFaceDaemon()V 17
+M android/hardware/face/OplusFaceManager sendFaceCmd(II[B)I 17
+M android/hardware/face/OplusFaceManager unregsiterFaceCmdCallback(Landroid/hardware/face/OplusFaceManager$FaceCommandCallback;)I 17
+M android/hardware/face/OplusFaceManager$OplusAuthenticationCallback <init>()V 1
+M android/hardware/face/OplusFaceManager$OplusAuthenticationCallback onAuthenticationAcquired(I)V 1
+M android/hardware/face/OplusFaceManager$OplusAuthenticationCallback onAuthenticationError(ILjava/lang/CharSequence;)V 1
+M android/hardware/face/OplusFaceManager$OplusAuthenticationCallback onAuthenticationFailed()V 1
+M android/hardware/face/OplusFaceManager$OplusAuthenticationCallback onAuthenticationHelp(ILjava/lang/CharSequence;)V 1
+M android/hardware/face/OplusFaceManager$OplusAuthenticationCallback onAuthenticationSucceeded()V 1
+M android/hardware/face/OppoMirrorFaceManager <init>()V 1
+M android/hardware/face/OppoMirrorFaceManager authenticate(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;ILandroid/hardware/face/OppoMirrorFaceManager$AuthenticationCallback;Landroid/os/Handler;)V 17
+M android/hardware/face/OppoMirrorFaceManager authenticate(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;ILandroid/hardware/face/OppoMirrorFaceManager$AuthenticationCallback;Landroid/os/Handler;I)V 17
+M android/hardware/face/OppoMirrorFaceManager getEnrolledFaces()Ljava/util/List; 17 ()Ljava/util/List<Landroid/hardware/face/Face;>;
+M android/hardware/face/OppoMirrorFaceManager getEnrolledFaces(I)Ljava/util/List; 17 (I)Ljava/util/List<Landroid/hardware/face/Face;>;
+M android/hardware/face/OppoMirrorFaceManager hasEnrolledTemplates()Z 17
+M android/hardware/face/OppoMirrorFaceManager hasEnrolledTemplates(I)Z 17
+M android/hardware/face/OppoMirrorFaceManager isHardwareDetected()Z 17
+M android/hardware/face/OppoMirrorFaceManager$AuthenticationCallback <init>()V 1
+M android/hardware/face/OppoMirrorFaceManager$AuthenticationCallback onAuthenticationAcquired(I)V 17
+M android/hardware/face/OppoMirrorFaceManager$AuthenticationCallback onAuthenticationError(ILjava/lang/CharSequence;)V 1
+M android/hardware/face/OppoMirrorFaceManager$AuthenticationCallback onAuthenticationFailed()V 1
+M android/hardware/face/OppoMirrorFaceManager$AuthenticationCallback onAuthenticationHelp(ILjava/lang/CharSequence;)V 1
+M android/hardware/face/OppoMirrorFaceManager$AuthenticationCallback onAuthenticationSucceeded(Landroid/hardware/face/OppoMirrorFaceManager$AuthenticationResult;)V 1
+M android/hardware/face/OppoMirrorFaceManager$AuthenticationCallback onProgressChanged(I)V 17
+M android/hardware/face/OppoMirrorFaceManager$AuthenticationResult <init>(Landroid/hardware/biometrics/CryptoObject;Landroid/hardware/face/Face;I)V 1
+M android/hardware/face/OppoMirrorFaceManager$AuthenticationResult getCryptoObject()Landroid/hardware/biometrics/CryptoObject; 17
+M android/hardware/face/OppoMirrorFaceManager$AuthenticationResult getFace()Landroid/hardware/face/Face; 17
+M android/hardware/face/OppoMirrorFaceManager$AuthenticationResult getUserId()I 17
+M android/hardware/fingerprint/FingerprintManager <init>()V 1
+M android/hardware/fingerprint/FingerprintManager authenticate(Landroid/hardware/fingerprint/FingerprintManager$CryptoObject;Landroid/os/CancellationSignal;ILandroid/hardware/fingerprint/FingerprintManager$AuthenticationCallback;Landroid/os/Handler;)V 17
+M android/hardware/fingerprint/FingerprintManager hasEnrolledFingerprints()Z 17
+M android/hardware/fingerprint/FingerprintManager isHardwareDetected()Z 17
+M android/hardware/fingerprint/FingerprintManager$AuthenticationCallback <init>()V 1
+M android/hardware/fingerprint/FingerprintManager$AuthenticationCallback onAuthenticationAcquired(I)V 1
+M android/hardware/fingerprint/FingerprintManager$AuthenticationCallback onAuthenticationError(ILjava/lang/CharSequence;)V 1
+M android/hardware/fingerprint/FingerprintManager$AuthenticationCallback onAuthenticationFailed()V 1
+M android/hardware/fingerprint/FingerprintManager$AuthenticationCallback onAuthenticationHelp(ILjava/lang/CharSequence;)V 1
+M android/hardware/fingerprint/FingerprintManager$AuthenticationCallback onAuthenticationSucceeded(Landroid/hardware/fingerprint/FingerprintManager$AuthenticationResult;)V 1
+M android/hardware/fingerprint/FingerprintManager$AuthenticationResult <init>(Landroid/hardware/fingerprint/FingerprintManager$CryptoObject;)V 1
+M android/hardware/fingerprint/FingerprintManager$AuthenticationResult getCryptoObject()Landroid/hardware/fingerprint/FingerprintManager$CryptoObject; 17
+M android/hardware/fingerprint/FingerprintManager$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M android/hardware/fingerprint/FingerprintManager$CryptoObject <init>(Ljava/security/Signature;)V 1
+M android/hardware/fingerprint/FingerprintManager$CryptoObject <init>(Ljavax/crypto/Cipher;)V 1
+M android/hardware/fingerprint/FingerprintManager$CryptoObject <init>(Ljavax/crypto/Mac;)V 1
+M android/hardware/fingerprint/FingerprintManager$CryptoObject getCipher()Ljavax/crypto/Cipher; 17
+M android/hardware/fingerprint/FingerprintManager$CryptoObject getMac()Ljavax/crypto/Mac; 17
+M android/hardware/fingerprint/FingerprintManager$CryptoObject getSignature()Ljava/security/Signature; 17
+M android/hardware/iris/Iris <init>()V 1
+M android/hardware/iris/IrisManager <init>()V 1
+M android/hardware/iris/IrisManager authenticate(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;ILandroid/hardware/iris/IrisManager$AuthenticationCallback;Landroid/os/Handler;)V 17
+M android/hardware/iris/IrisManager authenticate(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;ILandroid/hardware/iris/IrisManager$AuthenticationCallback;Landroid/os/Handler;I)V 17
+M android/hardware/iris/IrisManager authenticate(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;Landroid/hardware/iris/IrisManager$AuthenticationCallback;Landroid/os/Handler;I)V 17
+M android/hardware/iris/IrisManager authenticate(Landroid/hardware/biometrics/CryptoObject;Landroid/os/CancellationSignal;Landroid/hardware/iris/IrisManager$AuthenticationCallback;Landroid/os/Handler;IZ)V 17
+M android/hardware/iris/IrisManager getEnrolledIrises()Ljava/util/List; 17 ()Ljava/util/List<Landroid/hardware/iris/Iris;>;
+M android/hardware/iris/IrisManager getEnrolledIrises(I)Ljava/util/List; 17 (I)Ljava/util/List<Landroid/hardware/iris/Iris;>;
+M android/hardware/iris/IrisManager hasEnrolledIrises()Z 17
+M android/hardware/iris/IrisManager isHardwareDetected()Z 17
+M android/hardware/iris/IrisManager$AuthenticationCallback <init>()V 1
+M android/hardware/iris/IrisManager$AuthenticationCallback onAuthenticationAcquired(I)V 17
+M android/hardware/iris/IrisManager$AuthenticationCallback onAuthenticationError(ILjava/lang/CharSequence;)V 1
+M android/hardware/iris/IrisManager$AuthenticationCallback onAuthenticationFailed()V 1
+M android/hardware/iris/IrisManager$AuthenticationCallback onAuthenticationHelp(ILjava/lang/CharSequence;)V 1
+M android/hardware/iris/IrisManager$AuthenticationCallback onAuthenticationSucceeded(Landroid/hardware/iris/IrisManager$AuthenticationResult;)V 1
+M android/hardware/iris/IrisManager$AuthenticationResult <init>(Landroid/hardware/biometrics/CryptoObject;Landroid/hardware/iris/Iris;I)V 1
+M android/hardware/iris/IrisManager$AuthenticationResult getCryptoObject()Landroid/hardware/biometrics/CryptoObject; 17
+M android/hardware/iris/IrisManager$AuthenticationResult getIris()Landroid/hardware/iris/Iris; 17
+M android/hardware/iris/IrisManager$AuthenticationResult getUserId()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager <init>(Landroid/content/Context;Lcom/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognizeCallback;)V 1
+M com/hihonor/android/facerecognition/FaceRecognizeManager authenticate(IILandroid/view/Surface;)I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager cancelAuthenticate(I)I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager cancelEnroll(I)I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager enroll(II[BLandroid/view/Surface;)I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager getAngleDim()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager getEnrolledFaceIDs()[I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager getFaceInfo(I)Lcom/hihonor/android/facerecognition/FaceRecognizeManager$FaceInfo; 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager getFaceRecognitionAbility()Lcom/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognitionAbility; 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager getHardwareSupportType()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager getPayResult([I[B[I[B)I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager getRemainingNum()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager getRemainingTime()J 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager getTotalAuthFailedTimes()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager init()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager postEnroll()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager preEnroll()J 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager preparePayInfo([B[B[B)I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager release()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager remove(II)I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager resetTimeout()V 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceInfo <init>()V 1
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceInfo getFaceId()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceInfo getHasAlternateAppearance()Z 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceInfo setFaceId(I)V 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceInfo setHasAlternateAppearance(Z)V 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognitionAbility <init>()V 1
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognitionAbility getFaceMode()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognitionAbility getReserve()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognitionAbility getSecureLevel()I 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognitionAbility isFaceRecognitionSupport()Z 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognitionAbility setFaceMode(I)V 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognitionAbility setFaceRecognitionSupport(Z)V 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognitionAbility setReserve(I)V 17
+M com/hihonor/android/facerecognition/FaceRecognizeManager$FaceRecognitionAbility setSecureLevel(I)V 17
+M com/huawei/facerecognition/FaceRecognizeManager <init>(Landroid/content/Context;Lcom/huawei/facerecognition/FaceRecognizeManager$FaceRecognizeCallback;)V 1
+M com/huawei/facerecognition/FaceRecognizeManager authenticate(IILandroid/view/Surface;)I 17
+M com/huawei/facerecognition/FaceRecognizeManager cancelAuthenticate(I)I 17
+M com/huawei/facerecognition/FaceRecognizeManager cancelEnroll(I)I 17
+M com/huawei/facerecognition/FaceRecognizeManager enroll(II[BLandroid/view/Surface;)I 17
+M com/huawei/facerecognition/FaceRecognizeManager getAngleDim()I 17
+M com/huawei/facerecognition/FaceRecognizeManager getEnrolledFaceIDs()[I 17
+M com/huawei/facerecognition/FaceRecognizeManager getFaceInfo(I)Lcom/huawei/facerecognition/FaceRecognizeManager$FaceInfo; 17
+M com/huawei/facerecognition/FaceRecognizeManager getFaceRecognitionAbility()Lcom/huawei/facerecognition/FaceRecognizeManager$FaceRecognitionAbility; 17
+M com/huawei/facerecognition/FaceRecognizeManager getHardwareSupportType()I 17
+M com/huawei/facerecognition/FaceRecognizeManager getPayResult([I[B[I[B)I 17
+M com/huawei/facerecognition/FaceRecognizeManager getRemainingNum()I 17
+M com/huawei/facerecognition/FaceRecognizeManager getRemainingTime()J 17
+M com/huawei/facerecognition/FaceRecognizeManager getTotalAuthFailedTimes()I 17
+M com/huawei/facerecognition/FaceRecognizeManager init()I 17
+M com/huawei/facerecognition/FaceRecognizeManager postEnroll()I 17
+M com/huawei/facerecognition/FaceRecognizeManager preEnroll()J 17
+M com/huawei/facerecognition/FaceRecognizeManager preparePayInfo([B[B[B)I 17
+M com/huawei/facerecognition/FaceRecognizeManager release()I 17
+M com/huawei/facerecognition/FaceRecognizeManager remove(II)I 17
+M com/huawei/facerecognition/FaceRecognizeManager resetTimeout()V 17
+M com/huawei/facerecognition/FaceRecognizeManager$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M com/huawei/facerecognition/FaceRecognizeManager$FaceInfo <init>()V 1
+M com/huawei/facerecognition/FaceRecognizeManager$FaceInfo getFaceId()I 17
+M com/huawei/facerecognition/FaceRecognizeManager$FaceInfo getHasAlternateAppearance()Z 17
+M com/huawei/facerecognition/FaceRecognizeManager$FaceInfo setFaceId(I)V 17
+M com/huawei/facerecognition/FaceRecognizeManager$FaceInfo setHasAlternateAppearance(Z)V 17
+M com/huawei/facerecognition/FaceRecognizeManager$FaceRecognitionAbility <init>()V 1
+M com/huawei/facerecognition/FaceRecognizeManager$FaceRecognitionAbility getFaceMode()I 17
+M com/huawei/facerecognition/FaceRecognizeManager$FaceRecognitionAbility getReserve()I 17
+M com/huawei/facerecognition/FaceRecognizeManager$FaceRecognitionAbility getSecureLevel()I 17
+M com/huawei/facerecognition/FaceRecognizeManager$FaceRecognitionAbility isFaceRecognitionSupport()Z 17
+M com/huawei/facerecognition/FaceRecognizeManager$FaceRecognitionAbility setFaceMode(I)V 17
+M com/huawei/facerecognition/FaceRecognizeManager$FaceRecognitionAbility setFaceRecognitionSupport(Z)V 17
+M com/huawei/facerecognition/FaceRecognizeManager$FaceRecognitionAbility setReserve(I)V 17
+M com/huawei/facerecognition/FaceRecognizeManager$FaceRecognitionAbility setSecureLevel(I)V 17
+M com/samsung/android/bio/face/Face <init>()V 1
+M com/samsung/android/bio/face/Face getDeviceId()J 17
+M com/samsung/android/bio/face/Face getFaceId()I 17
+M com/samsung/android/bio/face/Face getGroupId()I 17
+M com/samsung/android/bio/face/SemBioFaceManager authenticate(Lcom/samsung/android/bio/face/SemBioFaceManager$CryptoObject;Landroid/os/CancellationSignal;ILcom/samsung/android/bio/face/SemBioFaceManager$AuthenticationCallback;Landroid/os/Handler;ILandroid/os/Bundle;Landroid/view/View;)V 17
+M com/samsung/android/bio/face/SemBioFaceManager authenticate(Lcom/samsung/android/bio/face/SemBioFaceManager$CryptoObject;Landroid/os/CancellationSignal;ILcom/samsung/android/bio/face/SemBioFaceManager$AuthenticationCallback;Landroid/os/Handler;Landroid/view/View;)V 17
+M com/samsung/android/bio/face/SemBioFaceManager getEnrolledFaces()Ljava/util/List; 17 ()Ljava/util/List<Lcom/samsung/android/bio/face/Face;>;
+M com/samsung/android/bio/face/SemBioFaceManager getEnrolledFaces(I)Ljava/util/List; 17 (I)Ljava/util/List<Lcom/samsung/android/bio/face/Face;>;
+M com/samsung/android/bio/face/SemBioFaceManager getInstance(Landroid/content/Context;)Lcom/samsung/android/bio/face/SemBioFaceManager; 25
+M com/samsung/android/bio/face/SemBioFaceManager hasEnrolledFaces()Z 17
+M com/samsung/android/bio/face/SemBioFaceManager isHardwareDetected()Z 17
+M com/samsung/android/bio/face/SemBioFaceManager$AuthenticationCallback <init>()V 1
+M com/samsung/android/bio/face/SemBioFaceManager$AuthenticationCallback onAuthenticationAcquired(I)V 17
+M com/samsung/android/bio/face/SemBioFaceManager$AuthenticationCallback onAuthenticationError(ILjava/lang/CharSequence;)V 1
+M com/samsung/android/bio/face/SemBioFaceManager$AuthenticationCallback onAuthenticationFailed()V 1
+M com/samsung/android/bio/face/SemBioFaceManager$AuthenticationCallback onAuthenticationHelp(ILjava/lang/CharSequence;)V 1
+M com/samsung/android/bio/face/SemBioFaceManager$AuthenticationCallback onAuthenticationSucceeded(Lcom/samsung/android/bio/face/SemBioFaceManager$AuthenticationResult;)V 1
+M com/samsung/android/bio/face/SemBioFaceManager$AuthenticationResult <init>(Lcom/samsung/android/bio/face/SemBioFaceManager$CryptoObject;Lcom/samsung/android/bio/face/Face;)V 1
+M com/samsung/android/bio/face/SemBioFaceManager$AuthenticationResult getCryptoObject()Lcom/samsung/android/bio/face/SemBioFaceManager$CryptoObject; 17
+M com/samsung/android/bio/face/SemBioFaceManager$AuthenticationResult getFace()Lcom/samsung/android/bio/face/Face; 17
+M com/samsung/android/bio/face/SemBioFaceManager$CryptoObject <init>(Ljava/security/Signature;[B)V 1
+M com/samsung/android/bio/face/SemBioFaceManager$CryptoObject <init>(Ljavax/crypto/Cipher;[B)V 1
+M com/samsung/android/bio/face/SemBioFaceManager$CryptoObject <init>(Ljavax/crypto/Mac;[B)V 1
+M com/samsung/android/bio/face/SemBioFaceManager$CryptoObject getCipher()Ljavax/crypto/Cipher; 17
+M com/samsung/android/bio/face/SemBioFaceManager$CryptoObject getFidoRequestData()[B 17
+M com/samsung/android/bio/face/SemBioFaceManager$CryptoObject getFidoResultData()[B 17
+M com/samsung/android/bio/face/SemBioFaceManager$CryptoObject getMac()Ljavax/crypto/Mac; 17
+M com/samsung/android/bio/face/SemBioFaceManager$CryptoObject getOpId()J 17
+M com/samsung/android/bio/face/SemBioFaceManager$CryptoObject getSignature()Ljava/security/Signature; 17
+M com/samsung/android/camera/iris/Iris <init>()V 1
+M com/samsung/android/camera/iris/Iris getDeviceId()J 17
+M com/samsung/android/camera/iris/Iris getGroupId()I 17
+M com/samsung/android/camera/iris/Iris getIrisId()I 17
+M com/samsung/android/camera/iris/SemIrisManager authenticate(Lcom/samsung/android/camera/iris/SemIrisManager$CryptoObject;Landroid/os/CancellationSignal;ILcom/samsung/android/camera/iris/SemIrisManager$AuthenticationCallback;Landroid/os/Handler;ILandroid/os/Bundle;Landroid/view/View;)V 17
+M com/samsung/android/camera/iris/SemIrisManager authenticate(Lcom/samsung/android/camera/iris/SemIrisManager$CryptoObject;Landroid/os/CancellationSignal;ILcom/samsung/android/camera/iris/SemIrisManager$AuthenticationCallback;Landroid/os/Handler;Landroid/view/View;)V 17
+M com/samsung/android/camera/iris/SemIrisManager authenticate(Lcom/samsung/android/camera/iris/SemIrisManager$CryptoObject;Landroid/os/CancellationSignal;ILcom/samsung/android/camera/iris/SemIrisManager$AuthenticationCallback;Landroid/os/Handler;Landroid/view/View;I)V 17
+M com/samsung/android/camera/iris/SemIrisManager getEnrolledIrisUniqueID()Landroid/util/SparseArray; 17 ()Landroid/util/SparseArray<*>;
+M com/samsung/android/camera/iris/SemIrisManager getEnrolledIrises()Ljava/util/List; 17 ()Ljava/util/List<Lcom/samsung/android/camera/iris/Iris;>;
+M com/samsung/android/camera/iris/SemIrisManager getEnrolledIrises(I)Ljava/util/List; 17 (I)Ljava/util/List<Lcom/samsung/android/camera/iris/Iris;>;
+M com/samsung/android/camera/iris/SemIrisManager getSemIrisManager(Landroid/content/Context;)Lcom/samsung/android/camera/iris/SemIrisManager; 25
+M com/samsung/android/camera/iris/SemIrisManager hasEnrolledIrises()Z 17
+M com/samsung/android/camera/iris/SemIrisManager hasEnrolledIrises(I)Z 17
+M com/samsung/android/camera/iris/SemIrisManager isHardwareDetected()Z 17
+M com/samsung/android/camera/iris/SemIrisManager$AuthenticationCallback <init>()V 1
+M com/samsung/android/camera/iris/SemIrisManager$AuthenticationCallback onAuthenticationAcquired(I)V 17
+M com/samsung/android/camera/iris/SemIrisManager$AuthenticationCallback onAuthenticationError(ILjava/lang/CharSequence;)V 1
+M com/samsung/android/camera/iris/SemIrisManager$AuthenticationCallback onAuthenticationFailed()V 1
+M com/samsung/android/camera/iris/SemIrisManager$AuthenticationCallback onAuthenticationHelp(ILjava/lang/CharSequence;)V 1
+M com/samsung/android/camera/iris/SemIrisManager$AuthenticationCallback onAuthenticationSucceeded(Lcom/samsung/android/camera/iris/SemIrisManager$AuthenticationResult;)V 1
+M com/samsung/android/camera/iris/SemIrisManager$AuthenticationCallback onIRImage([BII)V 17
+M com/samsung/android/camera/iris/SemIrisManager$AuthenticationResult <init>(Lcom/samsung/android/camera/iris/SemIrisManager$CryptoObject;Lcom/samsung/android/camera/iris/Iris;)V 1
+M com/samsung/android/camera/iris/SemIrisManager$AuthenticationResult getCryptoObject()Lcom/samsung/android/camera/iris/SemIrisManager$CryptoObject; 17
+M com/samsung/android/camera/iris/SemIrisManager$AuthenticationResult getIris()Lcom/samsung/android/camera/iris/Iris; 17
+M com/samsung/android/camera/iris/SemIrisManager$CryptoObject <init>(Ljava/security/Signature;[B)V 1
+M com/samsung/android/camera/iris/SemIrisManager$CryptoObject <init>(Ljavax/crypto/Cipher;[B)V 1
+M com/samsung/android/camera/iris/SemIrisManager$CryptoObject <init>(Ljavax/crypto/Mac;[B)V 1
+M com/samsung/android/camera/iris/SemIrisManager$CryptoObject getCipher()Ljavax/crypto/Cipher; 17
+M com/samsung/android/camera/iris/SemIrisManager$CryptoObject getFidoRequestData()[B 17
+M com/samsung/android/camera/iris/SemIrisManager$CryptoObject getFidoResultData()[B 17
+M com/samsung/android/camera/iris/SemIrisManager$CryptoObject getMac()Ljavax/crypto/Mac; 17
+M com/samsung/android/camera/iris/SemIrisManager$CryptoObject getOpId()J 17
+M com/samsung/android/camera/iris/SemIrisManager$CryptoObject getSignature()Ljava/security/Signature; 17
+M dev/skomlach/biometric/apis/BuildConfig <init>()V 1
+M org/ifaa/android/manager/IFAAManager <init>()V 1
+M org/ifaa/android/manager/IFAAManager processCmd(Landroid/content/Context;[B)[B 17
+M org/ifaa/android/manager/IFAAManager$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M org/ifaa/android/manager/IFAAManager$Companion getSIfaaVer()I 17
+M org/ifaa/android/manager/IFAAManager$Companion getSIsFod()Z 17
+M org/ifaa/android/manager/IFAAManager$Companion setSIfaaVer(I)V 17
+M org/ifaa/android/manager/IFAAManager$Companion setSIsFod(Z)V 17
+M org/ifaa/android/manager/IFAAManagerFactory getIFAAManager(Landroid/content/Context;I)Lorg/ifaa/android/manager/IFAAManager; 25
+M org/ifaa/android/manager/face/IFAAFaceManager <init>()V 1
+M org/ifaa/android/manager/face/IFAAFaceManager$AuthenticatorCallback <init>()V 1
+M org/ifaa/android/manager/face/IFAAFaceManager$AuthenticatorCallback onAuthenticationError(I)V 17
+M org/ifaa/android/manager/face/IFAAFaceManager$AuthenticatorCallback onAuthenticationFailed(I)V 17
+M org/ifaa/android/manager/face/IFAAFaceManager$AuthenticatorCallback onAuthenticationStatus(I)V 17
+M org/ifaa/android/manager/face/IFAAFaceManager$AuthenticatorCallback onAuthenticationSucceeded()V 17
+M org/ifaa/android/manager/face/IFAAFaceManagerFactory getIFAAFaceManager(Landroid/content/Context;)Lorg/ifaa/android/manager/face/IFAAFaceManager; 25

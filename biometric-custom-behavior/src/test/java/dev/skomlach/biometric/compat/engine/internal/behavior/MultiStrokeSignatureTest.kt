@@ -46,6 +46,63 @@ class MultiStrokeSignatureTest {
         }
     }
 
+    @Test fun strongMultiStrokeShapeStillNeedsPlausibleTiming() {
+        val refs = listOf(36, 38, 40).map { trace(it, pressure = null) }
+        val probe = trace(39, pressure = null)
+        for (source in listOf(BehaviorSource.FINGER, BehaviorSource.STYLUS)) {
+            fun matches(sample: BehaviorSample) =
+                BehaviorMatcher.matches(BehaviorMatcher.score(refs, sample, source), sample, source)
+
+            assertTrue(BehaviorMatcher.consistent(refs, source))
+            assertTrue(matches(probe))
+            for (scale in listOf(0L, 4L)) {
+                val retimed = probe.copy(strokePoints = probe.strokePoints.map {
+                    it.copy(timestampMs = it.timestampMs * scale)
+                })
+                assertFalse("An implausible duration must not pass on shape alone", matches(retimed))
+            }
+        }
+    }
+
+    @Test fun contactCanConfirmBothSidesOfTheShapeCutoff() {
+        val refs = listOf(36, 38, 40).map { trace(it) }
+        for (amplitude in listOf(51, 53)) {
+            val probe = trace(amplitude)
+            val score = BehaviorMatcher.score(refs, probe, BehaviorSource.FINGER)
+            assertEquals(0.905f, score.total, 0f)
+            val noContact = trace(amplitude, pressure = null)
+            val unsupported = BehaviorMatcher.score(refs, noContact, BehaviorSource.FINGER)
+            assertFalse(BehaviorMatcher.matches(unsupported, noContact, BehaviorSource.FINGER))
+        }
+    }
+
+    @Test fun enrollmentRequiresMotionTimeInEverySignature() {
+        val sample = trace(39)
+        val sameInstant = sample.copy(strokePoints = sample.strokePoints.map { it.copy(timestampMs = 42L) })
+        assertFalse(BehaviorMatcher.consistent(listOf(sameInstant), BehaviorSource.STYLUS))
+        assertFalse(BehaviorMatcher.consistent(listOf(sample, sameInstant), BehaviorSource.FINGER))
+    }
+
+    @Test fun strongTypingDoesNotRescueRetimedMultiStrokeSignature() {
+        fun combined(amplitude: Int, scale: Long): BehaviorSample {
+            val trace = trace(amplitude)
+            return trace.copy(
+                mode = BehaviorMode.COMBINED,
+                phrase = "abcde",
+                keyDownTimesMs = listOf(0L, 151L, 305L, 510L, 680L),
+                keyUpTimesMs = listOf(40L + amplitude, 204L, 381L, 568L, 732L),
+                strokePoints = trace.strokePoints.map { it.copy(timestampMs = 900L + scale * it.timestampMs) }
+            )
+        }
+        val refs = listOf(36, 38, 40).map { combined(it, 1L) }
+        val source = BehaviorSource.KEYS_FINGER
+        assertTrue(BehaviorMatcher.consistent(refs, source))
+        fun matches(sample: BehaviorSample) =
+            BehaviorMatcher.matches(BehaviorMatcher.score(refs, sample, source), sample, source)
+        assertTrue(matches(combined(39, 1L)))
+        assertFalse(matches(combined(39, 4L)))
+    }
+
     @Test fun weakShapeNeedsMeasuredContactAndCompatiblePauses() {
         for (source in listOf(BehaviorSource.FINGER, BehaviorSource.STYLUS)) {
             assertFalse(accepts(trace(60, pressure = null), source))

@@ -1,6 +1,11 @@
 name: Mobile bindings
 on:
   workflow_dispatch:
+    inputs:
+      vendor_api:
+        description: Check all 12 Android libraries on a trusted runner with vendor SDKs
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'bindings/**'
@@ -21,6 +26,21 @@ permissions:
   contents: read
 
 jobs:
+  vendor-api:
+    if: github.event_name == 'workflow_dispatch' && inputs.vendor_api && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: [self-hosted, linux, biometric-vendor]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare complete release API with installed vendor SDKs
+        run: |
+          bash gradlew -I scripts/tests/stage-mobile-debug.init.gradle :stageMobileRelease \
+            :biometric-api:bundleReleaseAar :biometric-custom-behavior-litert:bundleReleaseAar \
+            -PmobileVendorSdks=true --no-configure-on-demand --console=plain
+          bash gradlew -p scripts/tests/android-api check --console=plain
+
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -46,19 +66,27 @@ jobs:
           gradle-version: '9.6.0'
       - name: Stage Release artifacts and test Android adapters without vendor SDKs
         run: |
+          python3 -B scripts/tests/test_sync_mobile_bindings.py
+          python3 scripts/sync-mobile-bindings.py --check
+          bash gradlew -p scripts/tests/binding-fixture verifyBinding --offline --console=plain
+          bash gradlew -p scripts/tests/binding-fixture verifyBinding -PadvancedBiometricVersion=fixture -PlocalBridge --offline --console=plain
           sdkmanager "platforms;android-36.1" "build-tools;36.0.0" "cmake;4.1.2" "ndk;30.0.16248370" "ndk;27.2.12479018" "ndk;28.2.13676358"
           bash gradlew -I scripts/tests/verify-demo-variants.init.gradle :app:verifyDemoVariants -PdemoProfile=all --console=plain
           bash gradlew -I scripts/tests/verify-demo-variants.init.gradle :app:verifyDemoVariants \
             -I scripts/tests/stage-mobile-debug.init.gradle :verifyMobileStaging :stageMobileRelease \
+            :biometric-api:bundleReleaseAar :biometric-custom-behavior-litert:bundleReleaseAar \
             :biometric:testDebugUnitTest --tests '*SoftwareSnapshotTest' --tests '*PlatformHostThemeTest' --tests '*AuthenticationSourceTest' --tests '*SystemPromptPolicyTest' \
+              --tests '*SystemPromptLifecycleTest' --tests '*BehaviorSelectionTest' --tests '*SoftwareBiometricPromptRegistryTest' --tests '*BiometricAuthStateKeyTest' \
               --tests '*StageAuthenticationCallbackTest' --tests '*BehaviorFirstSessionTest' --tests '*AuthFlowCompletionTest' \
+            :biometric-custom-behavior:testDebugUnitTest --tests '*CredentialTypingTest' \
             :biometric-ktx:testDebugUnitTest --tests '*RegistrationTest' --tests '*CompatAuthenticationLauncherTest' --tests '*CompatPromptHandoffTest' \
               --tests '*BiometricSuspendAuthenticationTest' --tests '*ClosedPromptTest' \
             :biometric-compose:testDebugUnitTest --tests '*LauncherStoreTest' \
             :biometric-bridge:testDebugUnitTest --tests '*BridgeTest' --tests '*RequestDefaultsTest' \
-            :app:testDebugUnitTest --tests '*DemoSettingsTest' --tests '*DemoRoutesTest' --tests '*BiometricRequestListTest' --tests '*MailToTest' \
+            :app:testDebugUnitTest --tests '*DemoSettingsTest' --tests '*DemoRoutesTest' --tests '*BiometricRequestListTest' --tests '*MailToTest' --tests '*CredentialDemoTest' \
             :app-compose:testDebugUnitTest --tests '*DemoDashboardTest' \
             :app:assembleRelease :app-compose:assembleRelease -PdemoProfile=portable -PadvancedBiometricProviders=face --console=plain --no-configure-on-demand
+          bash gradlew -p scripts/tests/android-api check -PportableApi=true --console=plain
           version=$(sed -n 's/^advancedBiometricVersion=//p' app-react/android/gradle.properties)
           bash gradlew -p scripts/tests/maven-consumer :app:verifyComposeOnlyMinified :app:verifyBridgeOnlyMinified \
             -PbiometricVersion="$version" -PmobileProbe=true --console=plain

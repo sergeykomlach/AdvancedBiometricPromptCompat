@@ -23,6 +23,7 @@ import dev.skomlach.biometric.compat.BiometricAuthRequest
 import dev.skomlach.biometric.compat.BiometricAuthState
 import dev.skomlach.biometric.compat.BiometricProviderType
 import dev.skomlach.biometric.compat.BiometricType
+import dev.skomlach.biometric.compat.expandedTypes
 import dev.skomlach.biometric.compat.engine.LegacyBiometric
 import dev.skomlach.biometric.compat.engine.core.interfaces.BiometricModule
 import dev.skomlach.biometric.compat.engine.internal.AbstractBiometricModule
@@ -173,7 +174,8 @@ class LegacyHardware(authRequest: BiometricAuthRequest) : AbstractHardware(authR
 
     private fun biometricModules() =
         if (biometricAuthRequest.type == BiometricType.BIOMETRIC_ANY) {
-            LegacyBiometric.availableBiometrics.flatMap {
+            val requested = biometricAuthRequest.expandedTypes()
+            LegacyBiometric.availableBiometrics.filter { it in requested }.flatMap {
                 LegacyBiometric.getAvailableBiometricModules(it, biometricAuthRequest.provider)
             }
         } else {

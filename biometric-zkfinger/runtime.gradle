@@ -23,6 +23,7 @@ ext.registerZkFingerRuntime = { File checkout, File sdk, String defaultMode = 'f
     }
     def verify = tasks.register('verifyZkFingerRuntime') {
         group = 'verification'
+        inputs.property('zkFingerRuntime', mode)
         doLast {
             if (mode == 'fork16k') logger.warn('ZKFinger ARM64 uses the unofficial 16 KiB runtime without GNU RELRO.')
             def hashes = pins.values().toSet().collectEntries { file ->

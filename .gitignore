@@ -11,7 +11,7 @@
 /build
 **/build/
 /.gradle-home/
-/.kotlin/
+**/.kotlin/
 __pycache__/
 /captures
 .externalNativeBuild

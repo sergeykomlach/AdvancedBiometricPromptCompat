@@ -19,8 +19,27 @@ object BehaviorAccount {
 internal class BehaviorCaptureData(
     val account: String?,
     val source: BehaviorSource,
-    val samples: List<BehaviorSample>
-)
+    val step: BehaviorMatcher.EnrollmentStep,
+    // Only the submission, not a retained reference, belongs to the current token's clock.
+    val submitted: BehaviorSample?
+) {
+    constructor(account: String?, source: BehaviorSource, samples: List<BehaviorSample>) :
+        this(account, source, BehaviorMatcher.EnrollmentStep(samples), samples.lastOrNull())
+
+    val samples get() = step.samples
+    val practiceSample get() = step.practiceSample
+}
+
+internal fun BehaviorModelRegistry.advanceEnrollment(
+    previous: BehaviorMatcher.EnrollmentStep, next: BehaviorSample,
+    source: BehaviorSource, requested: EnrollmentPolicy
+): BehaviorMatcher.EnrollmentStep? {
+    // Decide once at the third capture. A later install must not strand an in-progress
+    // practice session. The store rechecks any changed selection before committing.
+    val useLegacy = requested == EnrollmentPolicy.EXTENDED && previous.additionalSamplesRequired == 0 &&
+        previous.samples.size == BehaviorMatcher.REQUIRED - 1 && policy(source, next) != null
+    return previous.advance(next, source, if (useLegacy) EnrollmentPolicy.ADAPTIVE else requested)
+}
 
 internal object BehaviorCaptureSessionRegistry {
     private val random = SecureRandom()
@@ -42,8 +61,8 @@ internal object BehaviorCaptureSessionRegistry {
 
     fun seal(token: BehaviorCaptureSessionToken, sample: BehaviorSample,
         enrollment: Boolean, nowMs: Long, account: String?, source: BehaviorSource,
-        previous: List<BehaviorSample>): Boolean {
-        if (!enrollment && previous.isNotEmpty() || previous.size >= BehaviorMatcher.REQUIRED) return false
+        previous: BehaviorMatcher.EnrollmentStep, policy: EnrollmentPolicy = EnrollmentPolicy.STANDARD): Boolean {
+        if (!enrollment && previous.samples.isNotEmpty() || previous.samples.size >= BehaviorMatcher.REQUIRED) return false
         val normalized = sample.normalizedForMode()
         if (!normalized.hasValidStructure() || !normalized.hasRequiredDataForMode() ||
             normalized.qualityIssue(source) != BehaviorQualityIssue.NONE) return false
@@ -51,16 +70,25 @@ internal object BehaviorCaptureSessionRegistry {
             keyDownTimesMs = java.util.Collections.unmodifiableList(ArrayList(normalized.keyDownTimesMs)),
             keyUpTimesMs = java.util.Collections.unmodifiableList(ArrayList(normalized.keyUpTimesMs)),
             strokePoints = java.util.Collections.unmodifiableList(ArrayList(normalized.strokePoints)))
-        val samples = previous + snapshot
-        if (!BehaviorMatcher.consistent(samples, source)) return false
+        val step = if (enrollment) {
+            BehaviorModels.registry.advanceEnrollment(previous, snapshot, source, policy) ?: return false
+        } else {
+            if (previous.practiceSample != null || !BehaviorMatcher.consistent(listOf(snapshot), source)) return false
+            BehaviorMatcher.EnrollmentStep(listOf(snapshot))
+        }
         return synchronized(this) {
             val capture = activeSessions[token.nonce] ?: return@synchronized false
             if (capture.token != token || capture.data != null ||
                 decision(token, nowMs, MAX_CAPTURE_DURATION_MS) != BehaviorCaptureSessionDecision.ACTIVE) return@synchronized false
-            capture.data = BehaviorCaptureData(account, source, samples)
+            capture.data = BehaviorCaptureData(account, source, step, snapshot)
             capture.enrollment = enrollment
             true
         }
+    }
+
+    @Synchronized fun isCompleteEnrollment(token: BehaviorCaptureSessionToken): Boolean {
+        val capture = activeSessions[token.nonce] ?: return false
+        return capture.token == token && capture.enrollment && capture.data?.samples?.size == BehaviorMatcher.REQUIRED
     }
 
     fun consumeSample(nonce: Long, nowMs: Long, enrollment: Boolean): BehaviorSample? =
@@ -102,9 +130,10 @@ internal object BehaviorCaptureSessionRegistry {
 /** Only this opaque handle crosses the core prompt/provider extras boundary. */
 internal fun sealBehaviorExtras(existing: Bundle?, sample: BehaviorSample, enroll: Boolean,
     token: BehaviorCaptureSessionToken, nowMs: Long, source: BehaviorSource = BehaviorSource.RAW,
-    previous: List<BehaviorSample> = emptyList()): Bundle? {
+    previous: BehaviorMatcher.EnrollmentStep = BehaviorMatcher.EnrollmentStep(emptyList()),
+    policy: EnrollmentPolicy = EnrollmentPolicy.STANDARD): Bundle? {
     if (!BehaviorCaptureSessionRegistry.seal(token, sample, enroll, nowMs, BehaviorAccount.read(existing),
-            source, previous)) return null
+            source, previous, policy)) return null
     return Bundle(existing ?: Bundle()).apply {
         clearBehaviorInput(this)
         putLong(EXTRA_BEHAVIOR_SESSION_NONCE, token.nonce)

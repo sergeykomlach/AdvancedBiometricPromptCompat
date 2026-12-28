@@ -2,8 +2,8 @@ package dev.skomlach.biometric.compat.engine.internal.behavior
 
 import android.os.Bundle
 import android.view.ViewGroup
-import dev.skomlach.biometric.compat.BehaviorAuthMode
 import dev.skomlach.biometric.compat.BiometricPromptCompat
+import dev.skomlach.biometric.compat.acquirePassiveBehaviorCapture
 
 /**
  * Capture in caller-owned views with caller-owned submit/restart actions and no library window.
@@ -16,9 +16,33 @@ class BehaviorCaptureBinding(
     private val onReady: (Bundle) -> Unit,
     private val onError: (CharSequence) -> Unit = {}
 ) : AutoCloseable {
-    private var originalAuthMode: BehaviorAuthMode? = null
+    private var passiveCapture: AutoCloseable? = null
     private var controller: BehaviorCaptureController? = null
     private var closed = false
+    private var enrollmentPolicy = EnrollmentPolicy.STANDARD
+
+    /**
+     * Call before start for typing enrollment. An unstable ten-key hardware rhythm may
+     * request one additional valid capture. The stored profile still contains three samples.
+     */
+    fun enableAdaptiveEnrollment(): BehaviorCaptureBinding = selectEnrollment(EnrollmentPolicy.ADAPTIVE)
+
+    /**
+     * Opt in before start. A slow, unsettled physical keyboard profile may need six
+     * valid attempts in total. With a hardware model the four-attempt policy applies.
+     * Only the three selected references are saved.
+     */
+    fun enableExtendedAdaptiveEnrollment(): BehaviorCaptureBinding = selectEnrollment(EnrollmentPolicy.EXTENDED)
+
+    private fun selectEnrollment(policy: EnrollmentPolicy): BehaviorCaptureBinding = apply {
+        check(!closed && controller == null && enroll && mode == BehaviorMode.TYPING)
+        enrollmentPolicy = policy
+    }
+
+    /** Read from onInputReady to announce remaining practice attempts separately from errors. */
+    val additionalSamplesRequired: Int get() = controller?.additionalSamplesRequired ?: 0
+
+    val needsAdditionalSample: Boolean get() = additionalSamplesRequired > 0
 
     /** Without a key surface, typing requires a physical keyboard. */
     fun start() = start(null)
@@ -39,16 +63,15 @@ class BehaviorCaptureBinding(
             onReady = { builder.getExtras()?.let(onReady) }, onInputError = onError)
         controller = capture
         try {
-            originalAuthMode = builder.getBehaviorAuthMode()
-            builder.setBehaviorAuthMode(BehaviorAuthMode.PASSIVE)
-            capture.installConsumer(mode, keyboardContainer, onInputReady)
+            passiveCapture = builder.acquirePassiveBehaviorCapture()
+            capture.installConsumer(mode, keyboardContainer, enrollmentPolicy, onInputReady)
         } catch (error: Exception) {
             close()
             throw error
         }
     }
 
-    /** Enrollment submits three independent captures. Clear the host's field between accepted steps. */
+    /** Current number of retained captures. Clear the host field between accepted steps. */
     val collectedSamples: Int get() = controller?.collectedSamples ?: 0
 
     /** True if already complete on return. With startAsync, use onReady for the final result. */
@@ -58,10 +81,12 @@ class BehaviorCaptureBinding(
     override fun close() {
         if (closed) return
         closed = true
-        controller?.dispose()
-        controller = null
-        originalAuthMode?.let {
-            if (builder.getBehaviorAuthMode() == BehaviorAuthMode.PASSIVE) builder.setBehaviorAuthMode(it)
+        try {
+            controller?.dispose()
+        } finally {
+            controller = null
+            passiveCapture?.close()
+            passiveCapture = null
         }
     }
 }

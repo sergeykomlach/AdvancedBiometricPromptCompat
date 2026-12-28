@@ -1,6 +1,6 @@
 {
   "name": "react-native-advanced-biometric-prompt",
-  "version": "0.1.0",
+  "version": "0.1.0-rc.1",
   "description": "Typed Android biometric authentication for React Native using AdvancedBiometricPromptCompat",
   "repository": {
     "type": "git",
@@ -13,6 +13,7 @@
   "files": [
     "src",
     "android/build.gradle",
+    "android/biometric.gradle",
     "android/src",
     "react-native.config.js",
     "README.md",

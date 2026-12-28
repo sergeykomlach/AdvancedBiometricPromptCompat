@@ -110,6 +110,24 @@ class BiometricBridge {
     fun call(host: Activity?, method: String, options: Map<*, *>, reply: (Map<String, Any>) -> Unit) {
         if (closed) return reply(status("detached"))
         if (method == "cancel") return pending.cancel(reply)
+        if (method == "takeChallengeEvidence" || method == "takeContinuousEvidence") {
+            if (options.isNotEmpty()) return reply(status("invalidRequest"))
+            if (host !is ComponentActivity || host !is BehaviorEvidenceHost) return reply(status("unsupportedHost"))
+            val ticket = pending.begin(reply) ?: return reply(status("busy"))
+            val launcher = CompatAuthenticationLauncher {}
+            val result = try {
+                if (!launcher.canLaunch(host)) status("hostUnavailable") else {
+                    val continuous = method == "takeContinuousEvidence"
+                    val evidence = behaviorPayload(host.takeBehaviorEvidence(continuous), continuous)
+                    if (launcher.canLaunch(host)) evidence else status("hostUnavailable")
+                }
+            } catch (_: RuntimeException) {
+                status("error")
+            } finally {
+                launcher.dispose()
+            }
+            return ticket.finish(result)
+        }
         val setup = method == "setup" || method == "setupAuthorized"
         if (!setup && method != "authenticate" && method != "capabilities") {
             return reply(status("invalidRequest"))

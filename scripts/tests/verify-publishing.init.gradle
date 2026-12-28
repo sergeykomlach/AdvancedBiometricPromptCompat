@@ -52,7 +52,7 @@ gradle.projectsEvaluated {
     def verifyPlan = root.tasks.register('verifyPublishingPlan') {
         doLast {
             def failures = []
-            assert published.size() == 10 && published.every { it.plugins.hasPlugin('com.android.library') }
+            assert published.size() == 11 && published.every { it.plugins.hasPlugin('com.android.library') }
             assert root.ext.releaseModuleNames.toSet() == fixture.ALL_MODULES
             def credentialCheck = root.tasks.getByName('verifyReleasePublishingCredentials')
             def candidateCheck = root.tasks.getByName('verifyReleaseCandidate')
@@ -99,9 +99,11 @@ gradle.projectsEvaluated {
                     if (uploads != expectedUploads) failures += "${name}: unexpected release plan $uploads"
                 }
             }
-            def behaviorPublish = root.project(':biometric-custom-behavior').tasks.getByName('publish')
-            if (closureOf(behaviorPublish).any { it instanceof PublishToMavenRepository }) {
-                failures += 'Generic publish selector includes Behavior upload'
+            (root.subprojects - published).each { project ->
+                def aggregate = project.tasks.findByName('publish')
+                if (aggregate && closureOf(aggregate).any { it instanceof PublishToMavenRepository }) {
+                    failures += "Generic publish selector includes ${project.path} upload"
+                }
             }
             if (!failures.isEmpty()) throw new GradleException(failures.join('\n'))
             println "Publishing plan passed for ${published.size()} modules."

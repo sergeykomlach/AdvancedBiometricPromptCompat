@@ -19,6 +19,7 @@ class MavenConsumerFixture {
             'biometric-compose': ['biometric-ktx'], 'biometric-bridge': ['biometric-ktx'],
             'biometric-custom-face-tf': ['common', 'biometric'],
             'biometric-custom-voice': ['common', 'biometric'],
+            'biometric-custom-behavior': ['common', 'biometric'],
             'biometric-sherpa-onnx': ['common', 'biometric'],
             'biometric-zkfinger': ['common', 'biometric']
     ].asImmutable()

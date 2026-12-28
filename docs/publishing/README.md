@@ -7,8 +7,8 @@ For 2.4.rc-56, the project owner confirmed permission to distribute the bundled
 [GSMArena snapshot and Huawei LocalAuthentication 1.0.1](third-party-licenses.md) via Maven Central.
 
 Reconfirm distribution rights before publishing 2.4.rc-57.
-The coordinator uploads ten selected libraries, including `biometric-compose` and
-`biometric-bridge`, then runs exactly one
+The coordinator uploads 11 selected libraries, including `biometric-compose`,
+`biometric-bridge` and `biometric-custom-behavior`, then runs exactly one
 `:common:postRelease` request. The transfer depends on all uploads succeeding, including when
 Gradle runs with `--continue`. There are no deployment finalizers. A failed upload leaves remote
 staging state for operator inspection; there is no automatic cleanup or rollback.
@@ -16,7 +16,8 @@ staging state for operator inspection; there is no automatic cleanup or rollback
 - `:uploadReleaseArtifacts` uploads the batch without transferring it.
 - `:module:publish` uploads only that module; it does not transfer the namespace.
 - `:common:postRelease` also depends on the complete upload batch; it is not a transfer-only shortcut.
-- Generic `publish` excludes experimental `biometric-custom-behavior`, `app` and `compose-demo`. Explicit low-level
+- Behavior stays [experimental and supplemental](../security/behavior-production-security.md).
+- Generic `publish` excludes `app`, `app-compose` and `compose-demo`. Explicit low-level
   publishing tasks are not a supported release workflow and can bypass the coordinator.
 - `biometric-custom-voice` is part of the standard release module set.
 - Do not run concurrent releases for the same Sonatype namespace. The staging API operates on
@@ -129,7 +130,7 @@ For the complete publishing contract (broader than normal local verification):
 pwsh -NoProfile -File scripts/tests/verify-publishing-coordinator.ps1
 ```
 
-The first checks the ten publication models, documentation JAR contents, signing inputs
+The first checks the 11 publication models, documentation JAR contents, signing inputs
 and dependency graph. It rejects remote upload/transfer tasks before execution. It does not execute
 signing, assemble AARs, or verify credentials.
 Run `verifyPublishingPlan` with the same init script to check the task graph, upload preflight and
@@ -137,9 +138,30 @@ archive settings without generating Dokka output.
 
 The second applies the production coordinator to an isolated Gradle fixture with fake uploads and
 transfer. It verifies complete/generic releases, failed upload with `--continue`, module-only upload,
-and exclusion of Behavior. It makes no network calls and uses no repository credentials.
+inclusion of Behavior and exclusion of the demo. It uses no network or repository credentials.
 All fixture scenarios enable configuration-on-demand and parallel execution, with the transfer
 task registered after the coordinator to exercise production's registration order.
+
+## Mobile package checks
+
+The Flutter and React Native packages ship a generated Gradle script. After changing
+the Android version or `bindings/android`, run `python scripts/sync-mobile-bindings.py`
+and review both generated files. Keep the demo version pins and both lockfiles current.
+Check package contents locally before any public release.
+
+```powershell
+python scripts/sync-mobile-bindings.py --check
+.\gradlew.bat -p scripts/tests/binding-fixture verifyBinding --offline --console=plain
+.\gradlew.bat -p scripts/tests/binding-fixture verifyBinding -PadvancedBiometricVersion=fixture -PlocalBridge --offline --console=plain
+Push-Location bindings/flutter
+try { dart pub publish --dry-run } finally { Pop-Location }
+Push-Location bindings/react-native
+try { npm pack --dry-run --ignore-scripts } finally { Pop-Location }
+```
+
+Both archives must include `android/biometric.gradle` and the native entry point.
+Verify the Maven artifacts are publicly resolvable before releasing the plugins.
+Use the npm `next` tag for a prerelease. Neither package carries SDK binaries.
 
 ## Maven artifact consumer (explicit release validation)
 
@@ -155,7 +177,7 @@ sources and Dokka JARs without signing or uploading:
 .\gradlew.bat -I scripts/tests/stage-maven-consumer.init.gradle stageMavenConsumerRepository --no-configure-on-demand --console=plain
 ```
 
-This verifies the ten POM dependency sets, matching versions, documentation/source JAR contents,
+This verifies the 11 POM dependency sets, matching versions, documentation/source JAR contents,
 the core Parcelize runtime dependency, pinned FaceTF and Soter payloads and notices, and absence of
 vendor SDK classes or native payloads in the corresponding AARs.
 It reports a new `build/maven-consumer/<version>/candidate-<id>` directory only after validating
@@ -174,7 +196,7 @@ to the version in that candidate.
 ```
 
 The KTX-only variant must compile core API usage and a real KTX extension through its transitive POM.
-The SDK-absent variant adds all four selected software providers without their vendor runtimes.
+The SDK-absent variant adds all five selected software providers without their vendor runtimes.
 The Compose-only and bridge-only variants must each export KTX to the app independently.
 All checks assert the exact set of resolved Maven modules and versions.
 

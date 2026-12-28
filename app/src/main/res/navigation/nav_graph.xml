@@ -34,6 +34,8 @@
                 app:destination="@id/SecondFragment" />
         <action android:id="@+id/action_FirstFragment_to_SignatureSystemFragment"
             app:destination="@id/SignatureSystemFragment" />
+        <action android:id="@+id/action_FirstFragment_to_CredentialDemoFragment"
+            app:destination="@id/CredentialDemoFragment" />
     </fragment>
     <fragment
             android:id="@+id/SecondFragment"
@@ -48,4 +50,7 @@
     <fragment android:id="@+id/SignatureSystemFragment"
         android:name="dev.skomlach.biometric.app.signature.SignatureSystemFragment"
         android:label="@string/signature_system_title" tools:layout="@layout/fragment_signature_system" />
+    <fragment android:id="@+id/CredentialDemoFragment"
+        android:name="dev.skomlach.biometric.app.credential.CredentialDemoFragment"
+        android:label="@string/credential_demo_title" tools:layout="@layout/fragment_credential_demo" />
 </navigation>

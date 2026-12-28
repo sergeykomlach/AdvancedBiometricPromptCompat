@@ -229,6 +229,7 @@ class BehaviorCaptureControllerTest {
         val submit = views().filterIsInstance<Button>().first { it.text.toString() == "Verify" }
         fun draw(count: Int) {
             touch(pad, MotionEvent.ACTION_DOWN)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100))
             val now = SystemClock.uptimeMillis()
             val move = motion(MotionEvent.ACTION_MOVE)
             try {
@@ -465,6 +466,39 @@ class BehaviorCaptureControllerTest {
         assertEquals(listOf(0, 1, 2), steps)
         assertEquals(1, readyCount)
         assertEquals("abcde", input.text.toString())
+    }
+
+    @Test fun asyncPracticeIsAnnouncedWhenInputIsReadyAndRestartRetiresTheFourthSubmission() {
+        val pending = ArrayDeque<Runnable>()
+        val input = EditText(context)
+        context.setContentView(input)
+        context.connectInput(KEYBOARD, InputDevice.SOURCE_KEYBOARD, InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+        builder.setBehaviorTypingView(input)
+        builder.setExtras(Bundle().apply { putString(BehaviorAccount.EXTRA_ID, "owner") })
+        val steps = mutableListOf<Pair<Int, Boolean>>()
+        controller = BehaviorCaptureController(input, builder, true,
+            dispatchBackground = pending::addLast, dispatchMain = Runnable::run) { readyCount++ }
+        controller.installConsumer(BehaviorMode.TYPING, null, EnrollmentPolicy.ADAPTIVE) {
+            steps += controller.collectedSamples to controller.needsAdditionalSample
+            input.text.clear()
+        }
+        repeat(4) { step ->
+            pending.removeFirst().run()
+            repeat(10) { i ->
+                input.typePhysicalKey(i, step.toLong())
+                if (step >= 2) ShadowSystemClock.advanceBy(Duration.ofMillis(170))
+            }
+            assertFalse(controller.submitConsumer())
+            if (step < 3) pending.removeFirst().run()
+        }
+        assertEquals(listOf(0 to false, 1 to false, 2 to false, 2 to true), steps)
+        controller.restartConsumer()
+        pending.removeFirst().run()
+        assertEquals(0, readyCount)
+        assertEquals(4, steps.size)
+        pending.removeFirst().run()
+        assertEquals(0 to false, steps.last())
+        assertFalse(builder.getExtras()!!.containsKey(EXTRA_BEHAVIOR_SESSION_NONCE))
     }
 
     @Test fun changingVerificationModeDiscardsPartialInputAndItsDevice() {

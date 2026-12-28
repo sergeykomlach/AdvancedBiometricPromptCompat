@@ -1,15 +1,28 @@
 # Advanced biometric prompt for Flutter
 
-Android preview. Install from a checkout and follow [Android setup](https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/bindings/README.md).
-Use a matching Maven build containing `biometric-bridge`. The example uses
-`FlutterFragmentActivity` with Flutter's platform theme. AGP 9 uses built-in
-Kotlin by default. Older builds must supply the Kotlin Android plugin.
+Android only. Use `FlutterFragmentActivity` with Flutter's platform theme.
+AGP 9 uses built-in Kotlin by default. Older builds must supply the Kotlin Android plugin.
+
+For local testing use the path dependency below. Once available on pub.dev,
+replace the path entry with `advanced_biometric_prompt: 0.1.0-rc.1`.
 
 ```yaml
 dependencies:
   advanced_biometric_prompt:
     path: ../AdvancedBiometricPromptCompat/bindings/flutter
 ```
+
+Android API 24+, Java 17 and compile SDK 36.1 are required. Configure `google()`
+and `mavenCentral()`. The package automatically resolves
+`dev.skomlach:biometric-bridge:2.4.rc-57`. Until the Maven release, use
+[local Android artifacts](https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/bindings/README.md#resolving-android-libraries).
+
+All optional providers are off by default. For the software face example add
+`advancedBiometricProviders=face` to `android/gradle.properties` and rebuild.
+Other keys are `voice`, `behavior` (experimental, supplemental only), `sherpa`
+and `zkfinger`. Combine keys with commas. The last two require separate vendor
+runtimes. See [provider setup](https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/bindings/README.md#optional-android-providers).
+Set `advancedBiometricVersion` only to override the default for all Android artifacts.
 
 ```kotlin
 import io.flutter.embedding.android.FlutterFragmentActivity

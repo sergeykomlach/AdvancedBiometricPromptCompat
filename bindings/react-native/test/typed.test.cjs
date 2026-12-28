@@ -9,6 +9,21 @@ require.cache[native] = {exports: {default: {call(method, options) {
 }}}};
 const {biometrics, BiometricType, BiometricProviderType} = require('../build/js/index.js');
 
+test('evidence cannot be promoted to authentication or supplied by JS', async () => {
+  const {BehaviorVerdict} = require('../build/js/index.js');
+  result = {status: 'evidence', verdict: 'REJECTED', risk: 'LOW'};
+  assert.equal((await biometrics.takeContinuousEvidence()).verdict, BehaviorVerdict.rejected);
+  assert.deepEqual(calls.pop(), {method: 'takeContinuousEvidence', options: {}});
+  result.quality = 'NONE';
+  await assert.rejects(biometrics.takeContinuousEvidence());
+  assert.equal((await biometrics.takeChallengeEvidence()).quality, 'NONE');
+  result.verdict = 'SUCCESS';
+  await assert.rejects(biometrics.takeChallengeEvidence());
+  result = {status: 'unavailable'};
+  assert.equal(await biometrics.takeContinuousEvidence(), null);
+  calls.length = 0;
+});
+
 test('success and enrollment are distinct, defaults and approval stay native', async () => {
   result = {status: 'success', factors: [{type: 'BIOMETRIC_FACE'}]};
   assert.deepEqual(await biometrics.authenticate(), result);

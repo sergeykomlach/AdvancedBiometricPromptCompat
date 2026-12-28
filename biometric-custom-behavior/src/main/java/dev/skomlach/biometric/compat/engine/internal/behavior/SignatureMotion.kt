@@ -1,6 +1,7 @@
 package dev.skomlach.biometric.compat.engine.internal.behavior
 
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -71,6 +72,7 @@ internal object MultiStrokeSignatureMatcher {
     private const val MIN_LIFT_MS = 40L
     private const val MAX_LOG_DURATION_DIFFERENCE = 0.16
     private const val MAX_RELATIVE_SIZE_DIFFERENCE = 0.05
+    private const val MAX_LOCAL_STROKES = 16
 
     fun corroborates(
         references: List<BehaviorSample>,
@@ -88,28 +90,95 @@ internal object MultiStrokeSignatureMatcher {
         val target = contact(probe.strokePoints, finger) ?: return false
         if (target.longestPause < MIN_LIFT_MS) return false
         var support = 0
+        var stylusSupport = 0
+        val localCandidates = mutableListOf<BehaviorSample>()
         val costs = references.mapIndexed { i, sample ->
             val ref = contact(sample.strokePoints, finger) ?: return false
             val durationDifference = abs(ln(ref.motion.durationMs / target.motion.durationMs))
             // Count even small differences in the cost. Large relative changes cannot cast a vote.
             val sizeDifference = abs(ref.size - target.size)
             val compatibleSize = !finger || sizeDifference <= MAX_RELATIVE_SIZE_DIFFERENCE * max(ref.size, target.size)
+            val velocity = ref.motion.distanceTo(target.motion)
+            val pressure = abs(ref.pressure - target.pressure)
+            val pause = abs(ref.pauseFraction - target.pauseFraction)
             val cost = (1.0 - shapes[i]) +
-                0.40 * ref.motion.distanceTo(target.motion) +
+                0.40 * velocity +
                 0.22 * durationDifference +
-                0.30 * abs(ref.pressure - target.pressure) +
+                0.30 * pressure +
                 0.025 * abs(ref.lifts - target.lifts) +
-                0.20 * abs(ref.pauseFraction - target.pauseFraction) + sizeDifference
+                0.20 * pause + sizeDifference
             if (ref.lifts == target.lifts && ref.longestPause >= MIN_LIFT_MS &&
                 durationDifference <= MAX_LOG_DURATION_DIFFERENCE &&
-                compatibleSize && cost <= MAX_SUPPORT_COST
+                compatibleSize
             ) {
-                support++
+                if (cost <= MAX_SUPPORT_COST) support++
+                if (source == BehaviorSource.STYLUS && pressure <= 0.08 && pause <= 0.05) {
+                    if (cost <= MAX_SUPPORT_COST && velocity <= 0.31) stylusSupport++
+                    if (references.size == BehaviorMatcher.REQUIRED && target.lifts < MAX_LOCAL_STROKES &&
+                        velocity <= 0.35 && cost <= 0.40
+                    ) localCandidates += sample
+                }
             }
             cost
         }.sorted()
         // Rank whole comparisons so different references cannot independently win each feature.
-        return support >= 2 && (3 * costs[0] + 2 * costs[1] + costs[2]) / 6 <= MAX_COST
+        val limit = if (references.size == BehaviorMatcher.REQUIRED && stylusSupport >= 2)
+            MAX_SUPPORT_COST else MAX_COST
+        if (support >= 2 && (3 * costs[0] + 2 * costs[1] + costs[2]) / 6 <= limit) return true
+        if (localCandidates.size < 2) return false
+        val targetStrokes = strokes(probe) ?: return false
+        var votes = 0
+        for (reference in localCandidates) {
+            val enrolled = strokes(reference) ?: continue
+            if (aligned(enrolled, targetStrokes)) votes++
+            if (votes >= 2) return true
+        }
+        return false
+    }
+
+    private class Ink(val x: Float, val y: Float, val pressure: Float, val speed: Double)
+
+    // Normalize once for the entire signature so moving or resizing a single stroke
+    // stays visible. Only resample within a pen-down run, never across an air gap.
+    private fun strokes(sample: BehaviorSample): List<List<Ink>>? {
+        val points = BehaviorScorer.normalize(sample.strokePoints)
+        if (points.isEmpty() || points.any { it.pressure == null || it.pressure !in 0f..1f }) return null
+        val result = mutableListOf<List<Ink>>()
+        var start = 0
+        for (end in 1..points.size) {
+            if (end < points.size && points[end].strokeId == points[start].strokeId) continue
+            val path = BehaviorScorer.resampleByPathLength(points.subList(start, end), 16)
+            if (path.isEmpty()) return null
+            result += path.mapIndexed { i, point ->
+                val pressure = point.pressure ?: return null
+                val index = max(1, i)
+                val b = path[index]
+                val a = path[index - 1]
+                val elapsed = b.timestampMs - a.timestampMs
+                if (elapsed <= 0) return null
+                val distance = hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble())
+                Ink(point.x, point.y, pressure, distance * 1_000_000.0 / elapsed)
+            }
+            start = end
+        }
+        return result
+    }
+
+    private fun aligned(enrolled: List<List<Ink>>, probe: List<List<Ink>>): Boolean {
+        if (enrolled.size != probe.size || enrolled.size < 2) return false
+        var sum = 0.0
+        for (i in enrolled.indices) {
+            val cost = BehaviorScorer.dynamicTimeWarpingDistance(enrolled[i], probe[i], window = 3) { a, b ->
+                val x = (a.x - b.x).toDouble()
+                val y = (a.y - b.y).toDouble()
+                val speed = abs(a.speed - b.speed) / (0.5 + a.speed + b.speed)
+                val pressure = abs(a.pressure - b.pressure)
+                hypot(x, y) + 0.10 * speed + 0.25 * pressure
+            }
+            if (cost > 0.22) return false
+            sum += cost
+        }
+        return sum / enrolled.size <= 0.12
     }
 
     private class Contact(

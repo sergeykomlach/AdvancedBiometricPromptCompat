@@ -42,6 +42,7 @@ buildscript {
             libArtifactId_common, libArtifactId_biometric_api, libArtifactId_biometric,
             libArtifactId_biometric_ktx, 'biometric-compose', 'biometric-bridge',
             libArtifactId_biometric_custom_face_tf, libArtifactId_biometric_custom_voice,
+            libArtifactId_biometric_custom_behavior,
             libArtifactId_biometric_sherpa_onnx, libArtifactId_biometric_zkfinger
     ].asImmutable()
 

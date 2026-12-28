@@ -12,13 +12,13 @@ internal class BridgeRequest private constructor(
     private val strength: BiometricStrength,
     private val confirmationRequired: Boolean,
     private val voicePhrase: String?,
-    private val behaviorMode: BehaviorAuthMode,
+    val behaviorMode: BehaviorAuthMode?,
     private val fallbacks: List<BiometricFallbackOption>
 ) {
     fun applyTo(builder: BiometricPromptCompat.Builder) {
         builder.setMinStrength(strength)
             .setConfirmationRequired(confirmationRequired)
-            .setBehaviorAuthMode(behaviorMode)
+        behaviorMode?.let(builder::setBehaviorAuthMode)
         voicePhrase?.let { builder.setVoicePhrase(it) }
         if (fallbacks.isNotEmpty()) builder.setFallbackOptions(*fallbacks.toTypedArray())
     }
@@ -50,7 +50,7 @@ internal class BridgeRequest private constructor(
                 allowDeviceCredentialsFallback = allowCredential
             )
             return BridgeRequest(data, strength, flag("confirmationRequired"), text("voicePhrase"),
-                choice<BehaviorAuthMode>(text("behaviorMode")) ?: BehaviorAuthMode.EXPLICIT, fallbacks)
+                choice<BehaviorAuthMode>(text("behaviorMode")), fallbacks)
         }
 
         private fun label(value: Any?): String {

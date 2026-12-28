@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Only load the managed verifier. The legacy spreadsheet and image codecs
+         are not used to read files or decode input in this benchmark. -->
+    <PackageDownload Include="SigStat" Version="[0.2.5]" />
+    <Reference Include="SigStat.Common" HintPath="$(NuGetPackageRoot)sigstat/0.2.5/lib/netstandard2.0/SigStat.Common.dll" />
+    <PackageReference Include="Accord.Math" Version="3.8.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>

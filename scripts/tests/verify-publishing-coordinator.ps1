@@ -44,9 +44,11 @@ Test-PublishingScenario -Task publish -FailureReason $missingCandidate
 Test-PublishingScenario -Task publishRelease -ExtraArgs '--continue' -FailureReason $missingCandidate
 Test-PublishingScenario -Task ':alpha:publish' -FailureReason $missingCandidate
 Test-PublishingScenario -Task publishRelease -ExtraArgs '--continue',$candidateArg,'-PrejectCandidate' -FailureReason 'Fixture candidate mismatch'
-Test-PublishingScenario -Task publish -ExtraArgs $candidateArg -Uploads alpha,common -Transfer $true
-Test-PublishingScenario -Task publishRelease -ExtraArgs $candidateArg -Uploads alpha,common -Transfer $true
-Test-PublishingScenario -Task publish -ExtraArgs '--continue',$candidateArg,'-PfailModule=alpha' -Uploads alpha,common -FailureReason 'Intentional upload failure'
+$batch = @('alpha', 'common', 'biometric-custom-behavior')
+Test-PublishingScenario -Task publish -ExtraArgs $candidateArg -Uploads $batch -Transfer $true
+Test-PublishingScenario -Task publishRelease -ExtraArgs $candidateArg -Uploads $batch -Transfer $true
+Test-PublishingScenario -Task publish -ExtraArgs '--continue',$candidateArg,'-PfailModule=alpha' -Uploads $batch -FailureReason 'Intentional upload failure'
 Test-PublishingScenario -Task ':alpha:publish' -ExtraArgs $candidateArg -Uploads alpha
-Test-PublishingScenario -Task ':biometric-custom-behavior:publish'
+Test-PublishingScenario -Task ':biometric-custom-behavior:publish' -ExtraArgs $candidateArg -Uploads biometric-custom-behavior
+Test-PublishingScenario -Task ':app:publish'
 Test-PublishingScenario -Task ':verifyPublishingCredentialResolution'

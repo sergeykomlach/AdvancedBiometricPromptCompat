@@ -1,0 +1,17 @@
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+
+android {
+    namespace 'dev.skomlach.biometric.behavior.litert'
+    defaultConfig { minSdkVersion minSDK }
+    compileOptions {
+        sourceCompatibility javaVersion
+        targetCompatibility javaVersion
+    }
+    kotlinOptions { jvmTarget = javaVersion.toString() }
+}
+
+dependencies {
+    api project(':biometric-custom-behavior')
+    implementation libs.litert
+}

@@ -21,7 +21,7 @@ void main() {
         calls.add(call);
         if (call.method == 'toggle') return toggle.future;
         if (call.method == 'prepare') {
-          if (preparing != null) await preparing!.future;
+          if (preparing != null) await preparing.future;
           if (nativeCrypto) return null;
           return {
             'api': BiometricApi.auto,

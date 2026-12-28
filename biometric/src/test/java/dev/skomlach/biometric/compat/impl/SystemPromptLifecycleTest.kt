@@ -15,6 +15,7 @@ import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.BiometricProviderType
 import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.SelectedBiometricRoute
+import dev.skomlach.biometric.compat.engine.LegacyBiometricAuthenticationListener
 import dev.skomlach.biometric.compat.impl.dialogs.CompatFallbackHostActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,6 +35,8 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.util.ReflectionHelpers
 import java.util.concurrent.Executor
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -71,6 +74,7 @@ class SystemPromptLifecycleTest {
     private val backend = BiometricPromptApi28Impl(builder)
     private val main = shadowOf(Looper.getMainLooper())
     private val results = mutableListOf<String>()
+    private val attempts = mutableListOf<BiometricType>()
     private val sensor get() = checkNotNull(Sensor.current) { "No framework prompt, results=$results" }
 
     @Before
@@ -89,6 +93,11 @@ class SystemPromptLifecycleTest {
             fingerprint, BiometricProviderType.HARDWARE, true, emptyList(), BiometricApi.BIOMETRIC_API
         ))
         backend.authenticate(object : BiometricPromptCompat.AuthenticationCallback() {
+            override fun onAuthAttemptFailed(type: BiometricType) {
+                assertEquals(Looper.getMainLooper(), Looper.myLooper())
+                attempts += type
+            }
+
             override fun onCanceled(canceled: Set<AuthenticationResult>) {
                 results += "canceled:${canceled.single().reason}"
             }
@@ -140,11 +149,135 @@ class SystemPromptLifecycleTest {
     @Test fun mismatchKeepsTheSensorCancelableByTheClient() {
         sensor.callback.onAuthenticationFailed()
         main.idle()
+        assertEquals(listOf(BiometricType.BIOMETRIC_ANY), attempts)
         assertFalse(sensor.signal.isCanceled)
         backend.cancelAuthentication()
         main.idle()
         assertTrue(sensor.signal.isCanceled)
         assertTrue(results.isEmpty())
+    }
+
+    @Test fun workerRetriesReachMainOnlyWhileTheirLegacyAttemptOwnsThePrompt() {
+        val listener = ReflectionHelpers.getField<LegacyBiometricAuthenticationListener>(
+            backend, "sessionLegacyAuthCallback"
+        )
+        val face = BiometricType.BIOMETRIC_FACE
+        fun failOnWorker() {
+            val task = FutureTask {
+                listener.onFailure(AuthenticationResult(face, reason = AuthenticationFailureReason.AUTHENTICATION_FAILED))
+            }
+            Thread(task).start()
+            task.get(5, TimeUnit.SECONDS)
+        }
+        failOnWorker()
+        assertTrue(attempts.isEmpty())
+        main.idle()
+        assertEquals(listOf(face), attempts)
+
+        failOnWorker()
+        backend.pauseAuth()
+        main.idle()
+        backend.startAuth()
+        main.idle()
+        failOnWorker()
+        main.idle()
+        assertEquals(listOf(face), attempts)
+        assertTrue(results.isEmpty())
+        assertFalse(sensor.signal.isCanceled)
+    }
+
+    @Test fun immediateResumeDoesNotDeliverPreviousSensorCancellationToReplacement() {
+        val previous = sensor.signal
+        backend.pauseAuth()
+        backend.startAuth()
+        backend.startAuth()
+        main.idle()
+        assertTrue("Unexpected terminal callbacks: $results", results.isEmpty())
+        assertTrue(previous.isCanceled)
+        assertNotSame(previous, sensor.signal)
+        assertFalse(sensor.signal.isCanceled)
+    }
+
+    @Test fun cancelBeforeResumeRunsCannotStartAnotherSensor() {
+        val previous = sensor.signal
+        backend.pauseAuth()
+        backend.startAuth()
+        backend.cancelAuthentication()
+        main.idle()
+        assertTrue(previous.isCanceled)
+        assertTrue(previous === sensor.signal)
+        assertTrue(results.isEmpty())
+    }
+
+    @Test fun duplicateResumeAndOldCallbacksCannotSettleTheNewSensor() {
+        val old = sensor
+        val previous = old.signal
+        val previousCallback = old.callback
+        backend.pauseAuth()
+        backend.startAuth()
+        backend.startAuth()
+        main.idle()
+        val replacement = sensor.signal
+        assertTrue(previous.isCanceled)
+        assertNotSame(previous, replacement)
+        previousCallback.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Late cancellation")
+        main.idle()
+        assertTrue(results.isEmpty())
+        assertFalse(replacement.isCanceled)
+        backend.cancelAuthentication()
+        assertTrue(replacement.isCanceled)
+    }
+
+    @Test fun cancellationRetiresTheScopeAndLateSuccessCannotAuthorizeNextRequest() {
+        val old = sensor.callback
+        backend.cancelAuthentication()
+        val next = mutableListOf<String>()
+        backend.authenticate(object : BiometricPromptCompat.AuthenticationCallback() {
+            override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
+                super.onSucceeded(confirmed)
+                next += "success"
+            }
+
+            override fun onFailed(canceled: Set<AuthenticationResult>) {
+                next += "failed"
+            }
+        })
+        main.idle()
+        old.onAuthenticationSucceeded(null)
+        main.idle()
+        assertTrue(next.isEmpty())
+        assertFalse(sensor.signal.isCanceled)
+        sensor.callback.onAuthenticationSucceeded(null)
+        main.idle()
+        assertEquals(listOf("success"), next)
+        backend.cancelAuthentication()
+        main.idle()
+        assertFalse(host.get().supportFragmentManager.fragments.any { it is BiometricPromptApi28Impl.SystemPromptScope })
+    }
+
+    @Test fun recreationDoesNotRestoreAnOwnedPromptOrAcceptLateSuccess() {
+        val old = sensor.callback
+        host.recreate()
+        main.idle()
+        old.onAuthenticationSucceeded(null)
+        main.idle()
+        assertFalse(results.contains("success"))
+        assertFalse(host.get().supportFragmentManager.fragments.any { it is BiometricPromptApi28Impl.SystemPromptScope })
+    }
+
+    @Test fun missingNativeCancellationEndsResumeOnceWithoutAttributingItToTheUser() {
+        val previous = sensor.signal
+        previous.setOnCancelListener(null)
+        backend.pauseAuth()
+        backend.startAuth()
+        main.idleFor(4, TimeUnit.SECONDS)
+        assertTrue(results.isEmpty())
+        main.idleFor(1, TimeUnit.SECONDS)
+        assertEquals(listOf("canceled:${AuthenticationFailureReason.CANCELED}"), results)
+        sensor.callback.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Late cancel")
+        main.idle()
+        assertTrue(previous === sensor.signal)
+        assertEquals(listOf("canceled:${AuthenticationFailureReason.CANCELED}"), results)
     }
 
     @Test fun lateErrorFromPausedAttemptCannotReleaseTheReplacement() {

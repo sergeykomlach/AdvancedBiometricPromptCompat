@@ -30,6 +30,9 @@
 - Match the complete error code against the originating manager's contract.
   Never infer cancellation, retry or lockout from a vendor code's suffix.
   Test both the recognized code and an unknown code with the same suffix.
+- Preserve the cause of a terminal result. Test internal timeouts separately
+  from user cancellation. Show permanent lockout only when confirmed,
+  including in shared demo dialogs where hardware errors have multiple causes.
 - A bound service must release its own attempt on terminal failure even if
   a direct caller omits the cancellation signal. Test that a late callback
   cannot stop a replacement request.
@@ -46,6 +49,9 @@
 - Keep the selected capture source bound to the whole authentication request,
   including automatic retries. Test source replacement between attempts and
   allow a fresh request to select its own source.
+- A temporary Behavior input binding must not turn a default builder into an
+  explicit opt-in. Test failed attachment, a second binding, and host mode
+  changes during capture. Apply the host's selection when the owner closes.
 - Preserve the operation ID when retrying lockout maintenance without reliable
   evidence of a reboot. Check newer failures in both lockout stores.
 - Test overlapping hardware keys with per-key and most-recent-press Android
@@ -77,6 +83,22 @@
 
 ## Protected biometric profiles
 
+- For Behavior matcher changes, compare genuine and false matches on the
+  same probes per enrolled profile. Check the model-bound path separately.
+  A lower pooled false match count can hide regressions after a model veto.
+  For longer typing probes or repeated marks, check shifted starts as well
+  as disjoint attempts. Group imitations by target, actual writer and visit
+  before forming sequences. Give both algorithms the same capture budget.
+  Keep other-writer trials in the FAR check even when no genuine attempt
+  reaches the requested length. For enrollment filters, report coverage
+  and retained-profile rates separately. Count genuine misses across the
+  original cohort even when a profile is routed to another factor.
+  For writer comparisons, assign the groups before scoring. Keep the
+  target and its practiced imitators out of the comparison group and
+  report unseen-writer and all-writer false accepts separately.
+- Before requesting another Behavior enrollment sample, check that the
+  retained pair can start a new triple. Test a consistent triple whose
+  final pair is inconsistent on its own.
 - For account-scoped removal by exact tag, read only the selected value
   and verify its owner before deletion. Test an unreadable neighboring
   value separately from an unreadable target and a different owner.

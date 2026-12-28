@@ -13,7 +13,11 @@ import dev.skomlach.common.storage.SharedPreferenceProvider.getProtectedPreferen
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.UUID
 
-class BehaviorTemplateStore internal constructor(preferences: () -> SharedPreferences) {
+class BehaviorTemplateStore internal constructor(
+    private val models: BehaviorModelRegistry,
+    preferences: () -> SharedPreferences
+) {
+    internal constructor(preferences: () -> SharedPreferences) : this(BehaviorModels.registry, preferences)
     constructor() : this({ getProtectedPreferences(STORAGE_NAME) })
 
     private val prefs: SharedPreferences by lazy(preferences)
@@ -31,7 +35,7 @@ class BehaviorTemplateStore internal constructor(preferences: () -> SharedPrefer
     internal fun hasUsableProfile(devices: BehaviorInputDevices): Boolean {
         var found = false
         visitProfiles { _, record ->
-            found = record.account != null && record.source?.let(devices::supports) == true
+            found = record.account != null && record.source?.let(devices::supports) == true && record.usable()
             !found
         }
         return found
@@ -39,14 +43,18 @@ class BehaviorTemplateStore internal constructor(preferences: () -> SharedPrefer
 
     internal fun enrolledSources(accountId: String): Set<BehaviorSource> = buildSet {
         if (BehaviorAccount.validate(accountId) == null) return@buildSet
+        val seen = mutableSetOf<BehaviorSource>()
         visitProfiles { _, record ->
             val source = record.source
             if (record.account != accountId || source == null || source == BehaviorSource.RAW || source.external)
                 return@visitProfiles true
-            if (!add(source)) throw ProtectedStorageUnavailableException("Ambiguous behavior profile")
+            if (!seen.add(source)) throw ProtectedStorageUnavailableException("Ambiguous behavior profile")
+            if (record.usable()) add(source)
             true
         }
     }
+
+    private fun Record.usable() = policy == null || (source != null && models.policy(source, samples.first()) == policy)
 
     fun templateNames(): Collection<String> {
         val ids = prefs.protectedKeys().filter { it.startsWith(TEMPLATE_PREFIX) }
@@ -64,22 +72,31 @@ class BehaviorTemplateStore internal constructor(preferences: () -> SharedPrefer
         }
     }
 
-    private class Record(val account: String?, val source: BehaviorSource?, val samples: List<BehaviorSample>) {
+    private class Record(val account: String?, val source: BehaviorSource?, val samples: List<BehaviorSample>,
+                         val policy: String? = null) {
         fun matches(id: String, input: BehaviorSource, mode: BehaviorMode) =
             account == id && source == input && samples.first().mode == mode
     }
 
     /** Legacy records have no verifiable owner. They remain readable/removable, never matchable. */
-    internal fun references(account: String, source: BehaviorSource, mode: BehaviorMode): List<BehaviorSample> {
-        var result: List<BehaviorSample>? = null
+    internal fun references(account: String, source: BehaviorSource, mode: BehaviorMode): List<BehaviorSample> =
+        profile(account, source, mode)?.samples.orEmpty()
+
+    internal fun verify(account: String, source: BehaviorSource, probe: BehaviorSample): Boolean? {
+        val record = profile(account, source, probe.mode) ?: return null
+        return models.verify(record.policy, source, record.samples, probe)
+    }
+
+    private fun profile(account: String, source: BehaviorSource, mode: BehaviorMode): Record? {
+        var result: Record? = null
         visitProfiles { _, profile ->
             if (profile.matches(account, source, mode)) {
                 if (result != null) throw ProtectedStorageUnavailableException("Ambiguous behavior profile")
-                result = profile.samples
+                result = profile
             }
             true
         }
-        return result.orEmpty()
+        return result
     }
 
     /** Administrative lookup. Call off the UI thread after primary authentication. */
@@ -121,7 +138,7 @@ class BehaviorTemplateStore internal constructor(preferences: () -> SharedPrefer
     }
 
     internal fun save(tag: String?, samples: List<BehaviorSample>, account: String?, source: BehaviorSource?,
-        session: SoftwareBiometricWorkSession): String? = synchronized(SAVE_LOCK) {
+        session: SoftwareBiometricWorkSession, requireUnbound: Boolean = false): String? = synchronized(SAVE_LOCK) {
         if (!session.isActive) return@synchronized null
         require(if (source == null) account == null && samples.size == 1 else
             BehaviorAccount.validate(account) != null && samples.size in BehaviorMatcher.REQUIRED..MAX_TEMPLATES_PER_TAG)
@@ -149,7 +166,12 @@ class BehaviorTemplateStore internal constructor(preferences: () -> SharedPrefer
         val serialized = if (source != null && account != null) {
             // The core owns the staged tag. Never replace a committed record or compete with a pending one.
             require(storageKey !in keys && histories.values.none { it.matches(account, source, normalized.mode) })
-            "v3|$account|${source.name}|${serializeTemplates(batch)}"
+            val policy = models.policy(source, normalized)
+            // A model installed after capture must not receive uncalibrated references.
+            require(!requireUnbound || policy == null) { "Behavior enrollment policy changed" }
+            require(policy == null || batch.size == BehaviorMatcher.REQUIRED)
+            val prefix = if (policy == null) "v3" else "v4|$policy"
+            "$prefix|$account|${source.name}|${serializeTemplates(batch)}"
         } else {
             val existing = histories[storageKey]
             require(existing?.account == null)
@@ -216,7 +238,7 @@ class BehaviorTemplateStore internal constructor(preferences: () -> SharedPrefer
             ?.take(MAX_TAG_LENGTH)
     }
 
-    private fun serializeTemplates(samples: List<BehaviorSample>): String {
+    internal fun serializeTemplates(samples: List<BehaviorSample>): String {
         return listOf(FORMAT_VERSION_V2, samples.joinToString("~") { encode(serializeSample(it)) })
             .joinToString("|")
     }
@@ -243,11 +265,12 @@ class BehaviorTemplateStore internal constructor(preferences: () -> SharedPrefer
     private fun readRecord(raw: String?): Record {
         fun invalid(): Nothing = throw ProtectedStorageUnavailableException("Invalid behavior enrollment record")
         if (raw == null || raw.length > MAX_SERIALIZED_TEMPLATE_CHARS) invalid()
-        if (!raw.startsWith("v3|")) {
+        val versioned = raw.startsWith("v4|")
+        if (!versioned && !raw.startsWith("v3|")) {
             val legacy = deserializeTemplates(raw, null)
             return Record(null, null, legacy.takeIf { it.isNotEmpty() } ?: invalid())
         }
-        val fields = raw.split("|", limit = 4)
+        val fields = (if (versioned) raw.substringAfter('|') else raw).split("|", limit = 4)
         if (fields.size != 4 || !fields[3].startsWith("v2|")) invalid()
         val account = BehaviorAccount.validate(fields[1]) ?: invalid()
         val source = BehaviorSource.entries.firstOrNull { it.name == fields[2] } ?: invalid()
@@ -256,10 +279,13 @@ class BehaviorTemplateStore internal constructor(preferences: () -> SharedPrefer
                 it.mode != samples.first().mode || it.phrase != samples.first().phrase ||
                     it.keyDownTimesMs.size != samples.first().keyDownTimesMs.size
             } || !source.accepts(samples.first().mode)) invalid()
-        return Record(account, source, samples)
+        val policy = if (versioned) fields[0] else null
+        if (policy != null && (samples.size != BehaviorMatcher.REQUIRED ||
+                !BehaviorModelRegistry.validPolicy(policy, source, samples.first()))) invalid()
+        return Record(account, source, samples, policy)
     }
 
-    private fun deserializeTemplates(raw: String, source: BehaviorSource?): List<BehaviorSample> {
+    internal fun deserializeTemplates(raw: String, source: BehaviorSource?): List<BehaviorSample> {
         if (raw.length > MAX_SERIALIZED_TEMPLATE_CHARS) return emptyList()
         val parts = raw.split("|", limit = 2)
         if (parts.size == 2 && parts[0] == FORMAT_VERSION_V2) {

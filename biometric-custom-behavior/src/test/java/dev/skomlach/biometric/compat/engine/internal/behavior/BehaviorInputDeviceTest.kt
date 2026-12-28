@@ -25,6 +25,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.shadows.ShadowInputManager
+import org.robolectric.shadows.ShadowMotionEvent
 import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 
@@ -67,6 +68,50 @@ internal fun EditText.typePhysicalKey(index: Int, delta: Long = 0, flags: Int = 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], manifest = Config.NONE, shadows = [CaptureInputManager::class])
 class BehaviorInputDeviceTest {
+    @Test fun stylusRequiresAdvertisedAxesAndKeepsTheHistoryOfEachPoint() {
+        val context = RuntimeEnvironment.getApplication()
+        val source = InputDevice.SOURCE_STYLUS
+        context.connectInput(SCREEN, source)
+        val device = requireNotNull(InputDevice.getDevice(SCREEN))
+        // connectInput creates a constructor-free shadow of the Android device.
+        ReflectionHelpers.setField(device, "mMotionRanges", arrayListOf<InputDevice.MotionRange>())
+        fun addRange(axis: Int) {
+            fun number(value: Float) = ReflectionHelpers.ClassParameter.from(Float::class.javaPrimitiveType, value)
+            ReflectionHelpers.callInstanceMethod<Unit>(device, "addMotionRange",
+                ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, axis),
+                ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, source),
+                number(-1f), number(1f), number(0f), number(0f), number(0f))
+        }
+        fun coords(value: Float) = MotionEvent.PointerCoords().apply {
+            pressure = value
+            orientation = -value
+            setAxisValue(MotionEvent.AXIS_TILT, value / 2)
+        }
+        val pointer = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS }
+        val move = MotionEvent.obtain(100L, 110L, MotionEvent.ACTION_MOVE, 1, arrayOf(pointer),
+            arrayOf(coords(0.4f)), 0, 0, 1f, 1f, SCREEN, 0, source, 0)
+        try {
+            move.addBatch(120L, arrayOf(coords(0.8f)), 0)
+            Shadow.extract<ShadowMotionEvent>(move).setDevice(device)
+            addRange(MotionEvent.AXIS_PRESSURE)
+            addRange(MotionEvent.AXIS_TILT)
+            assertNull(StylusPoint.fromEvent(move, 1))
+            addRange(MotionEvent.AXIS_ORIENTATION)
+            val trace = requireNotNull(StylusPoint.fromEvent(move, 1))
+            assertEquals(listOf(110L, 120L), trace.map { it.point.timestampMs })
+            assertEquals(listOf(0.4f, 0.8f), trace.map { it.point.pressure })
+            assertEquals(listOf(0.2f, 0.4f), trace.map { it.tiltRadians })
+            assertEquals(listOf(-0.4f, -0.8f), trace.map { it.azimuthRadians })
+            assertTrue(trace.all { it.point.strokeId == 1 })
+            move.action = MotionEvent.ACTION_DOWN
+            assertNull(StylusPoint.fromEvent(move, 1))
+            move.action = MotionEvent.ACTION_CANCEL
+            assertNull(StylusPoint.fromEvent(move, 1))
+        } finally {
+            move.recycle()
+        }
+    }
+
     @Config(sdk = [24, 29])
     @Test fun availabilityTracksRealInputIncludingDisconnect() {
         val context = RuntimeEnvironment.getApplication()

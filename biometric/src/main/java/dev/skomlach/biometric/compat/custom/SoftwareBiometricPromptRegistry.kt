@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import dev.skomlach.biometric.compat.BiometricSensorAccess
 import dev.skomlach.biometric.compat.BiometricType
+import dev.skomlach.biometric.compat.includes
 import dev.skomlach.biometric.compat.SensorCheckStage
 import dev.skomlach.biometric.compat.custom.AbstractSoftwareBiometricManager.Companion.CUSTOM_BIOMETRIC_ERROR_LOCKOUT_PERMANENT
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
@@ -106,6 +107,7 @@ internal object SoftwareBiometricPromptRegistry {
         enroll: Boolean,
         input: Bundle?,
         timeout: Runnable,
+        includeBehavior: Boolean,
         onComplete: () -> Unit
     ) {
         val selection = selection(context)
@@ -114,6 +116,7 @@ internal object SoftwareBiometricPromptRegistry {
             val hasVoiceInput = VoicePcmInput.hasInput(input)
             selection.prepareInitial(
                 type, isActive, enroll,
+                includeBehavior = includeBehavior,
                 canUseInput = { runtime ->
                     !BiometricSensorAccess(SensorCheckStage.PREPARATION).blocksInitialPreparation(runtime, hasVoiceInput)
                 },
@@ -213,9 +216,10 @@ internal class SoftwareBiometricRuntimeSelection(candidates: Iterable<SoftwareBi
         onColdVoice: () -> Unit = {},
         dispatchSelection: (Runnable) -> Unit = Runnable::run,
         dispatchPreparation: (Runnable) -> Unit = Runnable::run,
+        includeBehavior: Boolean = false,
         onComplete: () -> Unit
     ) {
-        val choices = byType.filterKeys { type == BiometricType.BIOMETRIC_ANY || it == type }.values.toList()
+        val choices = byType.filterKeys { type.includes(it, includeBehavior) }.values.toList()
         var voiceBudgetUsed = false
         fun prepareNext(index: Int) {
             if (!isActive()) return

@@ -12,6 +12,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class RequestDefaultsTest {
+    @Test fun omittedBehaviorModeDoesNotOptIntoCapture() {
+        assertEquals(null, BridgeRequest.parse(emptyMap<String, Any>()).behaviorMode)
+        assertEquals("EXPLICIT", BridgeRequest.parse(mapOf("behaviorMode" to "EXPLICIT")).behaviorMode?.name)
+    }
+
     @Test fun omittedSelectorsUseNativeDefaultsWithoutEnablingCredentials() {
         val request = BridgeRequest.parse(emptyMap<String, Any>()).data
         assertEquals(BiometricAuthRequestData(), request)

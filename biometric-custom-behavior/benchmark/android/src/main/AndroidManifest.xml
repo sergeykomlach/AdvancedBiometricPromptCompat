@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission tools:node="removeAll" />
+    <application android:allowBackup="false" android:fullBackupContent="false"
+        android:testOnly="true" android:usesCleartextTraffic="false"
+        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
+        android:label="Behavior study">
+        <activity android:name=".StudyActivity" android:exported="true"
+            android:excludeFromRecents="true" android:permission="android.permission.DUMP" />
+    </application>
+    <instrumentation android:name=".StudyProbe" android:targetPackage="dev.skomlach.behavior.lab" />
+</manifest>

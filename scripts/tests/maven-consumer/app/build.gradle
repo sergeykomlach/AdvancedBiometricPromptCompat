@@ -58,9 +58,9 @@ android {
         ktxOnly { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '0' }
         composeOnly { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '0' }
         bridgeOnly { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '0' }
-        sdkAbsent { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '4' }
+        sdkAbsent { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '5' }
         sherpaOnly { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '1' }
-        sdkPresent { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '4' }
+        sdkPresent { dimension 'providers'; buildConfigField 'int', 'EXPECTED_PROVIDERS', '5' }
     }
     sourceSets.sherpaOnly.assets.srcDir new File(sherpaDirectory, 'assets')
     ['ktxOnly', 'sdkAbsent', 'sherpaOnly', 'sdkPresent'].each { flavor ->
@@ -79,7 +79,7 @@ dependencies {
     composeOnlyImplementation project(':compose-probe')
     bridgeOnlyImplementation "dev.skomlach:biometric-bridge:$libraryVersion"
     ['sdkAbsent', 'sdkPresent'].each { flavor ->
-        ['biometric-custom-face-tf', 'biometric-custom-voice', 'biometric-sherpa-onnx', 'biometric-zkfinger'].each { artifact ->
+        ['biometric-custom-face-tf', 'biometric-custom-voice', 'biometric-custom-behavior', 'biometric-sherpa-onnx', 'biometric-zkfinger'].each { artifact ->
             add("${flavor}Implementation", "dev.skomlach:$artifact:$libraryVersion")
         }
     }
@@ -189,7 +189,7 @@ if (providers.gradleProperty('zkFinger16kRuntime').isPresent()) {
                 if (flavor == 'bridgeOnly') expected.add('biometric-bridge')
                 if (flavor == 'sherpaOnly') expected.add('biometric-sherpa-onnx')
                 if (flavor in ['sdkAbsent', 'sdkPresent']) {
-                    expected.addAll(['biometric-custom-face-tf', 'biometric-custom-voice', 'biometric-sherpa-onnx', 'biometric-zkfinger'])
+                    expected.addAll(['biometric-custom-face-tf', 'biometric-custom-voice', 'biometric-custom-behavior', 'biometric-sherpa-onnx', 'biometric-zkfinger'])
                 }
                 assert modules*.module.toSet() == expected : "Unexpected Maven module set: $modules"
                 assert modules.every { it.version == libraryVersion }

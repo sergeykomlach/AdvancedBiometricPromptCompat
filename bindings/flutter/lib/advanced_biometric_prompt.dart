@@ -4,6 +4,7 @@ import 'src/biometric_selectors.dart';
 export 'src/biometric_selectors.dart';
 
 part 'src/typed.dart';
+part 'src/evidence.dart';
 
 /// Omit any option to keep its Android default. Use [BiometricType],
 /// [BiometricProviderType], [BiometricApi], [BiometricConfirmation],

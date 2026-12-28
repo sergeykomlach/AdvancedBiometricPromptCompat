@@ -15,14 +15,17 @@ if ($candidate -cnotmatch '^candidate-[a-f0-9-]{36}$') { throw 'Invalid mobile r
 $version = (Get-Content -LiteralPath "$base/$candidate/candidate-integrity.json" -Raw | ConvertFrom-Json).version
 $modules = 'face,voice,behavior'
 if ($VendorSdks) { $modules += ',sherpa,zkfinger' }
+# Portable hosts use the package defaults. Only the test repository knows the checkout.
 $settings = @"
 
-advancedBiometricRoot=$root
+mobileTestRoot=$root
+mobileTestVersion=$version
 mobileArtifactVariant=$Variant
-advancedBiometricVersion=$version
 advancedBiometricProviders=$modules
-zkFingerRuntime=official
 "@
+if ($VendorSdks) {
+    $settings += "`nadvancedBiometricRoot=$root`nadvancedBiometricVersion=$version"
+}
 
 # Refuse to overwrite existing apps. Generate from clean upstream templates.
 $dest = (New-Item -ItemType Directory -Path $Destination).FullName
@@ -54,8 +57,10 @@ try {
     Set-Content "$fl/gradle.properties" $props
     Add-Content "$fl/gradle.properties" $settings
     Add-Content "$fl/build.gradle.kts" "apply(from = file(`"$root/app/src/mobile/repositories.gradle`"))"
-    Add-Content "$fl/app/build.gradle.kts" '
+    if ($VendorSdks) {
+        Add-Content "$fl/app/build.gradle.kts" '
 apply(from = rootProject.file(providers.gradleProperty("advancedBiometricRoot").get() + "/bindings/android/providers.gradle"))'
+    }
     $template = npm pack @react-native-community/template@0.82.1 --ignore-scripts --silent --prefer-offline
     tar -xf $template package/template
     $app = "$dest/package/template"
@@ -81,9 +86,11 @@ apply(from = rootProject.file(providers.gradleProperty("advancedBiometricRoot").
     }
     Add-Content "$rn/gradle.properties" $settings
     Add-Content "$rn/build.gradle" "apply from: '$root/app/src/mobile/repositories.gradle'"
-    Add-Content "$rn/app/build.gradle" '
-android.buildTypes.release.minifyEnabled = true
+    Add-Content "$rn/app/build.gradle" "`nandroid.buildTypes.release.minifyEnabled = true"
+    if ($VendorSdks) {
+        Add-Content "$rn/app/build.gradle" '
 apply from: rootProject.file(providers.gradleProperty("advancedBiometricRoot").get() + "/bindings/android/providers.gradle")'
+    }
     New-Item -ItemType Directory -Path "$rn/app/src/main/assets" -Force | Out-Null
     if ($Probe) {
         $probeBody = Get-Content "$PSScriptRoot/ProviderProbe.kt.txt" -Raw

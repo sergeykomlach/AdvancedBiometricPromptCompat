@@ -1,12 +1,27 @@
 # Advanced biometric prompt for React Native
 
-Android preview for React Native 0.82+ with the New Architecture.
-Follow [Android setup](https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/bindings/README.md) and use a matching Maven build
-containing `biometric-bridge`. Rebuild the Android app for autolinking and Codegen.
+Android only, React Native 0.82+ with the New Architecture. Rebuild the Android
+app for autolinking and Codegen. Choose one install method.
 
 ```sh
+# Local preview
 npm install --install-links ../AdvancedBiometricPromptCompat/bindings/react-native
+
+# Once available on npm
+npm install react-native-advanced-biometric-prompt@0.1.0-rc.1
 ```
+
+Android API 24+, Java 17 and compile SDK 36.1 are required. Configure `google()`
+and `mavenCentral()`. The package automatically resolves
+`dev.skomlach:biometric-bridge:2.4.rc-57`. Until the Maven release, use
+[local Android artifacts](https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/bindings/README.md#resolving-android-libraries).
+
+All optional providers are off by default. For the software face example add
+`advancedBiometricProviders=face` to `android/gradle.properties` and rebuild.
+Other keys are `voice`, `behavior` (experimental, supplemental only), `sherpa`
+and `zkfinger`. Combine keys with commas. The last two require separate vendor
+runtimes. See [provider setup](https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/blob/main/bindings/README.md#optional-android-providers).
+Set `advancedBiometricVersion` only to override the default for all Android artifacts.
 
 ```ts
 import {biometrics, BiometricType, BiometricProviderType}

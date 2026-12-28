@@ -8,13 +8,14 @@ Use the same Android toolchain as the main project (compileSdk 36.1, AGP 8.13.2)
 
 ## Resolving Android libraries
 
-These packages are local previews. No new artifact was published. For an Android
-host that has the repository projects included, the plugins use the local
-`:biometric-bridge`. For an external project use a Maven repository containing
-the matching bridge, KTX, biometric, common and selected provider artifacts.
-Set `advancedBiometricVersion` in the host's Android gradle.properties to that
-version. For local development a Gradle composite can substitute the Android
-libraries without publishing them. In the host Android settings.gradle add:
+Both `0.1.0-rc.1` packages request `dev.skomlach:biometric-bridge:2.4.rc-57`
+automatically. Configure `google()` and `mavenCentral()`. Before the Maven release,
+use the [local candidate](../docs/publishing/README.md#maven-artifact-consumer-explicit-release-validation)
+or substitute the Android libraries as shown below. An included project takes
+precedence over Maven. To override the Maven version for the bridge and every
+selected provider, set `advancedBiometricVersion` in Android's `gradle.properties`.
+
+For a composite build, add this to the host's Android `settings.gradle`.
 
 ```groovy
 includeBuild('/absolute/path/AdvancedBiometricPromptCompat') {
@@ -28,16 +29,8 @@ includeBuild('/absolute/path/AdvancedBiometricPromptCompat') {
 }
 ```
 
-Keep the version property set for composite builds. Follow the [root integration
-guide](../README.md) for toolchain prerequisites, native SDKs, provider artifacts,
-permissions and license requirements. Add optional providers to the host app, for example:
-
-```groovy
-implementation "dev.skomlach:biometric-custom-face-tf:${advancedBiometricVersion}"
-implementation "dev.skomlach:biometric-custom-voice:${advancedBiometricVersion}"
-// Experimental Behavior is available via local projects or composite substitution.
-implementation "dev.skomlach:biometric-custom-behavior:${advancedBiometricVersion}"
-```
+Use [advancedBiometricProviders](#optional-android-providers) to enable optional
+modules. Existing app-level dependencies are still supported.
 
 ## Runnable Android examples
 
@@ -89,15 +82,31 @@ flags in debug builds. Keep the logs on the test system.
 
 ## Optional Android providers
 
-For either binding set these properties in Android's `gradle.properties`.
-Use a trusted matching checkout and select only the providers you need.
-Omitting `advancedBiometricProviders` adds no optional dependencies.
+For either plugin, set `advancedBiometricProviders` in `android/gradle.properties`
+and rebuild. The default adds no optional modules. The packages contain the
+selector and need no checkout for Maven dependencies.
+
+```properties
+advancedBiometricProviders=face,voice,behavior
+```
+
+The supported keys are `face`, `voice`, `behavior`, `sherpa` and `zkfinger`.
+Behavior is [experimental and supplemental](../docs/security/behavior-production-security.md).
+It cannot authenticate a user on its own. Unknown keys fail the build.
+Selecting Sherpa or ZKFinger installs the adapter. Supply the matching SDK and
+model or JNI files in the host app, following the [Sherpa](../biometric-sherpa-onnx/README.md)
+and [ZKFinger](../biometric-zkfinger/README.md) instructions.
+
+### Existing checkout and verified vendor runtime setup
+
+For app-level wiring with checksum verification use a matching trusted checkout.
+Setting `advancedBiometricRoot` delegates provider selection to the app script
+below. Keep the version override in this mode when using Maven.
 
 ```properties
 advancedBiometricRoot=/absolute/path/AdvancedBiometricPromptCompat
 advancedBiometricVersion=2.4.rc-57
 advancedBiometricProviders=face,voice,behavior,sherpa,zkfinger
-zkFingerRuntime=official
 ```
 
 Apply [providers.gradle](android/providers.gradle) once at the end of the
@@ -111,16 +120,18 @@ apply(from = rootProject.file(providers.gradleProperty("advancedBiometricRoot").
 apply from: rootProject.file(providers.gradleProperty("advancedBiometricRoot").get() + "/bindings/android/providers.gradle")
 ```
 
-The example version identifies the local Debug build. Supply a matching repository
+Supply a matching repository
 containing each selected module. `face` uses TensorFlow, `voice` the built-in
 voice module and `behavior` the native input views described below. `sherpa`
 and `zkfinger` require separately licensed SDKs. Supply `sherpaOnnxSdkDir`
 and `zkFingerSdkDir` relative to the Android root or use the two modules'
 `vendor-sdk` directories. Keep the pinned Sherpa AAR in `libs` plus the model
 and NOTICE.txt in `assets/sherpa-onnx`. ZKFinger uses the pinned jars in
-`libs` and the native libraries in `jniLibs`. Explicitly select `official`
-for the original runtime used here. Review the [runtime, page size and
-licensing requirements](../docs/publishing/README.md) before distribution.
+`libs` and official ARMv7 libraries in `jniLibs`. The checkout script and generated
+vendor hosts default to [fork16k on ARM64](../biometric-zkfinger/README.md#debug-and-release-runtime).
+Supply those four files separately. **This unofficial runtime disables GNU RELRO.**
+Set `zkFingerRuntime=official` for the pinned vendor files on 4 KiB devices.
+Review [licensing and page size requirements](../docs/publishing/README.md) before distribution.
 Neither mobile package redistributes vendor binaries.
 
 ## Typed API

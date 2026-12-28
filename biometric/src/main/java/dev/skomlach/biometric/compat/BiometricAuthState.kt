@@ -41,8 +41,19 @@ internal fun BiometricAuthRequest.snapshotRequest(): BiometricAuthRequest? {
 }
 
 internal fun BiometricAuthRequest.stateCacheKey(name: String): String {
-    return "$name-$api-$type-$provider"
+    // Old aggregate software snapshots could be true solely because of a supplemental profile.
+    val aggregate = type == BiometricType.BIOMETRIC_ANY && provider != BiometricProviderType.HARDWARE &&
+        api != BiometricApi.BIOMETRIC_API
+    return "$name-$api-$type-$provider" + if (aggregate) "-primary" else ""
 }
+
+internal fun BiometricType.includes(candidate: BiometricType, includeBehavior: Boolean): Boolean =
+    if (this == BiometricType.BIOMETRIC_ANY) includeBehavior || candidate != BiometricType.BIOMETRIC_BEHAVIOR
+    else this == candidate
+
+internal fun BiometricAuthRequest.expandedTypes(includeBehavior: Boolean = false): List<BiometricType> =
+    if (type != BiometricType.BIOMETRIC_ANY) listOf(type)
+    else BiometricType.entries.filter { it != BiometricType.BIOMETRIC_ANY && type.includes(it, includeBehavior) }
 
 data class BiometricAuthState(
     val hardwareDetected: Boolean,

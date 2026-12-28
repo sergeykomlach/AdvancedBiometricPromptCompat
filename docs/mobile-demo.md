@@ -11,9 +11,16 @@ No key, cipher or signature sample goes through the Dart or JavaScript bridge.
 ## Prepare the Android dependencies
 
 Use JDK 21 with JDK 17 available to Gradle toolchains and Android SDK 36.1.
-Install the [vendor inputs](../bindings/README.md)
+Install the [vendor inputs](../bindings/README.md#existing-checkout-and-verified-vendor-runtime-setup)
 for both Sherpa ONNX and ZKFinger locally. The apps include Face TF, Voice,
 Behavior, Sherpa ONNX and ZKFinger. Their SDKs and models stay out of Git.
+
+All four full demos use the [pinned ZKFinger fork](../biometric-zkfinger/README.md#debug-and-release-runtime)
+on ARM64 by default. Place the four libraries in `build/zkfinger10_16kb/arm64-v8a/`
+or set `zkFinger16kDir` to the parent of `arm64-v8a`. The ARMv7 libraries and JARs
+still come from the official SDK. **The unofficial ARM64 libraries disable GNU RELRO.**
+Use `-PzkFingerRuntime=official` for the original binaries on 4 KiB devices.
+Missing or mismatched files fail verification without switching runtimes.
 
 ## Matching XML and Compose builds
 
@@ -38,13 +45,10 @@ five local provider projects directly. The smaller [compose-demo](../compose-dem
 remains a separate launcher comparison. No Maven staging is needed for either.
 
 ```powershell
-.\gradlew.bat :app:assembleRelease :app-compose:assembleRelease -PdemoProfile=all -PzkFingerRuntime=official --console=plain
+.\gradlew.bat :app:assembleRelease :app-compose:assembleRelease -PdemoProfile=all --console=plain
 adb install -r app/build/outputs/apk/release/app-release.apk
 adb install -r app-compose/build/outputs/apk/release/app-compose-release.apk
 ```
-
-The official ZKFinger runtime here targets 4 KiB devices. For 16 KiB devices
-review the [runtime options](../biometric-zkfinger) before building.
 
 ## Prepare Flutter and React Native
 
@@ -85,6 +89,24 @@ cd android
 .\gradlew.bat :app:assembleRelease -PdemoProfile=all -PreactNativeArchitectures=arm64-v8a --console=plain
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
+
+The React Native demo lets Android extract its JNI libraries at install time.
+This uses additional space on the device and lets SoLoader use the installed
+ARM64 libraries on an x86_64 emulator with ARM translation. To exercise that
+path, confirm that `adb shell getprop ro.product.cpu.abilist` includes
+`arm64-v8a` and install the ARM64 APK with `adb install -r --abi arm64-v8a app/build/outputs/apk/release/app-release.apk`.
+
+To run natively on x86_64, build both ABIs from `app-react/android`.
+The vendor profile still needs ARM64 for ZKFinger. A native x86_64 process
+cannot exercise the ARM-only scanner SDK.
+
+```powershell
+.\gradlew.bat :app:assembleRelease -PdemoProfile=all "-PreactNativeArchitectures=arm64-v8a,x86_64" --console=plain
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+After building the other three demos, verify this dual-ABI build from the
+checkout root with `python -B scripts/tests/verify-mobile-release.py --vendor --react-abis arm64-v8a x86_64`.
 
 Reinstall the local npm dependency after editing the binding. The project uses
 `install-links` so Codegen and Metro consume a packaged copy. On Windows

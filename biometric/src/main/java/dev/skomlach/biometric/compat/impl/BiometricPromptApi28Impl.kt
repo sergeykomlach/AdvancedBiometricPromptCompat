@@ -32,6 +32,7 @@ import androidx.biometric.BiometricPrompt.PromptInfo
 import androidx.core.content.ContextCompat
 import androidx.core.os.CancellationSignal
 import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.Fragment
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.skomlach.biometric.compat.AuthenticationFailureReason
@@ -177,6 +178,21 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             return promptInfoBuilder.build()
         }
     private var biometricPrompt: BiometricPrompt? = null
+    private var promptScope: SystemPromptScope? = null
+
+    /** Android restores fragments by public no-arg constructor. Restored attempts have no owner. */
+    internal class SystemPromptScope : Fragment() {
+        override fun onCreate(savedInstanceState: android.os.Bundle?) {
+            super.onCreate(savedInstanceState)
+            if (savedInstanceState != null) release()
+        }
+
+        fun release() {
+            if (isAdded && !isRemoving && !parentFragmentManager.isDestroyed) {
+                parentFragmentManager.beginTransaction().remove(this).commitAllowingStateLoss()
+            }
+        }
+    }
     private var biometricPromptHost: FragmentActivity? = null
     private var systemAuthCallback: GuardedSystemAuthCallback? = null
     private var dialog: BiometricPromptCompatDialogImpl? = null
@@ -190,7 +206,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         HashMap<BiometricType?, AuthResult>()
 
     private var systemPromptCancellation: AndroidXPromptCancellation? = null
-    private val fmAuthCallback = LegacyBiometricAuthenticationCallbackImpl()
+    private var deferredResume: AndroidXPromptCancellation.PendingDismissal? = null
     private var sessionLegacyAuthCallback: LegacyBiometricAuthenticationListener? = null
 
     private val authCallback: BiometricPrompt.AuthenticationCallback =
@@ -303,7 +319,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             }
         }
 
-    // AndroidX stores this callback in an Activity ViewModel that survives recreation.
+    // AndroidX retains this callback in the prompt owner's ViewModel.
     private class GuardedSystemAuthCallback(
         owner: BiometricPromptApi28Impl,
         private val expectedSessionToken: Long
@@ -346,16 +362,35 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         }
     }
 
-    private fun createSystemPrompt(host: FragmentActivity, sessionToken: Long): BiometricPrompt {
+    private fun createSystemPrompt(host: FragmentActivity, sessionToken: Long): BiometricPrompt? {
+        val manager = host.supportFragmentManager
+        if (manager.isStateSaved || manager.isDestroyed || host.isFinishing) return null
+        releasePromptScope()
+        // AndroidX can route an old framework event to the newest callback on the same
+        // ViewModel. Give each sensor attempt a separate owner, including after pause.
+        val scope = SystemPromptScope()
+        try {
+            manager.beginTransaction().add(scope, null).commitNow()
+        } catch (failure: IllegalStateException) {
+            scope.release()
+            e(failure)
+            return null
+        }
+        promptScope = scope
         val systemCallback = GuardedSystemAuthCallback(this, sessionToken)
         systemAuthCallback = systemCallback
         host.lifecycle.addObserver(systemCallback)
-        return BiometricPrompt(host, { command ->
-            // AndroidX looks up the activity's current callback when this command runs.
+        return BiometricPrompt(scope, { command ->
             ExecutorHelper.post {
                 if (systemAuthCallback === systemCallback && ownsActiveSession(sessionToken)) command.run()
             }
         }, systemCallback)
+    }
+
+    private fun releasePromptScope() {
+        promptScope?.release()
+        promptScope = null
+        biometricPrompt = null
     }
 
     private fun detachSystemAuthCallback() {
@@ -373,23 +408,42 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             private fun isActive() = sessionLegacyAuthCallback === this && ownsActiveSession(expectedSessionToken)
 
             override fun onSuccess(result: AuthenticationResult) {
-                if (isActive()) fmAuthCallback.onSuccess(result)
+                if (!isActive()) return
+                IconStateHelper.successType(result.type)
+                checkAuthResult(AuthResult.AuthResultState.SUCCESS, result, fromSystemPrompt = false)
             }
 
             override fun onHelp(msg: CharSequence?) {
-                ExecutorHelper.post {
-                    if (isActive()) fmAuthCallback.onHelp(msg)
-                }
+                if (!msg.isNullOrEmpty()) onStatus(null, SoftwarePromptStatus(msg))
             }
 
             override fun onStatus(source: BiometricType?, status: SoftwarePromptStatus) {
                 ExecutorHelper.post {
-                    if (isActive()) fmAuthCallback.onStatus(source, status)
+                    if (isActive()) showSoftwareFeedback(status, source)
                 }
             }
 
             override fun onFailure(result: AuthenticationResult) {
-                if (isActive()) fmAuthCallback.onFailure(result)
+                if (!isRetryableBiometricFailure(result.reason)) {
+                    onTerminalFailure(result)
+                } else if (ExecutorHelper.handler.looper.isCurrentThread) {
+                    showRetry(result)
+                } else {
+                    ExecutorHelper.post { showRetry(result) }
+                }
+            }
+
+            private fun showRetry(result: AuthenticationResult) {
+                if (!isActive()) return
+                callback?.onAuthAttemptFailed(result.type ?: BiometricType.BIOMETRIC_ANY)
+                // The client may have closed or restarted the prompt from the callback.
+                if (!isActive()) return
+                IconStateHelper.errorType(result.type)
+                dialog?.onFailure(false)
+                result.description?.takeIf { it.isNotEmpty() }?.let {
+                    showSoftwareFeedback(SoftwarePromptStatus(it), result.type)
+                }
+                if (dialog == null) Vibro.start()
             }
 
             override fun onTerminalFailure(result: AuthenticationResult) {
@@ -406,7 +460,11 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             }
 
             override fun onCanceled(result: AuthenticationResult) {
-                if (isActive()) fmAuthCallback.onCanceled(result)
+                if (!isActive() || !authSessionState.add(expectedSessionToken, result)) return
+                if (!isOpened.get()) return
+                if ((legacySystemFingerprintActive && result.type == BiometricType.BIOMETRIC_FINGERPRINT) ||
+                    builder.getBiometricAuthRequest().confirmation == BiometricConfirmation.ALL
+                ) cancelAuth() else onTerminalFailure(result)
             }
         }
     }
@@ -427,6 +485,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     }
 
     override fun authenticate(cbk: BiometricPromptCompat.AuthenticationCallback?) {
+        cancelDeferredResume()
         builder.prepareAutomaticCryptoVerification(systemPrompt = true)
         d("BiometricPromptApi28Impl.authenticate():")
         detachSystemAuthCallback()
@@ -435,6 +494,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         legacySessionOwner = Any()
         authSessionToken = authSessionState.begin()
         previousCancellation?.cancel()
+        releasePromptScope()
         foregroundFeedback = builder.foregroundFeedback
         callbackDispatchSessionToken.set(-1L)
         pendingPromptCryptoObject.set(null)
@@ -485,7 +545,6 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         }
         val activity = builder.getActivity()
         biometricPromptHost = activity
-        biometricPrompt = activity?.let { createSystemPrompt(it, sessionToken) }
         // Only a known OEM bug or a disabled provider proves missing UI. Unreadable XML does not.
         val confirmedMissingSystemUi = builder.systemPromptUiOwner() == AuthenticationUiOwner.COMPAT
         val hasSelectedSystemPromptRoute = builder.getPrimaryAvailableTypes().any { type ->
@@ -526,7 +585,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             try {
                 stopAuth()
             } finally {
-                biometricPrompt = null
+                releasePromptScope()
                 biometricPromptHost = null
                 closingDialog?.dismissDialog()
             }
@@ -536,6 +595,18 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     override fun startAuth() {
         val sessionToken = authSessionToken
         if (!ownsActiveSession(sessionToken)) return
+        deferredResume?.let { resume ->
+            resume.schedule(DEFERRED_PREPARATION_TIMEOUT_MS, onTimeout = {
+                if (deferredResume === resume && ownsActiveSession(sessionToken)) {
+                    finishCancellation(AuthenticationFailureReason.CANCELED)
+                }
+            }) {
+                if (deferredResume !== resume || !ownsActiveSession(sessionToken)) return@schedule
+                deferredResume = null
+                startAuth()
+            }
+            return
+        }
         if (sessionLegacyAuthCallback == null) sessionLegacyAuthCallback = guardedLegacyAuthCallback(sessionToken)
         val remainingPrimaryTypes = remainingPrimaryTypes()
         val remainingSecondaryTypes = unclaimedLegacyTypes(remainingSecondaryTypes())
@@ -623,7 +694,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             try {
                 SoftwareBiometricPromptRegistry.prepareInitial(
                     builder.getBiometricAuthRequest().type, builder.getContext(), { gate.canContinue },
-                    enroll = false, input = input, timeout = timeout
+                    enroll = false, input = input, timeout = timeout, includeBehavior = builder.includesBehavior()
                 ) {
                     ExecutorHelper.post {
                         if (!gate.canContinue) return@post
@@ -1030,7 +1101,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
         // Preparing crypto or constructing the prompt alone does not start a cancelable request.
         if (systemPromptCancellation == null) {
             systemPromptCancellation = AndroidXPromptCancellation(
-                host.supportFragmentManager, prompt
+                checkNotNull(promptScope).childFragmentManager, prompt
             ) { authSessionState.owns(sessionToken) }
         }
         systemPromptCancellation?.observe()
@@ -1099,7 +1170,13 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     private fun ownsActiveSession(token: Long): Boolean =
         authSessionState.owns(token) && builder.authFlowActive()
 
+    private fun cancelDeferredResume() {
+        deferredResume?.cancel()
+        deferredResume = null
+    }
+
     override fun stopAuth() {
+        cancelDeferredResume()
         promptCryptoPreparation = null
         cancelDeferredPreparation()
         legacySystemFingerprintActive = false
@@ -1117,24 +1194,27 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
     }
 
     override fun pauseAuth() {
+        val dismissal = systemPromptCancellation?.pendingDismissal() ?: deferredResume
         detachSystemAuthCallback()
         callbackDispatchSessionToken.set(-1L)
         sessionLegacyAuthCallback = null
         stopAuth()
+        deferredResume = dismissal
         pendingPromptCryptoObject.set(null)
         biometricPrompt = null
     }
 
-    override fun cancelAuth() {
+    override fun cancelAuth() = finishCancellation(AuthenticationFailureReason.CANCELED_BY_USER)
+
+    private fun finishCancellation(defaultReason: AuthenticationFailureReason) {
         try {
             e("BiometricPromptApi28Impl.cancelAuth()")
             val canceled = authSessionState.snapshot(authSessionToken)
-            callback.dispatchCanceledOrFailed(if (canceled.isEmpty()) builder.availableTypesForCancellation().map {
-                AuthenticationResult(
-                    it,
-                    reason = AuthenticationFailureReason.CANCELED_BY_USER
-                )
-            }.toSet() else canceled)
+            callback.dispatchCanceledOrFailed(canceled.ifEmpty {
+                builder.availableTypesForCancellation().mapTo(LinkedHashSet()) {
+                    AuthenticationResult(it, reason = defaultReason)
+                }
+            })
         } finally {
             cancelAuthentication()
         }
@@ -1318,50 +1398,6 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
             reason = AuthenticationFailureReason.CRYPTO_ERROR,
             description = biometricRequiredCryptoMissingDescription()
         )
-    }
-
-    private inner class LegacyBiometricAuthenticationCallbackImpl :
-        StatusLegacyBiometricAuthenticationListener {
-
-        override fun onSuccess(result: AuthenticationResult) {
-            IconStateHelper.successType(result.type)
-            checkAuthResult(AuthResult.AuthResultState.SUCCESS, result, fromSystemPrompt = false)
-        }
-
-        override fun onHelp(msg: CharSequence?) {
-            if (!msg.isNullOrEmpty()) {
-                showSoftwareFeedback(SoftwarePromptStatus(msg))
-            }
-        }
-
-        override fun onStatus(source: BiometricType?, status: SoftwarePromptStatus) {
-            showSoftwareFeedback(status, source)
-        }
-
-        override fun onFailure(
-            result: AuthenticationResult
-        ) {
-            if (!isRetryableBiometricFailure(result.reason)) {
-                checkAuthResult(AuthResult.AuthResultState.FATAL_ERROR, result, fromSystemPrompt = false)
-            } else {
-                callback?.onAuthAttemptFailed(result.type ?: BiometricType.BIOMETRIC_ANY)
-                IconStateHelper.errorType(result.type)
-                dialog?.onFailure(false)
-                // Keep software feedback inside its dialog; the system owns its own error UI.
-                result.description?.takeIf { it.isNotEmpty() }?.let {
-                    showSoftwareFeedback(SoftwarePromptStatus(it), result.type)
-                }
-                if (dialog == null) Vibro.start()
-            }
-        }
-
-        override fun onCanceled(result: AuthenticationResult) {
-            if (!authSessionState.add(authSessionToken, result)) return
-            if (!isOpened.get()) return
-            if ((legacySystemFingerprintActive && result.type == BiometricType.BIOMETRIC_FINGERPRINT) ||
-                builder.getBiometricAuthRequest().confirmation == BiometricConfirmation.ALL
-            ) cancelAuth() else checkAuthResult(AuthResult.AuthResultState.FATAL_ERROR, result, fromSystemPrompt = false)
-        }
     }
 
     private fun createCompatDialog(

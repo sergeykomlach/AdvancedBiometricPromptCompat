@@ -42,7 +42,7 @@ import dev.skomlach.common.translate.LocalizationHelper
 import kotlin.math.max
 
 /** Exclusive input ownership also prevents restoring another capture's privacy settings. */
-private object CaptureInputOwnership {
+internal object CaptureInputOwnership {
     private val owners = java.util.WeakHashMap<Any, Any>()
     @Synchronized fun acquire(keys: List<Any>, owner: Any): Boolean {
         if (keys.any { owners.containsKey(it) && owners[it] !== owner }) return false
@@ -97,19 +97,26 @@ internal class BehaviorCaptureController(
     private var onInputReady: (() -> Unit)? = null
     private val account = BehaviorAccount.read(builder.getExtras())
     private var enrollmentBatch: BehaviorCaptureData? = null
+    private var enrollmentPolicy = EnrollmentPolicy.STANDARD
+    internal val additionalSamplesRequired get() = enrollmentBatch?.step?.additionalSamplesRequired ?: 0
+    internal val needsAdditionalSample get() = additionalSamplesRequired > 0
     private var stylus: Boolean? = null
     internal val collectedSamples: Int
         get() = if (prepared && enroll) BehaviorMatcher.REQUIRED else enrollmentBatch?.samples?.size ?: 0
     private val inputOwner = Any()
     private var ownedInputKeys = emptyList<Any>()
 
-    internal fun installConsumer(mode: BehaviorMode, keyboardContainer: ViewGroup?, onInputReady: (() -> Unit)? = null) {
+    internal fun installConsumer(
+        mode: BehaviorMode, keyboardContainer: ViewGroup?, policy: EnrollmentPolicy = EnrollmentPolicy.STANDARD,
+        onInputReady: (() -> Unit)? = null
+    ) {
         check(!disposed && consumerMode == null)
         require(mode == BehaviorMode.SIGNATURE || builder.getBehaviorTypingView() != null)
         require(mode == BehaviorMode.TYPING || builder.getBehaviorSignatureContainer() != null)
         require(keyboardContainer == null || mode != BehaviorMode.SIGNATURE &&
             keyboardContainer !== builder.getBehaviorSignatureContainer())
         consumerMode = mode
+        enrollmentPolicy = policy
         this.onInputReady = onInputReady
         prepareInputs(rootView.context, keyboardContainer)
         if (keyboardContainer != null) {
@@ -872,6 +879,7 @@ internal class BehaviorCaptureController(
         val captureContext = rootView.context.applicationContext
         val generation = accessibilityGeneration
         val enrolling = enroll
+        val policy = enrollmentPolicy
         checkCapture(token, synchronous, read = {
             val trusted = generation != null && generation == A11yDetection.trustedGeneration(captureContext)
             val extras = if (trusted) runCatching {
@@ -880,7 +888,7 @@ internal class BehaviorCaptureController(
                 val decision = evaluateBehaviorSampleIntegrity(sample, 0L, latestEvent, MAX_INTER_EVENT_GAP_MS, source)
                 if (decision == BehaviorInputIntegrityDecision.ACCEPT) {
                     sealBehaviorExtras(existingExtras, sample, enrolling, token, SystemClock.elapsedRealtime(),
-                        source, batch?.samples.orEmpty())
+                        source, batch?.step ?: BehaviorMatcher.EnrollmentStep(emptyList()), policy)
                 } else null
             }.getOrNull() else null
             strokeData.fill(0f)
@@ -896,10 +904,14 @@ internal class BehaviorCaptureController(
                     if (enroll) startCaptureSession(batch)
                     showInputError(localized(R.string.biometriccompat_behavior_error_capture_invalid))
                 }
-                enroll && collectedSamples + 1 < BehaviorMatcher.REQUIRED -> {
+                enroll && !BehaviorCaptureSessionRegistry.isCompleteEnrollment(token) -> {
                     val partial = BehaviorCaptureSessionRegistry.consumeCapture(
                         token.nonce, SystemClock.elapsedRealtime(), true)
-                    if (partial == null) interruptCapture() else startCaptureSession(partial)
+                    if (partial == null) interruptCapture() else {
+                        val restarted = partial.practiceSample == null && partial.samples.size <= collectedSamples
+                        startCaptureSession(partial)
+                        if (restarted) showInputError(localized(R.string.biometriccompat_behavior_error_capture_invalid))
+                    }
                 }
                 else -> publishSample(token, extras)
             }

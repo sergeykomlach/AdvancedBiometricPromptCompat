@@ -139,6 +139,31 @@ class BehaviorManagerSecurityTest {
         assertEquals(0, result.errors)
     }
 
+    @Test fun fallbackToEarlierReferencesChecksTheActualFinalCaptureClock() {
+        val actual = manager(null)
+        val source = BehaviorSource.HARDWARE
+        val policy = EnrollmentPolicy.EXTENDED
+        val original = ExtendedEnrollmentTest.original
+        val attempts = original + (3..5).map { ExtendedEnrollmentTest.attempt(it, 65) }
+        val pending = attempts.dropLast(1).fold(BehaviorMatcher.EnrollmentStep(emptyList())) { step, next ->
+            requireNotNull(step.advance(next, source, policy))
+        }
+        assertEquals(1, pending.additionalSamplesRequired)
+        val last = attempts.last()
+        val duration = last.keyUpTimesMs.last() + 10L
+        assertTrue(original.last().keyUpTimesMs.last() > duration)
+        val token = BehaviorCaptureSessionRegistry.start(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis())
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(duration))
+        val extras = actual.getEnrollBundle("fallback").apply { putString(BehaviorAccount.EXTRA_ID, "owner") }
+        val sealed = sealBehaviorExtras(extras, last, true, token, SystemClock.elapsedRealtime(),
+            source, pending, policy)!!
+        val result = Result()
+        actual.authenticate(null, 0, cancel, result, null, sealed)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        assertEquals(1, result.successes)
+        assertEquals(listOf("fallback"), actual.getEnrolls().toList())
+    }
+
     @Test fun enrollmentIsAtomicAndOnlyItsOwnMeasuredSourceCanMatch() {
         val actual = manager(null)
         val base = sample("omega")
@@ -151,7 +176,7 @@ class BehaviorManagerSecurityTest {
             }
             val probe = base.copy(keyUpTimesMs = base.keyUpTimesMs.map { it + offset })
             val sealed = sealBehaviorExtras(extras, probe, enroll, token, SystemClock.elapsedRealtime(),
-                BehaviorSource.KEYS, previous)!!
+                BehaviorSource.KEYS, BehaviorMatcher.EnrollmentStep(previous))!!
             val result = Result()
             actual.authenticate(null, 0, CancellationSignal(), result, null, sealed)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))

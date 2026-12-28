@@ -18,6 +18,22 @@ void main() {
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+  test('advisory evidence is separate from authentication', () async {
+    reply = {'status': 'evidence', 'verdict': 'REJECTED', 'risk': 'LOW'};
+    final reading = await biometrics.takeContinuousEvidence();
+    expect(reading?.verdict, BehaviorVerdict.rejected);
+    expect(reading?.risk, BehaviorRisk.low);
+    expect(calls.single.method, 'takeContinuousEvidence');
+    expect(calls.single.arguments, isEmpty);
+    reply['quality'] = 'NONE';
+    await expectLater(biometrics.takeContinuousEvidence(), throwsA(isA<PlatformException>()));
+    expect((await biometrics.takeChallengeEvidence())?.quality, 'NONE');
+    reply['verdict'] = 'SUCCESS';
+    await expectLater(biometrics.takeChallengeEvidence(), throwsA(isA<PlatformException>()));
+    reply = {'status': 'unavailable'};
+    expect(await biometrics.takeChallengeEvidence(), isNull);
+  });
+
   test('credential origin survives decoding and old payloads remain valid', () async {
     final factor = <String, Object>{'type': 'BIOMETRIC_ANY'};
     reply = {'status': 'success', 'factors': [factor]};

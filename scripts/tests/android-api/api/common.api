@@ -1,0 +1,827 @@
+A dev/skomlach/common/blur/BlurUtil$OnPublishListener onBlurredScreenshot(Landroid/graphics/Bitmap;Landroid/graphics/Bitmap;)V 1025
+A dev/skomlach/common/blur/BlurUtil$OnScreenshotListener invoke(Landroid/graphics/Bitmap;)V 1025
+A dev/skomlach/common/device/DeviceInfoManager$OnDeviceInfoListener onReady(Ldev/skomlach/common/device/DeviceInfo;)V 1025
+A dev/skomlach/common/network/Connection$NetworkListener networkChanged(Z)V 1025
+A dev/skomlach/common/network/EndpointProbe start(Ljava/lang/String;Ldev/skomlach/common/network/NetworkState;Lkotlin/jvm/functions/Function1;)Ldev/skomlach/common/network/ProbeCancellation; 1025 (Ljava/lang/String;Ldev/skomlach/common/network/NetworkState;Lkotlin/jvm/functions/Function1<-Ldev/skomlach/common/network/ProbeResponse;Lkotlin/Unit;>;)Ldev/skomlach/common/network/ProbeCancellation;
+A dev/skomlach/common/network/ProbeCancellation cancel()V 1025
+A dev/skomlach/common/permissionui/OwnedResultFragment launchRequest()V 1028
+A dev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionGrantedCallback isGranted()Z 1025
+A dev/skomlach/common/protection/HookDetection$HookDetectionListener onDetected(Z)V 1025
+A dev/skomlach/common/themes/monet/colors/Color toLinearSrgb()Ldev/skomlach/common/themes/monet/colors/LinearSrgb; 1025
+A dev/skomlach/common/translate/TranslateResult onResult(Ljava/lang/String;)V 1025
+C dev/skomlach/common/BuildConfig java/lang/Object  17
+C dev/skomlach/common/blur/BlurUtil java/lang/Object  17
+C dev/skomlach/common/blur/BlurUtil$BlurSession java/lang/Object java/lang/AutoCloseable 17
+C dev/skomlach/common/blur/BlurUtil$HardwareRendererCompat java/lang/Object  17
+C dev/skomlach/common/blur/BlurUtil$OnPublishListener java/lang/Object  1537
+C dev/skomlach/common/blur/BlurUtil$OnScreenshotListener java/lang/Object  1537
+C dev/skomlach/common/blur/BlurUtil$ReflectionException java/lang/Exception  17
+C dev/skomlach/common/blur/BlurUtil$ReflectiveMethod java/lang/Object  17 <T:Ljava/lang/Object;>Ljava/lang/Object;
+C dev/skomlach/common/blur/FastBlurConfig java/lang/Object  17
+C dev/skomlach/common/blur/FastBlurConfigKt java/lang/Object  17
+C dev/skomlach/common/contextprovider/AndroidContext java/lang/Object  17
+C dev/skomlach/common/contextprovider/ContextOnApi30Kt java/lang/Object  17
+C dev/skomlach/common/device/DataProviders java/lang/Object  17
+C dev/skomlach/common/device/Device java/lang/Object  17
+C dev/skomlach/common/device/DeviceInfo java/lang/Object  17
+C dev/skomlach/common/device/DeviceInfoKt java/lang/Object  17
+C dev/skomlach/common/device/DeviceInfoManager java/lang/Object  17
+C dev/skomlach/common/device/DeviceInfoManager$OnDeviceInfoListener java/lang/Object  1537
+C dev/skomlach/common/device/DeviceModel java/lang/Object  17
+C dev/skomlach/common/device/DeviceModelManager java/lang/Object  17
+C dev/skomlach/common/device/DeviceParser java/lang/Object  17
+C dev/skomlach/common/device/DeviceParserKt java/lang/Object  17
+C dev/skomlach/common/device/DeviceSpec java/lang/Object  17
+C dev/skomlach/common/device/DeviceSpecManager java/lang/Object  17
+C dev/skomlach/common/device/EmuExtKt java/lang/Object  17
+C dev/skomlach/common/device/EmulatorDetector java/lang/Object  17
+C dev/skomlach/common/device/EmulatorKind java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/common/device/EmulatorKind;>;
+C dev/skomlach/common/device/GsmarenaSpecRecordKt java/lang/Object  17
+C dev/skomlach/common/device/NetworkEmulatorDetector java/lang/Object  17
+C dev/skomlach/common/device/PotentialNonAnsiiContent java/lang/Object java/lang/annotation/Annotation 1537
+C dev/skomlach/common/device/Specs java/lang/Object  17
+C dev/skomlach/common/logging/LogCat java/lang/Object  17
+C dev/skomlach/common/misc/BroadcastTools java/lang/Object  17
+C dev/skomlach/common/misc/DeviceSettings java/lang/Object  17
+C dev/skomlach/common/misc/ExecutorHelper java/lang/Object  17
+C dev/skomlach/common/misc/ExecutorHelper$HandlerExecutor java/lang/Object java/util/concurrent/Executor 17
+C dev/skomlach/common/misc/HexUtils java/lang/Object  17
+C dev/skomlach/common/misc/LastUpdatedTs java/lang/Object  17
+C dev/skomlach/common/misc/LocaleHelper java/lang/Object  17
+C dev/skomlach/common/misc/LocaleHelperKt java/lang/Object  17
+C dev/skomlach/common/misc/ReflectionTools java/lang/Object  17
+C dev/skomlach/common/misc/ReflectionUtils java/lang/Object  17
+C dev/skomlach/common/misc/SettingsHelper java/lang/Object  17
+C dev/skomlach/common/misc/SingleLiveEvent androidx/lifecycle/MediatorLiveData  17 <T:Ljava/lang/Object;>Landroidx/lifecycle/MediatorLiveData<TT;>;
+C dev/skomlach/common/misc/SingleLiveEventKt java/lang/Object  17
+C dev/skomlach/common/misc/SystemPropertiesProxy java/lang/Object  17
+C dev/skomlach/common/misc/SystemStringsHelper java/lang/Object  17
+C dev/skomlach/common/misc/Utils java/lang/Object  17
+C dev/skomlach/common/multiwindow/MultiWindowSupport java/lang/Object  17
+C dev/skomlach/common/multiwindow/MultiWindowSupport$Companion java/lang/Object  17
+C dev/skomlach/common/multiwindow/WindowMetricsCompatKt java/lang/Object  17
+C dev/skomlach/common/multiwindow/WindowStatePolicyKt java/lang/Object  17
+C dev/skomlach/common/network/Connection java/lang/Object  17
+C dev/skomlach/common/network/Connection$NetworkListener java/lang/Object  1537
+C dev/skomlach/common/network/ConnectionStateListener java/lang/Object  17
+C dev/skomlach/common/network/EndpointProbe java/lang/Object  1537
+C dev/skomlach/common/network/InternetAccess java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/common/network/InternetAccess;>;
+C dev/skomlach/common/network/NetworkApi java/lang/Object  17
+C dev/skomlach/common/network/NetworkApiKt java/lang/Object  17
+C dev/skomlach/common/network/NetworkAvailability java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/common/network/NetworkAvailability;>;
+C dev/skomlach/common/network/NetworkState java/lang/Object  17
+C dev/skomlach/common/network/ProbeCancellation java/lang/Object  1537
+C dev/skomlach/common/network/ProbeResponse java/lang/Object  1025
+C dev/skomlach/common/network/ProbeResponse$Http dev/skomlach/common/network/ProbeResponse  17
+C dev/skomlach/common/network/ProbeResponse$TlsError dev/skomlach/common/network/ProbeResponse  17
+C dev/skomlach/common/network/ProbeResponse$Unreachable dev/skomlach/common/network/ProbeResponse  17
+C dev/skomlach/common/network/ReachabilityResult java/lang/Object  17
+C dev/skomlach/common/network/ReachabilityStatus java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/common/network/ReachabilityStatus;>;
+C dev/skomlach/common/network/TrustedTimeProvider java/lang/Object  17
+C dev/skomlach/common/permissions/AppOpCompatConstants java/lang/Object  17
+C dev/skomlach/common/permissions/PermissionUtils java/lang/Object  17
+C dev/skomlach/common/permissions/PermissionUtils$Companion java/lang/Object  17
+C dev/skomlach/common/permissionui/OwnedResultFragment androidx/fragment/app/Fragment  1025 <T:Ljava/lang/Object;>Landroidx/fragment/app/Fragment;
+C dev/skomlach/common/permissionui/OwnedResultFragment$Companion java/lang/Object  17
+C dev/skomlach/common/permissionui/PermissionUiLabelsKt java/lang/Object  17
+C dev/skomlach/common/permissionui/PermissionsFragment dev/skomlach/common/permissionui/OwnedResultFragment  17 Ldev/skomlach/common/permissionui/OwnedResultFragment<Lkotlin/Unit;>;
+C dev/skomlach/common/permissionui/PermissionsFragment$Companion java/lang/Object  17
+C dev/skomlach/common/permissionui/SettingsLauncher java/lang/Object  17
+C dev/skomlach/common/permissionui/notification/NotificationPermissionsFragment dev/skomlach/common/permissionui/OwnedResultFragment  17 Ldev/skomlach/common/permissionui/OwnedResultFragment<Lkotlin/Unit;>;
+C dev/skomlach/common/permissionui/notification/NotificationPermissionsFragment$Companion java/lang/Object  17
+C dev/skomlach/common/permissionui/notification/NotificationPermissionsHelper java/lang/Object  17
+C dev/skomlach/common/permissionui/notification/PermissionRequestController java/lang/Object  17
+C dev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionGrantedCallback java/lang/Object  1537
+C dev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType;>;
+C dev/skomlach/common/protection/A11yDetection java/lang/Object  17
+C dev/skomlach/common/protection/A11yDetection$A11ySettingsObserver android/database/ContentObserver  17
+C dev/skomlach/common/protection/HookDetection java/lang/Object  17
+C dev/skomlach/common/protection/HookDetection$HookDetectionListener java/lang/Object  1537
+C dev/skomlach/common/protection/InstallerID java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/common/protection/InstallerID;>;
+C dev/skomlach/common/protection/InstallerID$Companion java/lang/Object  17
+C dev/skomlach/common/statusbar/BarType java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/common/statusbar/BarType;>;
+C dev/skomlach/common/statusbar/ColorUtil java/lang/Object  17
+C dev/skomlach/common/statusbar/HelperTool java/lang/Object  17
+C dev/skomlach/common/statusbar/StatusBarIconsDarkMode java/lang/Object  17
+C dev/skomlach/common/statusbar/StatusBarTools java/lang/Object  17
+C dev/skomlach/common/storage/EncryptedSharedPreferences java/lang/Object android/content/SharedPreferences 17
+C dev/skomlach/common/storage/EncryptedSharedPreferences$Companion java/lang/Object  17
+C dev/skomlach/common/storage/ProtectedStorageUnavailableException java/lang/IllegalStateException  17
+C dev/skomlach/common/storage/ProtectedStorageUnavailableExceptionKt java/lang/Object  17
+C dev/skomlach/common/storage/SharedPreferenceProvider java/lang/Object  17
+C dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig java/lang/Object  17
+C dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig$Companion java/lang/Object  17
+C dev/skomlach/common/themes/DarkLightThemeDetectionKt java/lang/Object  17
+C dev/skomlach/common/themes/DarkThemeCheckResult java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/common/themes/DarkThemeCheckResult;>;
+C dev/skomlach/common/themes/SystemMonetDialogs java/lang/Object  17
+C dev/skomlach/common/themes/monet/Extension_ColorKt java/lang/Object  17
+C dev/skomlach/common/themes/monet/SystemColorScheme java/lang/Object  17
+C dev/skomlach/common/themes/monet/SystemColorScheme$Companion java/lang/Object  17
+C dev/skomlach/common/themes/monet/colors/Color java/lang/Object  1537
+C dev/skomlach/common/themes/monet/colors/LinearSrgb java/lang/Object dev/skomlach/common/themes/monet/colors/Color 17
+C dev/skomlach/common/themes/monet/colors/LinearSrgb$Companion java/lang/Object  17
+C dev/skomlach/common/themes/monet/colors/Srgb java/lang/Object dev/skomlach/common/themes/monet/colors/Color 17
+C dev/skomlach/common/themes/monet/colors/Srgb$Companion java/lang/Object  17
+C dev/skomlach/common/translate/LocalizationHelper java/lang/Object  17
+C dev/skomlach/common/translate/TranslateResult java/lang/Object  1537
+F dev/skomlach/common/BuildConfig BUILD_TYPE Ljava/lang/String; 25
+F dev/skomlach/common/BuildConfig DEBUG Z 25
+F dev/skomlach/common/BuildConfig DEVICE_CATALOGUE_REVISION Ljava/lang/String; 25
+F dev/skomlach/common/BuildConfig LIBRARY_PACKAGE_NAME Ljava/lang/String; 25
+F dev/skomlach/common/blur/BlurUtil INSTANCE Ldev/skomlach/common/blur/BlurUtil; 25
+F dev/skomlach/common/blur/BlurUtil$HardwareRendererCompat INSTANCE Ldev/skomlach/common/blur/BlurUtil$HardwareRendererCompat; 25
+F dev/skomlach/common/blur/FastBlurConfigKt DEFAULT_RADIUS I 25
+F dev/skomlach/common/blur/FastBlurConfigKt DEFAULT_SAMPLING I 25
+F dev/skomlach/common/contextprovider/AndroidContext INSTANCE Ldev/skomlach/common/contextprovider/AndroidContext; 25
+F dev/skomlach/common/device/DataProviders INSTANCE Ldev/skomlach/common/device/DataProviders; 25
+F dev/skomlach/common/device/DeviceInfoManager INSTANCE Ldev/skomlach/common/device/DeviceInfoManager; 25
+F dev/skomlach/common/device/DeviceInfoManager OUTDATE_TIME_CACHE_DAYS J 25
+F dev/skomlach/common/device/DeviceInfoManager OUTDATE_TIME_DAYS J 25
+F dev/skomlach/common/device/DeviceInfoManager OUTDATE_TIME_DAYS_FILES J 25
+F dev/skomlach/common/device/DeviceModelManager INSTANCE Ldev/skomlach/common/device/DeviceModelManager; 25
+F dev/skomlach/common/device/DeviceParser INSTANCE Ldev/skomlach/common/device/DeviceParser; 25
+F dev/skomlach/common/device/DeviceSpecManager INSTANCE Ldev/skomlach/common/device/DeviceSpecManager; 25
+F dev/skomlach/common/device/EmulatorDetector INSTANCE Ldev/skomlach/common/device/EmulatorDetector; 25
+F dev/skomlach/common/device/EmulatorKind ANDROID_EMULATOR Ldev/skomlach/common/device/EmulatorKind; 25
+F dev/skomlach/common/device/EmulatorKind ANDY Ldev/skomlach/common/device/EmulatorKind; 25
+F dev/skomlach/common/device/EmulatorKind BLUESTACKS Ldev/skomlach/common/device/EmulatorKind; 25
+F dev/skomlach/common/device/EmulatorKind GENYMOTION Ldev/skomlach/common/device/EmulatorKind; 25
+F dev/skomlach/common/device/EmulatorKind LDPLAYER Ldev/skomlach/common/device/EmulatorKind; 25
+F dev/skomlach/common/device/EmulatorKind MEMU Ldev/skomlach/common/device/EmulatorKind; 25
+F dev/skomlach/common/device/EmulatorKind NOX Ldev/skomlach/common/device/EmulatorKind; 25
+F dev/skomlach/common/device/EmulatorKind VIRTUAL_MACHINE Ldev/skomlach/common/device/EmulatorKind; 25
+F dev/skomlach/common/device/NetworkEmulatorDetector INSTANCE Ldev/skomlach/common/device/NetworkEmulatorDetector; 25
+F dev/skomlach/common/logging/LogCat INSTANCE Ldev/skomlach/common/logging/LogCat; 25
+F dev/skomlach/common/misc/BroadcastTools INSTANCE Ldev/skomlach/common/misc/BroadcastTools; 25
+F dev/skomlach/common/misc/DeviceSettings INSTANCE Ldev/skomlach/common/misc/DeviceSettings; 25
+F dev/skomlach/common/misc/ExecutorHelper INSTANCE Ldev/skomlach/common/misc/ExecutorHelper; 25
+F dev/skomlach/common/misc/HexUtils INSTANCE Ldev/skomlach/common/misc/HexUtils; 25
+F dev/skomlach/common/misc/LastUpdatedTs INSTANCE Ldev/skomlach/common/misc/LastUpdatedTs; 25
+F dev/skomlach/common/misc/LocaleHelper INSTANCE Ldev/skomlach/common/misc/LocaleHelper; 25
+F dev/skomlach/common/misc/ReflectionTools INSTANCE Ldev/skomlach/common/misc/ReflectionTools; 25
+F dev/skomlach/common/misc/ReflectionUtils INSTANCE Ldev/skomlach/common/misc/ReflectionUtils; 25
+F dev/skomlach/common/misc/SettingsHelper INSTANCE Ldev/skomlach/common/misc/SettingsHelper; 25
+F dev/skomlach/common/misc/SystemPropertiesProxy INSTANCE Ldev/skomlach/common/misc/SystemPropertiesProxy; 25
+F dev/skomlach/common/misc/SystemStringsHelper INSTANCE Ldev/skomlach/common/misc/SystemStringsHelper; 25
+F dev/skomlach/common/misc/Utils INSTANCE Ldev/skomlach/common/misc/Utils; 25
+F dev/skomlach/common/multiwindow/MultiWindowSupport Companion Ldev/skomlach/common/multiwindow/MultiWindowSupport$Companion; 25
+F dev/skomlach/common/network/Connection INSTANCE Ldev/skomlach/common/network/Connection; 25
+F dev/skomlach/common/network/InternetAccess AVAILABLE Ldev/skomlach/common/network/InternetAccess; 25
+F dev/skomlach/common/network/InternetAccess CHECKING Ldev/skomlach/common/network/InternetAccess; 25
+F dev/skomlach/common/network/InternetAccess NOT_CHECKED Ldev/skomlach/common/network/InternetAccess; 25
+F dev/skomlach/common/network/InternetAccess UNAVAILABLE Ldev/skomlach/common/network/InternetAccess; 25
+F dev/skomlach/common/network/NetworkApi INSTANCE Ldev/skomlach/common/network/NetworkApi; 25
+F dev/skomlach/common/network/NetworkAvailability BLOCKED Ldev/skomlach/common/network/NetworkAvailability; 25
+F dev/skomlach/common/network/NetworkAvailability CAPTIVE_PORTAL Ldev/skomlach/common/network/NetworkAvailability; 25
+F dev/skomlach/common/network/NetworkAvailability LOCAL_ONLY Ldev/skomlach/common/network/NetworkAvailability; 25
+F dev/skomlach/common/network/NetworkAvailability SUSPENDED Ldev/skomlach/common/network/NetworkAvailability; 25
+F dev/skomlach/common/network/NetworkAvailability UNAVAILABLE Ldev/skomlach/common/network/NetworkAvailability; 25
+F dev/skomlach/common/network/NetworkAvailability UNKNOWN Ldev/skomlach/common/network/NetworkAvailability; 25
+F dev/skomlach/common/network/NetworkAvailability UNVALIDATED Ldev/skomlach/common/network/NetworkAvailability; 25
+F dev/skomlach/common/network/NetworkAvailability VALIDATED Ldev/skomlach/common/network/NetworkAvailability; 25
+F dev/skomlach/common/network/ProbeResponse$TlsError INSTANCE Ldev/skomlach/common/network/ProbeResponse$TlsError; 25
+F dev/skomlach/common/network/ProbeResponse$Unreachable INSTANCE Ldev/skomlach/common/network/ProbeResponse$Unreachable; 25
+F dev/skomlach/common/network/ReachabilityStatus BLOCKED Ldev/skomlach/common/network/ReachabilityStatus; 25
+F dev/skomlach/common/network/ReachabilityStatus NETWORK_CHANGED Ldev/skomlach/common/network/ReachabilityStatus; 25
+F dev/skomlach/common/network/ReachabilityStatus NO_NETWORK Ldev/skomlach/common/network/ReachabilityStatus; 25
+F dev/skomlach/common/network/ReachabilityStatus REACHABLE Ldev/skomlach/common/network/ReachabilityStatus; 25
+F dev/skomlach/common/network/ReachabilityStatus SUSPENDED Ldev/skomlach/common/network/ReachabilityStatus; 25
+F dev/skomlach/common/network/ReachabilityStatus TIMED_OUT Ldev/skomlach/common/network/ReachabilityStatus; 25
+F dev/skomlach/common/network/ReachabilityStatus TLS_ERROR Ldev/skomlach/common/network/ReachabilityStatus; 25
+F dev/skomlach/common/network/ReachabilityStatus UNKNOWN Ldev/skomlach/common/network/ReachabilityStatus; 25
+F dev/skomlach/common/network/ReachabilityStatus UNREACHABLE Ldev/skomlach/common/network/ReachabilityStatus; 25
+F dev/skomlach/common/network/TrustedTimeProvider INSTANCE Ldev/skomlach/common/network/TrustedTimeProvider; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants INSTANCE Ldev/skomlach/common/permissions/AppOpCompatConstants; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_ACCEPT_HANDOVER Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_ACCESS_NOTIFICATIONS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_ACTIVATE_VPN Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_ADD_VOICEMAIL Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_ANSWER_PHONE_CALLS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_ASSIST_SCREENSHOT Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_ASSIST_STRUCTURE Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_AUDIO_ACCESSIBILITY_VOLUME Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_AUDIO_ALARM_VOLUME Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_AUDIO_BLUETOOTH_VOLUME Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_AUDIO_MASTER_VOLUME Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_AUDIO_MEDIA_VOLUME Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_AUDIO_NOTIFICATION_VOLUME Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_AUDIO_RING_VOLUME Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_AUDIO_VOICE_VOLUME Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_BIND_ACCESSIBILITY_SERVICE Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_BLUETOOTH_SCAN Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_BODY_SENSORS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_CALL_PHONE Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_CAMERA Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_CHANGE_WIFI_STATE Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_COARSE_LOCATION Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_FINE_LOCATION Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_GET_ACCOUNTS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_GET_USAGE_STATS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_GPS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_INSTANT_APP_START_FOREGROUND Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_MANAGE_IPSEC_TUNNELS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_MOCK_LOCATION Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_MONITOR_HIGH_POWER_LOCATION Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_MONITOR_LOCATION Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_MUTE_MICROPHONE Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_NEIGHBORING_CELLS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_PICTURE_IN_PICTURE Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_PLAY_AUDIO Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_POST_NOTIFICATION Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_PROCESS_OUTGOING_CALLS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_PROJECT_MEDIA Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_READ_CALENDAR Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_READ_CALL_LOG Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_READ_CELL_BROADCASTS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_READ_CLIPBOARD Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_READ_CONTACTS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_READ_EXTERNAL_STORAGE Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_READ_ICC_SMS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_READ_PHONE_NUMBERS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_READ_PHONE_STATE Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_READ_SMS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_RECEIVE_EMERGENCY_BROADCAST Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_RECEIVE_MMS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_RECEIVE_SMS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_RECEIVE_WAP_PUSH Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_RECORD_AUDIO Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_REQUEST_DELETE_PACKAGES Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_REQUEST_INSTALL_PACKAGES Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_RUN_ANY_IN_BACKGROUND Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_RUN_IN_BACKGROUND Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_SEND_SMS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_START_FOREGROUND Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_SYSTEM_ALERT_WINDOW Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_TAKE_AUDIO_FOCUS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_TAKE_MEDIA_BUTTONS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_TOAST_WINDOW Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_TURN_SCREEN_ON Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_USE_FINGERPRINT Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_USE_SIP Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_VIBRATE Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_WAKE_LOCK Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_WIFI_SCAN Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_WRITE_CALENDAR Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_WRITE_CALL_LOG Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_WRITE_CLIPBOARD Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_WRITE_CONTACTS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_WRITE_EXTERNAL_STORAGE Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_WRITE_ICC_SMS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_WRITE_SETTINGS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_WRITE_SMS Ljava/lang/String; 25
+F dev/skomlach/common/permissions/AppOpCompatConstants OPSTR_WRITE_WALLPAPER Ljava/lang/String; 25
+F dev/skomlach/common/permissions/PermissionUtils Companion Ldev/skomlach/common/permissions/PermissionUtils$Companion; 25
+F dev/skomlach/common/permissions/PermissionUtils INSTANCE Ldev/skomlach/common/permissions/PermissionUtils; 9
+F dev/skomlach/common/permissionui/OwnedResultFragment Companion Ldev/skomlach/common/permissionui/OwnedResultFragment$Companion; 25
+F dev/skomlach/common/permissionui/PermissionsFragment Companion Ldev/skomlach/common/permissionui/PermissionsFragment$Companion; 25
+F dev/skomlach/common/permissionui/SettingsLauncher INSTANCE Ldev/skomlach/common/permissionui/SettingsLauncher; 25
+F dev/skomlach/common/permissionui/notification/NotificationPermissionsFragment Companion Ldev/skomlach/common/permissionui/notification/NotificationPermissionsFragment$Companion; 25
+F dev/skomlach/common/permissionui/notification/NotificationPermissionsHelper INSTANCE Ldev/skomlach/common/permissionui/notification/NotificationPermissionsHelper; 25
+F dev/skomlach/common/permissionui/notification/PermissionRequestController INSTANCE Ldev/skomlach/common/permissionui/notification/PermissionRequestController; 25
+F dev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType CHANNEL_PERMISSION Ldev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType; 25
+F dev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType GENERAL_PERMISSION Ldev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType; 25
+F dev/skomlach/common/protection/A11yDetection INSTANCE Ldev/skomlach/common/protection/A11yDetection; 25
+F dev/skomlach/common/protection/HookDetection INSTANCE Ldev/skomlach/common/protection/HookDetection; 25
+F dev/skomlach/common/protection/InstallerID AMAZON_APPS Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID APPBRAIN Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID APTOIDE Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID AURORA Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID BAIDU Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID Companion Ldev/skomlach/common/protection/InstallerID$Companion; 25
+F dev/skomlach/common/protection/InstallerID FDROID Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID GALAXY_APPS Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID GOOGLE_PLAY Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID HUAWEI_APPS Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID LGWORLD Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID MEIZU_APPS Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID MIUI_APPS Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID MOBANGO Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID MOBILE9 Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID ONEMOBILE Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID OPPO_APPS Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID PP_ASSISTANT Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID SLIDEME Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID SOGOU_MOBILE_ASSISTANT Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID VIVO_APPS Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/protection/InstallerID WANDOUJIA Ldev/skomlach/common/protection/InstallerID; 25
+F dev/skomlach/common/statusbar/BarType NAVBAR Ldev/skomlach/common/statusbar/BarType; 25
+F dev/skomlach/common/statusbar/BarType STATUSBAR Ldev/skomlach/common/statusbar/BarType; 25
+F dev/skomlach/common/statusbar/ColorUtil INSTANCE Ldev/skomlach/common/statusbar/ColorUtil; 25
+F dev/skomlach/common/statusbar/HelperTool INSTANCE Ldev/skomlach/common/statusbar/HelperTool; 25
+F dev/skomlach/common/statusbar/StatusBarIconsDarkMode INSTANCE Ldev/skomlach/common/statusbar/StatusBarIconsDarkMode; 25
+F dev/skomlach/common/statusbar/StatusBarTools INSTANCE Ldev/skomlach/common/statusbar/StatusBarTools; 25
+F dev/skomlach/common/storage/EncryptedSharedPreferences Companion Ldev/skomlach/common/storage/EncryptedSharedPreferences$Companion; 25
+F dev/skomlach/common/storage/SharedPreferenceProvider INSTANCE Ldev/skomlach/common/storage/SharedPreferenceProvider; 25
+F dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig Companion Ldev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig$Companion; 25
+F dev/skomlach/common/themes/DarkThemeCheckResult DARK Ldev/skomlach/common/themes/DarkThemeCheckResult; 25
+F dev/skomlach/common/themes/DarkThemeCheckResult LIGHT Ldev/skomlach/common/themes/DarkThemeCheckResult; 25
+F dev/skomlach/common/themes/DarkThemeCheckResult UNDEFINED Ldev/skomlach/common/themes/DarkThemeCheckResult; 25
+F dev/skomlach/common/themes/SystemMonetDialogs INSTANCE Ldev/skomlach/common/themes/SystemMonetDialogs; 25
+F dev/skomlach/common/themes/monet/SystemColorScheme Companion Ldev/skomlach/common/themes/monet/SystemColorScheme$Companion; 25
+F dev/skomlach/common/themes/monet/colors/LinearSrgb Companion Ldev/skomlach/common/themes/monet/colors/LinearSrgb$Companion; 25
+F dev/skomlach/common/themes/monet/colors/Srgb Companion Ldev/skomlach/common/themes/monet/colors/Srgb$Companion; 25
+F dev/skomlach/common/translate/LocalizationHelper INSTANCE Ldev/skomlach/common/translate/LocalizationHelper; 25
+M dev/skomlach/common/BuildConfig <init>()V 1
+M dev/skomlach/common/blur/BlurUtil captureRegionToBitmap$default(Ldev/skomlach/common/blur/BlurUtil;Landroid/view/Window;Landroid/graphics/Rect;ILjava/lang/Object;)Lcom/google/common/util/concurrent/ListenableFuture; 9
+M dev/skomlach/common/blur/BlurUtil captureRegionToBitmap(Landroid/view/Window;Landroid/graphics/Rect;)Lcom/google/common/util/concurrent/ListenableFuture; 17 (Landroid/view/Window;Landroid/graphics/Rect;)Lcom/google/common/util/concurrent/ListenableFuture<Landroid/graphics/Bitmap;>;
+M dev/skomlach/common/blur/BlurUtil captureToBitmap(Landroid/view/View;)Lcom/google/common/util/concurrent/ListenableFuture; 17 (Landroid/view/View;)Lcom/google/common/util/concurrent/ListenableFuture<Landroid/graphics/Bitmap;>;
+M dev/skomlach/common/blur/BlurUtil forceRedraw(Landroid/view/View;)Lcom/google/common/util/concurrent/ListenableFuture; 17 (Landroid/view/View;)Lcom/google/common/util/concurrent/ListenableFuture<Ljava/lang/Void;>;
+M dev/skomlach/common/blur/BlurUtil getActivity(Landroid/view/View;)Landroid/app/Activity; 17
+M dev/skomlach/common/blur/BlurUtil takeScreenshot(Landroid/view/View;Ldev/skomlach/common/blur/BlurUtil$OnScreenshotListener;)V 17
+M dev/skomlach/common/blur/BlurUtil takeScreenshot(Landroid/view/Window;Ldev/skomlach/common/blur/BlurUtil$OnScreenshotListener;)V 17
+M dev/skomlach/common/blur/BlurUtil takeScreenshotAndBlur(Landroid/view/View;Ldev/skomlach/common/blur/BlurUtil$OnPublishListener;)V 17
+M dev/skomlach/common/blur/BlurUtil takeScreenshotAndBlur(Landroid/view/Window;Ldev/skomlach/common/blur/BlurUtil$OnPublishListener;)V 17
+M dev/skomlach/common/blur/BlurUtil takeScreenshotSync(Landroid/view/View;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; 17 (Landroid/view/View;Lkotlin/coroutines/Continuation<-Landroid/graphics/Bitmap;>;)Ljava/lang/Object;
+M dev/skomlach/common/blur/BlurUtil takeScreenshotSync(Landroid/view/Window;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; 17 (Landroid/view/Window;Lkotlin/coroutines/Continuation<-Landroid/graphics/Bitmap;>;)Ljava/lang/Object;
+M dev/skomlach/common/blur/BlurUtil$BlurSession <init>()V 1
+M dev/skomlach/common/blur/BlurUtil$BlurSession <init>(I)V 1
+M dev/skomlach/common/blur/BlurUtil$BlurSession close()V 1
+M dev/skomlach/common/blur/BlurUtil$BlurSession takeScreenshot(Landroid/view/View;Ldev/skomlach/common/blur/BlurUtil$OnScreenshotListener;)V 17
+M dev/skomlach/common/blur/BlurUtil$BlurSession takeScreenshotAndBlur(Landroid/view/View;Ldev/skomlach/common/blur/BlurUtil$OnPublishListener;)V 17
+M dev/skomlach/common/blur/BlurUtil$HardwareRendererCompat isDrawingEnabled()Z 17
+M dev/skomlach/common/blur/BlurUtil$HardwareRendererCompat setDrawingEnabled(Z)V 17
+M dev/skomlach/common/blur/BlurUtil$ReflectiveMethod <init>(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Class;)V 1 (Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Class<*>;)V
+M dev/skomlach/common/blur/BlurUtil$ReflectiveMethod invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; 17 (Ljava/lang/Object;[Ljava/lang/Object;)TT;
+M dev/skomlach/common/blur/BlurUtil$ReflectiveMethod invokeStatic([Ljava/lang/Object;)Ljava/lang/Object; 17 ([Ljava/lang/Object;)TT;
+M dev/skomlach/common/blur/FastBlurConfig <init>(IIIII)V 1
+M dev/skomlach/common/blur/FastBlurConfig <init>(IIIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/blur/FastBlurConfig component1()I 17
+M dev/skomlach/common/blur/FastBlurConfig component2()I 17
+M dev/skomlach/common/blur/FastBlurConfig component3()I 17
+M dev/skomlach/common/blur/FastBlurConfig component4()I 17
+M dev/skomlach/common/blur/FastBlurConfig component5()I 17
+M dev/skomlach/common/blur/FastBlurConfig copy$default(Ldev/skomlach/common/blur/FastBlurConfig;IIIIIILjava/lang/Object;)Ldev/skomlach/common/blur/FastBlurConfig; 9
+M dev/skomlach/common/blur/FastBlurConfig copy(IIIII)Ldev/skomlach/common/blur/FastBlurConfig; 17
+M dev/skomlach/common/blur/FastBlurConfig equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/blur/FastBlurConfig getColor()I 17
+M dev/skomlach/common/blur/FastBlurConfig getHeight()I 17
+M dev/skomlach/common/blur/FastBlurConfig getRadius()I 17
+M dev/skomlach/common/blur/FastBlurConfig getSampling()I 17
+M dev/skomlach/common/blur/FastBlurConfig getWidth()I 17
+M dev/skomlach/common/blur/FastBlurConfig hashCode()I 1
+M dev/skomlach/common/blur/FastBlurConfig setColor(I)V 17
+M dev/skomlach/common/blur/FastBlurConfig setHeight(I)V 17
+M dev/skomlach/common/blur/FastBlurConfig setRadius(I)V 17
+M dev/skomlach/common/blur/FastBlurConfig setSampling(I)V 17
+M dev/skomlach/common/blur/FastBlurConfig setWidth(I)V 17
+M dev/skomlach/common/blur/FastBlurConfig toString()Ljava/lang/String; 1
+M dev/skomlach/common/contextprovider/AndroidContext getActivity()Landroid/app/Activity; 17
+M dev/skomlach/common/contextprovider/AndroidContext getAppConfiguration()Landroid/content/res/Configuration; 17
+M dev/skomlach/common/contextprovider/AndroidContext getAppContext()Landroid/content/Context; 17
+M dev/skomlach/common/contextprovider/AndroidContext getAppInstance()Landroid/app/Application; 17
+M dev/skomlach/common/contextprovider/AndroidContext getAppLocale()Ljava/util/Locale; 17
+M dev/skomlach/common/contextprovider/AndroidContext getConfigurationLiveData()Landroidx/lifecycle/MutableLiveData; 17 ()Landroidx/lifecycle/MutableLiveData<Lkotlin/Unit;>;
+M dev/skomlach/common/contextprovider/AndroidContext getResumedActivityLiveData()Landroidx/lifecycle/MutableLiveData; 17 ()Landroidx/lifecycle/MutableLiveData<Landroid/app/Activity;>;
+M dev/skomlach/common/contextprovider/AndroidContext getSystemConfiguration()Landroid/content/res/Configuration; 17
+M dev/skomlach/common/contextprovider/AndroidContext getSystemLocale()Ljava/util/Locale; 17
+M dev/skomlach/common/contextprovider/ContextOnApi30Kt animationsDisabled(Landroid/content/Context;)Z 25
+M dev/skomlach/common/contextprovider/ContextOnApi30Kt getFixedContext$default(Landroid/content/Context;IILjava/lang/Object;)Landroid/content/Context; 9
+M dev/skomlach/common/contextprovider/ContextOnApi30Kt getFixedContext(Landroid/content/Context;I)Landroid/content/Context; 25
+M dev/skomlach/common/device/DataProviders checkCache(Ljava/lang/String;)V 17
+M dev/skomlach/common/device/DataProviders findInCacheOrAsset$common_release$default(Ldev/skomlach/common/device/DataProviders;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/Object; 9
+M dev/skomlach/common/device/DataProviders getOrCacheJSON(Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/common/device/DataProviders sanitizeCacheFileName$common_release$default(Ldev/skomlach/common/device/DataProviders;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ljava/lang/String; 9
+M dev/skomlach/common/device/Device <init>()V 1
+M dev/skomlach/common/device/Device <init>(Ljava/lang/String;Ljava/lang/String;Ldev/skomlach/common/device/Specs;)V 1
+M dev/skomlach/common/device/Device <init>(Ljava/lang/String;Ljava/lang/String;Ldev/skomlach/common/device/Specs;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/device/Device component1()Ljava/lang/String; 17
+M dev/skomlach/common/device/Device component2()Ljava/lang/String; 17
+M dev/skomlach/common/device/Device component3()Ldev/skomlach/common/device/Specs; 17
+M dev/skomlach/common/device/Device copy$default(Ldev/skomlach/common/device/Device;Ljava/lang/String;Ljava/lang/String;Ldev/skomlach/common/device/Specs;ILjava/lang/Object;)Ldev/skomlach/common/device/Device; 9
+M dev/skomlach/common/device/Device copy(Ljava/lang/String;Ljava/lang/String;Ldev/skomlach/common/device/Specs;)Ldev/skomlach/common/device/Device; 17
+M dev/skomlach/common/device/Device equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/device/Device getBrand()Ljava/lang/String; 17
+M dev/skomlach/common/device/Device getName()Ljava/lang/String; 17
+M dev/skomlach/common/device/Device getSpecs()Ldev/skomlach/common/device/Specs; 17
+M dev/skomlach/common/device/Device hashCode()I 1
+M dev/skomlach/common/device/Device toString()Ljava/lang/String; 1
+M dev/skomlach/common/device/DeviceInfo <init>(Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;JLdev/skomlach/common/device/EmulatorKind;)V 1 (Ljava/lang/String;Ljava/lang/String;Ljava/util/Set<Ljava/lang/String;>;JLdev/skomlach/common/device/EmulatorKind;)V
+M dev/skomlach/common/device/DeviceInfo <init>(Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;JLdev/skomlach/common/device/EmulatorKind;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/device/DeviceInfo component1()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceInfo component2()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceInfo component3()Ljava/util/Set; 17 ()Ljava/util/Set<Ljava/lang/String;>;
+M dev/skomlach/common/device/DeviceInfo component4()J 17
+M dev/skomlach/common/device/DeviceInfo component5()Ldev/skomlach/common/device/EmulatorKind; 17
+M dev/skomlach/common/device/DeviceInfo copy$default(Ldev/skomlach/common/device/DeviceInfo;Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;JLdev/skomlach/common/device/EmulatorKind;ILjava/lang/Object;)Ldev/skomlach/common/device/DeviceInfo; 9
+M dev/skomlach/common/device/DeviceInfo copy(Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;JLdev/skomlach/common/device/EmulatorKind;)Ldev/skomlach/common/device/DeviceInfo; 17 (Ljava/lang/String;Ljava/lang/String;Ljava/util/Set<Ljava/lang/String;>;JLdev/skomlach/common/device/EmulatorKind;)Ldev/skomlach/common/device/DeviceInfo;
+M dev/skomlach/common/device/DeviceInfo equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/device/DeviceInfo getEmulatorKind()Ldev/skomlach/common/device/EmulatorKind; 17
+M dev/skomlach/common/device/DeviceInfo getModel()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceInfo getModelAsAnsi()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceInfo getSensors()Ljava/util/Set; 17 ()Ljava/util/Set<Ljava/lang/String;>;
+M dev/skomlach/common/device/DeviceInfo getTimeStamp()J 17
+M dev/skomlach/common/device/DeviceInfo hashCode()I 1
+M dev/skomlach/common/device/DeviceInfo toString()Ljava/lang/String; 1
+M dev/skomlach/common/device/DeviceInfoKt hasBiometricSensors(Ldev/skomlach/common/device/DeviceInfo;)Z 25
+M dev/skomlach/common/device/DeviceInfoKt hasFaceID(Ldev/skomlach/common/device/DeviceInfo;)Z 25
+M dev/skomlach/common/device/DeviceInfoKt hasFingerprint(Ldev/skomlach/common/device/DeviceInfo;)Z 25
+M dev/skomlach/common/device/DeviceInfoKt hasHeartrateID(Ldev/skomlach/common/device/DeviceInfo;)Z 25
+M dev/skomlach/common/device/DeviceInfoKt hasIrisScanner(Ldev/skomlach/common/device/DeviceInfo;)Z 25
+M dev/skomlach/common/device/DeviceInfoKt hasPalmID(Ldev/skomlach/common/device/DeviceInfo;)Z 25
+M dev/skomlach/common/device/DeviceInfoKt hasUnderDisplayFingerprint(Ldev/skomlach/common/device/DeviceInfo;)Z 25
+M dev/skomlach/common/device/DeviceInfoKt hasVoiceID(Ldev/skomlach/common/device/DeviceInfo;)Z 25
+M dev/skomlach/common/device/DeviceInfoManager getDeviceInfo(Ldev/skomlach/common/device/DeviceInfoManager$OnDeviceInfoListener;)V 17
+M dev/skomlach/common/device/DeviceInfoManager getDeviceInfoUpdates()Lkotlinx/coroutines/flow/StateFlow; 17 ()Lkotlinx/coroutines/flow/StateFlow<Ldev/skomlach/common/device/DeviceInfo;>;
+M dev/skomlach/common/device/DeviceInfoManager getPREF_NAME()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceModel <init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V 1
+M dev/skomlach/common/device/DeviceModel component1()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceModel component2()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceModel component3()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceModel component4()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceModel copy$default(Ldev/skomlach/common/device/DeviceModel;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ldev/skomlach/common/device/DeviceModel; 9
+M dev/skomlach/common/device/DeviceModel copy(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ldev/skomlach/common/device/DeviceModel; 17
+M dev/skomlach/common/device/DeviceModel equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/device/DeviceModel getBrand()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceModel getDeviceName()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceModel getDeviceNameAsAnsi()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceModel getModel()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceModel hashCode()I 1
+M dev/skomlach/common/device/DeviceModel toString()Ljava/lang/String; 1
+M dev/skomlach/common/device/DeviceModelManager getDeviceModel()Ldev/skomlach/common/device/DeviceModel; 17
+M dev/skomlach/common/device/DeviceModelManager getName(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceParser findDeviceSpecInJson(Ljava/lang/String;Ldev/skomlach/common/device/DeviceModel;)Ldev/skomlach/common/device/DeviceSpec; 17
+M dev/skomlach/common/device/DeviceParserKt extractJsonFragment(Ljava/lang/String;ICC)Ljava/lang/String; 25
+M dev/skomlach/common/device/DeviceParserKt fixModelAsAnsi(Ljava/lang/String;)Ljava/lang/String; 25
+M dev/skomlach/common/device/DeviceSpec <init>(Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;)V 1 (Ljava/lang/String;Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;)V
+M dev/skomlach/common/device/DeviceSpec component1()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceSpec component2()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;
+M dev/skomlach/common/device/DeviceSpec component3()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;
+M dev/skomlach/common/device/DeviceSpec copy$default(Ldev/skomlach/common/device/DeviceSpec;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;ILjava/lang/Object;)Ldev/skomlach/common/device/DeviceSpec; 9
+M dev/skomlach/common/device/DeviceSpec copy(Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;)Ldev/skomlach/common/device/DeviceSpec; 17 (Ljava/lang/String;Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;)Ldev/skomlach/common/device/DeviceSpec;
+M dev/skomlach/common/device/DeviceSpec equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/device/DeviceSpec getMetadata()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;
+M dev/skomlach/common/device/DeviceSpec getPhoneName()Ljava/lang/String; 17
+M dev/skomlach/common/device/DeviceSpec getSpecs()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;
+M dev/skomlach/common/device/DeviceSpec hashCode()I 1
+M dev/skomlach/common/device/DeviceSpec toString()Ljava/lang/String; 1
+M dev/skomlach/common/device/DeviceSpecManager getDeviceSpecCompat(Ldev/skomlach/common/device/DeviceModel;)Ldev/skomlach/common/device/DeviceSpec; 17
+M dev/skomlach/common/device/DeviceSpecManager getModels(Ldev/skomlach/common/device/DeviceSpec;)Ljava/util/Set; 17 (Ldev/skomlach/common/device/DeviceSpec;)Ljava/util/Set<Ljava/lang/String;>;
+M dev/skomlach/common/device/DeviceSpecManager getSensors(Ldev/skomlach/common/device/DeviceSpec;)Ljava/util/Set; 17 (Ldev/skomlach/common/device/DeviceSpec;)Ljava/util/Set<Ljava/lang/String;>;
+M dev/skomlach/common/device/DeviceSpecManager removeBrandPrefixIgnoreCase(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/common/device/EmuExtKt capitalize(Ljava/lang/String;)Ljava/lang/String; 25
+M dev/skomlach/common/device/EmuExtKt getDetectEmulatorKind()Ldev/skomlach/common/device/EmulatorKind; 25
+M dev/skomlach/common/device/EmulatorDetector detect()Ldev/skomlach/common/device/EmulatorKind; 17
+M dev/skomlach/common/device/EmulatorKind getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/common/device/EmulatorKind;>;
+M dev/skomlach/common/device/EmulatorKind valueOf(Ljava/lang/String;)Ldev/skomlach/common/device/EmulatorKind; 9
+M dev/skomlach/common/device/EmulatorKind values()[Ldev/skomlach/common/device/EmulatorKind; 9
+M dev/skomlach/common/device/GsmarenaSpecRecordKt manualParseDeviceSpec(Ljava/lang/String;)Ldev/skomlach/common/device/DeviceSpec; 25
+M dev/skomlach/common/device/NetworkEmulatorDetector identifyByNetwork()Ldev/skomlach/common/device/EmulatorKind; 17
+M dev/skomlach/common/device/Specs <init>()V 1
+M dev/skomlach/common/device/Specs <init>(Ljava/lang/String;)V 1
+M dev/skomlach/common/device/Specs <init>(Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/device/Specs component1()Ljava/lang/String; 17
+M dev/skomlach/common/device/Specs copy$default(Ldev/skomlach/common/device/Specs;Ljava/lang/String;ILjava/lang/Object;)Ldev/skomlach/common/device/Specs; 9
+M dev/skomlach/common/device/Specs copy(Ljava/lang/String;)Ldev/skomlach/common/device/Specs; 17
+M dev/skomlach/common/device/Specs equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/device/Specs getSensors()Ljava/lang/String; 17
+M dev/skomlach/common/device/Specs hashCode()I 1
+M dev/skomlach/common/device/Specs toString()Ljava/lang/String; 1
+M dev/skomlach/common/logging/LogCat getDEBUG()Z 17
+M dev/skomlach/common/logging/LogCat log([Ljava/lang/Object;)V 17
+M dev/skomlach/common/logging/LogCat logError([Ljava/lang/Object;)V 17
+M dev/skomlach/common/logging/LogCat logException(Ljava/lang/Throwable;)V 17
+M dev/skomlach/common/logging/LogCat logException(Ljava/lang/Throwable;[Ljava/lang/Object;)V 17
+M dev/skomlach/common/logging/LogCat setDEBUG(Z)V 17
+M dev/skomlach/common/misc/BroadcastTools registerGlobalBroadcastIntent$default(Ldev/skomlach/common/misc/BroadcastTools;Landroid/content/Context;Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;IILjava/lang/Object;)V 9
+M dev/skomlach/common/misc/BroadcastTools registerGlobalBroadcastIntent(Landroid/content/Context;Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)V 17
+M dev/skomlach/common/misc/BroadcastTools sendGlobalBroadcastIntent(Landroid/content/Context;Landroid/content/Intent;)V 17
+M dev/skomlach/common/misc/BroadcastTools unregisterGlobalBroadcastIntent(Landroid/content/Context;Landroid/content/BroadcastReceiver;)V 17
+M dev/skomlach/common/misc/DeviceSettings printAll()V 17
+M dev/skomlach/common/misc/ExecutorHelper getBackgroundExecutor()Ljava/util/concurrent/Executor; 17
+M dev/skomlach/common/misc/ExecutorHelper getExecutor()Ljava/util/concurrent/Executor; 17
+M dev/skomlach/common/misc/ExecutorHelper getHandler()Landroid/os/Handler; 17
+M dev/skomlach/common/misc/ExecutorHelper getScope()Lkotlinx/coroutines/CoroutineScope; 17
+M dev/skomlach/common/misc/ExecutorHelper post(Ljava/lang/Runnable;)V 17
+M dev/skomlach/common/misc/ExecutorHelper postDelayed(Ljava/lang/Runnable;J)V 17
+M dev/skomlach/common/misc/ExecutorHelper removeCallbacks(Ljava/lang/Runnable;)V 17
+M dev/skomlach/common/misc/ExecutorHelper startOnBackground(Ljava/lang/Runnable;)V 17
+M dev/skomlach/common/misc/ExecutorHelper startOnBackground(Ljava/lang/Runnable;J)V 17
+M dev/skomlach/common/misc/ExecutorHelper$HandlerExecutor <init>()V 1
+M dev/skomlach/common/misc/ExecutorHelper$HandlerExecutor execute(Ljava/lang/Runnable;)V 1
+M dev/skomlach/common/misc/HexUtils bytesToHex([B)Ljava/lang/String; 17
+M dev/skomlach/common/misc/HexUtils hexStringToByteArray(Ljava/lang/String;)[B 17
+M dev/skomlach/common/misc/LastUpdatedTs getTimestamp()J 17
+M dev/skomlach/common/misc/LastUpdatedTs setTimestamp(J)V 17
+M dev/skomlach/common/misc/LocaleHelper bcp47(Ljava/util/Locale;)Ljava/util/Locale; 17
+M dev/skomlach/common/misc/LocaleHelper getDefault(Landroid/content/Context;)Ljava/util/Locale; 17
+M dev/skomlach/common/misc/LocaleHelper onAttach(Landroid/content/Context;)Landroid/content/Context; 17
+M dev/skomlach/common/misc/LocaleHelper systemLocale(Landroid/content/Context;)Ljava/util/Locale; 17
+M dev/skomlach/common/misc/LocaleHelper toBCP47LocaleList([Ljava/lang/String;)Landroidx/core/os/LocaleListCompat; 17
+M dev/skomlach/common/misc/LocaleHelperKt getCurrentLocale(Landroid/content/Context;)Ljava/util/Locale; 25
+M dev/skomlach/common/misc/LocaleHelperKt getCurrentLocale(Landroid/content/res/Configuration;)Ljava/util/Locale; 25
+M dev/skomlach/common/misc/LocaleHelperKt languageCompat(Ljava/util/Locale;)Ljava/lang/String; 25
+M dev/skomlach/common/misc/ReflectionTools callGetOrCreateInstance(Ljava/lang/Class;)Ljava/lang/Object; 17 (Ljava/lang/Class<*>;)Ljava/lang/Object;
+M dev/skomlach/common/misc/ReflectionTools checkBooleanMethodForSignature(Ljava/lang/Class;Ljava/lang/Object;[Ljava/lang/String;)Z 17 (Ljava/lang/Class<*>;Ljava/lang/Object;[Ljava/lang/String;)Z
+M dev/skomlach/common/misc/ReflectionTools checkIntMethodForSignature(Ljava/lang/Class;Ljava/lang/Object;Ljava/lang/String;)I 17 (Ljava/lang/Class<*>;Ljava/lang/Object;Ljava/lang/String;)I
+M dev/skomlach/common/misc/ReflectionTools getClassFromPkg(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Class; 17 (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Class<*>;
+M dev/skomlach/common/misc/ReflectionTools getPathClassLoaderForPkg(Ljava/lang/String;)Ldalvik/system/PathClassLoader; 17
+M dev/skomlach/common/misc/ReflectionUtils printClass(Ljava/lang/StringBuilder;Ljava/lang/Class;)V 17 (Ljava/lang/StringBuilder;Ljava/lang/Class<*>;)V
+M dev/skomlach/common/misc/ReflectionUtils printClass(Ljava/lang/StringBuilder;Ljava/lang/String;)V 17
+M dev/skomlach/common/misc/ReflectionUtils printClasses(Ljava/lang/StringBuilder;Ljava/lang/Class;)V 17 (Ljava/lang/StringBuilder;Ljava/lang/Class<*>;)V
+M dev/skomlach/common/misc/ReflectionUtils printConstructors(Ljava/lang/StringBuilder;Ljava/lang/Class;)V 17 (Ljava/lang/StringBuilder;Ljava/lang/Class<*>;)V
+M dev/skomlach/common/misc/ReflectionUtils printFields(Ljava/lang/StringBuilder;Ljava/lang/Class;)V 17 (Ljava/lang/StringBuilder;Ljava/lang/Class<*>;)V
+M dev/skomlach/common/misc/ReflectionUtils printMethods(Ljava/lang/StringBuilder;Ljava/lang/Class;)V 17 (Ljava/lang/StringBuilder;Ljava/lang/Class<*>;)V
+M dev/skomlach/common/misc/SettingsHelper getFloat$default(Ldev/skomlach/common/misc/SettingsHelper;Landroid/content/Context;Ljava/lang/String;FILjava/lang/Object;)F 9
+M dev/skomlach/common/misc/SettingsHelper getFloat(Landroid/content/Context;Ljava/lang/String;F)F 17
+M dev/skomlach/common/misc/SettingsHelper getInt$default(Ldev/skomlach/common/misc/SettingsHelper;Landroid/content/Context;Ljava/lang/String;IILjava/lang/Object;)I 9
+M dev/skomlach/common/misc/SettingsHelper getInt(Landroid/content/Context;Ljava/lang/String;I)I 17
+M dev/skomlach/common/misc/SettingsHelper getLong$default(Ldev/skomlach/common/misc/SettingsHelper;Landroid/content/Context;Ljava/lang/String;JILjava/lang/Object;)J 9
+M dev/skomlach/common/misc/SettingsHelper getLong(Landroid/content/Context;Ljava/lang/String;J)J 17
+M dev/skomlach/common/misc/SettingsHelper getString$default(Ldev/skomlach/common/misc/SettingsHelper;Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Ljava/lang/String; 9
+M dev/skomlach/common/misc/SettingsHelper getString(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/common/misc/SingleLiveEvent <init>()V 1
+M dev/skomlach/common/misc/SingleLiveEvent call()V 17
+M dev/skomlach/common/misc/SingleLiveEvent observe(Landroidx/lifecycle/LifecycleOwner;Landroidx/lifecycle/Observer;)V 1 (Landroidx/lifecycle/LifecycleOwner;Landroidx/lifecycle/Observer<-TT;>;)V
+M dev/skomlach/common/misc/SingleLiveEvent observeForever(Landroidx/lifecycle/Observer;)V 1 (Landroidx/lifecycle/Observer<-TT;>;)V
+M dev/skomlach/common/misc/SingleLiveEvent removeObserver(Landroidx/lifecycle/Observer;)V 1 (Landroidx/lifecycle/Observer<-TT;>;)V
+M dev/skomlach/common/misc/SingleLiveEvent setValue(Ljava/lang/Object;)V 1 (TT;)V
+M dev/skomlach/common/misc/SingleLiveEventKt post(Ldev/skomlach/common/misc/SingleLiveEvent;)V 25 (Ldev/skomlach/common/misc/SingleLiveEvent<Lkotlin/Unit;>;)V
+M dev/skomlach/common/misc/SystemPropertiesProxy get(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/common/misc/SystemPropertiesProxy get(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/common/misc/SystemStringsHelper getFromSystem(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/common/misc/Utils isAtLeastR()Z 17
+M dev/skomlach/common/misc/Utils isAtLeastS()Z 17
+M dev/skomlach/common/misc/Utils isAtLeastT()Z 17
+M dev/skomlach/common/misc/Utils isAtLeastU()Z 17
+M dev/skomlach/common/misc/Utils prefetchStrings()V 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport <init>(Ljava/lang/ref/WeakReference;ZLkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/multiwindow/MultiWindowSupport currentWindowSize()Landroid/graphics/Point; 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport dialogWindowSize$default(Ldev/skomlach/common/multiwindow/MultiWindowSupport;ZILjava/lang/Object;)Landroid/graphics/Point; 9
+M dev/skomlach/common/multiwindow/MultiWindowSupport getCanLockCurrentOrientation()Z 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport getNavBarDividerHeight()I 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport getNavigationBarHeight()I 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport getNavigationBarWidth()I 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport getRealScreenSize()Landroid/graphics/Point; 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport getRequestedScreenOrientation()I 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport getScreenOrientation()I 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport getStatusBarHeight()I 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport hasNavBar()Z 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport isInMultiWindow()Z 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport isInPictureInPicture()Z 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport isLaunchedFromBubble()Z 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport isWindowOnScreenBottom()Z 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport resolveDialogWidth(I)I 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/multiwindow/MultiWindowSupport$Companion get()Ldev/skomlach/common/multiwindow/MultiWindowSupport; 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport$Companion get(Landroid/app/Activity;)Ldev/skomlach/common/multiwindow/MultiWindowSupport; 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport$Companion get(Landroid/app/Activity;Z)Ldev/skomlach/common/multiwindow/MultiWindowSupport; 17
+M dev/skomlach/common/multiwindow/MultiWindowSupport$Companion isTablet()Z 17
+M dev/skomlach/common/multiwindow/WindowMetricsCompatKt buildWindowState$default(Landroid/app/Activity;Landroid/content/Context;ZZILjava/lang/Object;)Ldev/skomlach/common/multiwindow/WindowState; 9
+M dev/skomlach/common/multiwindow/WindowStatePolicyKt calculateWindowState$default(Ldev/skomlach/common/multiwindow/WindowBoundsPx;Ldev/skomlach/common/multiwindow/WindowBoundsPx;Ldev/skomlach/common/multiwindow/WindowBoundsPx;Ldev/skomlach/common/multiwindow/WindowInsetsPx;ZZZZZLdev/skomlach/common/multiwindow/WindowInsetsPx;Ldev/skomlach/common/multiwindow/WindowInsetsPx;ILjava/lang/Object;)Ldev/skomlach/common/multiwindow/WindowState; 9
+M dev/skomlach/common/network/Connection addNetworkListener(Ldev/skomlach/common/network/Connection$NetworkListener;)V 17
+M dev/skomlach/common/network/Connection finalize()V 17
+M dev/skomlach/common/network/Connection notifyConnectionChanged(Z)V 17
+M dev/skomlach/common/network/Connection removeNetworkListener(Ldev/skomlach/common/network/Connection$NetworkListener;)V 17
+M dev/skomlach/common/network/ConnectionStateListener <init>()V 1
+M dev/skomlach/common/network/ConnectionStateListener refreshState$common_release$default(Ldev/skomlach/common/network/ConnectionStateListener;ZZILjava/lang/Object;)Ldev/skomlach/common/network/NetworkState; 9
+M dev/skomlach/common/network/InternetAccess getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/common/network/InternetAccess;>;
+M dev/skomlach/common/network/InternetAccess valueOf(Ljava/lang/String;)Ldev/skomlach/common/network/InternetAccess; 9
+M dev/skomlach/common/network/InternetAccess values()[Ldev/skomlach/common/network/InternetAccess; 9
+M dev/skomlach/common/network/NetworkApi createConnection(Ljava/lang/String;I)Ljava/net/HttpURLConnection; 17
+M dev/skomlach/common/network/NetworkApi fastCopy(Ljava/io/InputStream;Ljava/io/OutputStream;)V 17
+M dev/skomlach/common/network/NetworkApi getNetworkState()Lkotlinx/coroutines/flow/StateFlow; 17 ()Lkotlinx/coroutines/flow/StateFlow<Ldev/skomlach/common/network/NetworkState;>;
+M dev/skomlach/common/network/NetworkApi getOsNetworkState()Lkotlinx/coroutines/flow/StateFlow; 17 ()Lkotlinx/coroutines/flow/StateFlow<Ldev/skomlach/common/network/NetworkState;>;
+M dev/skomlach/common/network/NetworkApi hasInternet()Z 17
+M dev/skomlach/common/network/NetworkApi hasNetworkTransport()Z 17
+M dev/skomlach/common/network/NetworkApi isWebUrl(Ljava/lang/String;)Z 17
+M dev/skomlach/common/network/NetworkApi networkStateFor(Landroid/net/Network;)Lkotlinx/coroutines/flow/StateFlow; 17 (Landroid/net/Network;)Lkotlinx/coroutines/flow/StateFlow<Ldev/skomlach/common/network/NetworkState;>;
+M dev/skomlach/common/network/NetworkApi probeReachability$default(Ldev/skomlach/common/network/NetworkApi;Ljava/lang/String;Ldev/skomlach/common/network/EndpointProbe;JJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object; 9
+M dev/skomlach/common/network/NetworkApi probeReachability$default(Ldev/skomlach/common/network/NetworkApi;Ljava/lang/String;Ldev/skomlach/common/network/EndpointProbe;Landroid/net/Network;JJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object; 9
+M dev/skomlach/common/network/NetworkApi probeReachability(Ljava/lang/String;Ldev/skomlach/common/network/EndpointProbe;JJLkotlin/coroutines/Continuation;)Ljava/lang/Object; 17 (Ljava/lang/String;Ldev/skomlach/common/network/EndpointProbe;JJLkotlin/coroutines/Continuation<-Ldev/skomlach/common/network/ReachabilityResult;>;)Ljava/lang/Object;
+M dev/skomlach/common/network/NetworkApi probeReachability(Ljava/lang/String;Ldev/skomlach/common/network/EndpointProbe;Landroid/net/Network;JJLkotlin/coroutines/Continuation;)Ljava/lang/Object; 17 (Ljava/lang/String;Ldev/skomlach/common/network/EndpointProbe;Landroid/net/Network;JJLkotlin/coroutines/Continuation<-Ldev/skomlach/common/network/ReachabilityResult;>;)Ljava/lang/Object;
+M dev/skomlach/common/network/NetworkApi refreshConnectionState()Z 17
+M dev/skomlach/common/network/NetworkApi refreshNetworkState()Ldev/skomlach/common/network/NetworkState; 17
+M dev/skomlach/common/network/NetworkApi resolveUrl(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/common/network/NetworkApi setInternetCheckEndpoints(Ljava/util/List;)V 17 (Ljava/util/List<Ljava/lang/String;>;)V
+M dev/skomlach/common/network/NetworkApi setInternetCheckEndpoints(Ljava/util/List;Z)V 17 (Ljava/util/List<Ljava/lang/String;>;Z)V
+M dev/skomlach/common/network/NetworkApiKt checkReachabilityWithinDeadline$default(JLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Ljava/lang/Long;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object; 9
+M dev/skomlach/common/network/NetworkAvailability getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/common/network/NetworkAvailability;>;
+M dev/skomlach/common/network/NetworkAvailability valueOf(Ljava/lang/String;)Ldev/skomlach/common/network/NetworkAvailability; 9
+M dev/skomlach/common/network/NetworkAvailability values()[Ldev/skomlach/common/network/NetworkAvailability; 9
+M dev/skomlach/common/network/NetworkState <init>()V 1
+M dev/skomlach/common/network/NetworkState <init>(Ldev/skomlach/common/network/NetworkAvailability;Ljava/lang/Long;ZJZLjava/util/Set;Ldev/skomlach/common/network/InternetAccess;)V 1 (Ldev/skomlach/common/network/NetworkAvailability;Ljava/lang/Long;ZJZLjava/util/Set<Ljava/lang/Integer;>;Ldev/skomlach/common/network/InternetAccess;)V
+M dev/skomlach/common/network/NetworkState <init>(Ldev/skomlach/common/network/NetworkAvailability;Ljava/lang/Long;ZJZLjava/util/Set;Ldev/skomlach/common/network/InternetAccess;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/network/NetworkState component1()Ldev/skomlach/common/network/NetworkAvailability; 17
+M dev/skomlach/common/network/NetworkState component2()Ljava/lang/Long; 17
+M dev/skomlach/common/network/NetworkState component3()Z 17
+M dev/skomlach/common/network/NetworkState component4()J 17
+M dev/skomlach/common/network/NetworkState component5()Z 17
+M dev/skomlach/common/network/NetworkState component6()Ljava/util/Set; 17 ()Ljava/util/Set<Ljava/lang/Integer;>;
+M dev/skomlach/common/network/NetworkState component7()Ldev/skomlach/common/network/InternetAccess; 17
+M dev/skomlach/common/network/NetworkState copy$default(Ldev/skomlach/common/network/NetworkState;Ldev/skomlach/common/network/NetworkAvailability;Ljava/lang/Long;ZJZLjava/util/Set;Ldev/skomlach/common/network/InternetAccess;ILjava/lang/Object;)Ldev/skomlach/common/network/NetworkState; 9
+M dev/skomlach/common/network/NetworkState copy(Ldev/skomlach/common/network/NetworkAvailability;Ljava/lang/Long;ZJZLjava/util/Set;Ldev/skomlach/common/network/InternetAccess;)Ldev/skomlach/common/network/NetworkState; 17 (Ldev/skomlach/common/network/NetworkAvailability;Ljava/lang/Long;ZJZLjava/util/Set<Ljava/lang/Integer;>;Ldev/skomlach/common/network/InternetAccess;)Ldev/skomlach/common/network/NetworkState;
+M dev/skomlach/common/network/NetworkState equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/network/NetworkState getAvailability()Ldev/skomlach/common/network/NetworkAvailability; 17
+M dev/skomlach/common/network/NetworkState getGeneration()J 17
+M dev/skomlach/common/network/NetworkState getHasInternetCapability()Z 17
+M dev/skomlach/common/network/NetworkState getHasNetworkTransport()Z 17
+M dev/skomlach/common/network/NetworkState getInternetAccess()Ldev/skomlach/common/network/InternetAccess; 17
+M dev/skomlach/common/network/NetworkState getNetworkId()Ljava/lang/Long; 17
+M dev/skomlach/common/network/NetworkState getTransports()Ljava/util/Set; 17 ()Ljava/util/Set<Ljava/lang/Integer;>;
+M dev/skomlach/common/network/NetworkState hashCode()I 1
+M dev/skomlach/common/network/NetworkState isConnected()Z 17
+M dev/skomlach/common/network/NetworkState isVpn()Z 17
+M dev/skomlach/common/network/NetworkState toString()Ljava/lang/String; 1
+M dev/skomlach/common/network/ProbeResponse <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/network/ProbeResponse$Http <init>(I)V 1
+M dev/skomlach/common/network/ProbeResponse$Http component1()I 17
+M dev/skomlach/common/network/ProbeResponse$Http copy$default(Ldev/skomlach/common/network/ProbeResponse$Http;IILjava/lang/Object;)Ldev/skomlach/common/network/ProbeResponse$Http; 9
+M dev/skomlach/common/network/ProbeResponse$Http copy(I)Ldev/skomlach/common/network/ProbeResponse$Http; 17
+M dev/skomlach/common/network/ProbeResponse$Http equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/network/ProbeResponse$Http getStatusCode()I 17
+M dev/skomlach/common/network/ProbeResponse$Http hashCode()I 1
+M dev/skomlach/common/network/ProbeResponse$Http toString()Ljava/lang/String; 1
+M dev/skomlach/common/network/ReachabilityResult <init>(Ldev/skomlach/common/network/ReachabilityStatus;Ldev/skomlach/common/network/NetworkState;Ljava/lang/Integer;)V 1
+M dev/skomlach/common/network/ReachabilityResult <init>(Ldev/skomlach/common/network/ReachabilityStatus;Ldev/skomlach/common/network/NetworkState;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/network/ReachabilityResult component1()Ldev/skomlach/common/network/ReachabilityStatus; 17
+M dev/skomlach/common/network/ReachabilityResult component2()Ldev/skomlach/common/network/NetworkState; 17
+M dev/skomlach/common/network/ReachabilityResult component3()Ljava/lang/Integer; 17
+M dev/skomlach/common/network/ReachabilityResult copy$default(Ldev/skomlach/common/network/ReachabilityResult;Ldev/skomlach/common/network/ReachabilityStatus;Ldev/skomlach/common/network/NetworkState;Ljava/lang/Integer;ILjava/lang/Object;)Ldev/skomlach/common/network/ReachabilityResult; 9
+M dev/skomlach/common/network/ReachabilityResult copy(Ldev/skomlach/common/network/ReachabilityStatus;Ldev/skomlach/common/network/NetworkState;Ljava/lang/Integer;)Ldev/skomlach/common/network/ReachabilityResult; 17
+M dev/skomlach/common/network/ReachabilityResult equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/network/ReachabilityResult getHttpStatusCode()Ljava/lang/Integer; 17
+M dev/skomlach/common/network/ReachabilityResult getNetwork()Ldev/skomlach/common/network/NetworkState; 17
+M dev/skomlach/common/network/ReachabilityResult getStatus()Ldev/skomlach/common/network/ReachabilityStatus; 17
+M dev/skomlach/common/network/ReachabilityResult hashCode()I 1
+M dev/skomlach/common/network/ReachabilityResult toString()Ljava/lang/String; 1
+M dev/skomlach/common/network/ReachabilityStatus getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/common/network/ReachabilityStatus;>;
+M dev/skomlach/common/network/ReachabilityStatus valueOf(Ljava/lang/String;)Ldev/skomlach/common/network/ReachabilityStatus; 9
+M dev/skomlach/common/network/ReachabilityStatus values()[Ldev/skomlach/common/network/ReachabilityStatus; 9
+M dev/skomlach/common/network/TrustedTimeProvider localTime()Ljava/time/LocalTime; 17
+M dev/skomlach/common/network/TrustedTimeProvider nowMillis()J 17
+M dev/skomlach/common/network/TrustedTimeProvider putTimer$default(Ldev/skomlach/common/network/TrustedTimeProvider;Landroid/content/SharedPreferences$Editor;Ljava/lang/String;JZILjava/lang/Object;)V 9
+M dev/skomlach/common/network/TrustedTimeProvider putTimer(Landroid/content/SharedPreferences$Editor;Ljava/lang/String;JZ)V 17
+M dev/skomlach/common/network/TrustedTimeProvider timerActive(Landroid/content/SharedPreferences;Ljava/lang/String;JJ)Z 17
+M dev/skomlach/common/permissions/AppOpCompatConstants getAppOpFromPermission(Ljava/lang/String;)Ljava/lang/String; 25
+M dev/skomlach/common/permissions/PermissionUtils appOpPermissionsCheck(Ljava/lang/String;ILjava/lang/String;)I 17
+M dev/skomlach/common/permissions/PermissionUtils getPermissions(Ljava/util/List;)Ljava/util/HashMap; 17 (Ljava/util/List<Ljava/lang/String;>;)Ljava/util/HashMap<Ljava/lang/String;Ljava/lang/String;>;
+M dev/skomlach/common/permissions/PermissionUtils hasSelfPermissions(Ljava/util/List;)Z 17 (Ljava/util/List<Ljava/lang/String;>;)Z
+M dev/skomlach/common/permissions/PermissionUtils hasSelfPermissions([Ljava/lang/String;)Z 17
+M dev/skomlach/common/permissions/PermissionUtils isAllowedNotificationsChannelPermission(Ljava/lang/String;)Z 17
+M dev/skomlach/common/permissions/PermissionUtils isAllowedNotificationsPermission()Z 17
+M dev/skomlach/common/permissions/PermissionUtils isAllowedOverlayPermission()Z 17
+M dev/skomlach/common/permissions/PermissionUtils isAllowedPermissionForUsageStat()Z 17
+M dev/skomlach/common/permissions/PermissionUtils isEnabledDontKeepActivities(Landroid/content/Context;)Z 17
+M dev/skomlach/common/permissions/PermissionUtils verifyPermissions([I)Z 17
+M dev/skomlach/common/permissions/PermissionUtils$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/permissionui/OwnedResultFragment <init>()V 1
+M dev/skomlach/common/permissionui/OwnedResultFragment completeRequest(Ljava/lang/Object;)V 20 (TT;)V
+M dev/skomlach/common/permissionui/OwnedResultFragment onDestroy()V 1
+M dev/skomlach/common/permissionui/OwnedResultFragment onResume()V 17
+M dev/skomlach/common/permissionui/OwnedResultFragment$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/permissionui/OwnedResultFragment$Companion launchOwnedResult(Landroidx/fragment/app/FragmentActivity;Ldev/skomlach/common/permissionui/OwnedResultFragment;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0; 17 <T:Ljava/lang/Object;>(Landroidx/fragment/app/FragmentActivity;Ldev/skomlach/common/permissionui/OwnedResultFragment<TT;>;Ljava/lang/String;Lkotlin/jvm/functions/Function1<-TT;Lkotlin/Unit;>;)Lkotlin/jvm/functions/Function0<Lkotlin/Unit;>;
+M dev/skomlach/common/permissionui/PermissionUiLabelsKt resolveApplicationTitle(Landroidx/fragment/app/Fragment;)Ljava/lang/CharSequence; 25
+M dev/skomlach/common/permissionui/PermissionsFragment <init>()V 1
+M dev/skomlach/common/permissionui/PermissionsFragment launchRequest()V 4
+M dev/skomlach/common/permissionui/PermissionsFragment onDestroy()V 1
+M dev/skomlach/common/permissionui/PermissionsFragment$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/permissionui/PermissionsFragment$Companion askForPermissions(Landroidx/fragment/app/FragmentActivity;Ljava/util/List;Ljava/lang/Runnable;)V 17 (Landroidx/fragment/app/FragmentActivity;Ljava/util/List<Ljava/lang/String;>;Ljava/lang/Runnable;)V
+M dev/skomlach/common/permissionui/PermissionsFragment$Companion extractDescriptionsForPermissions(Ljava/util/List;)Ljava/lang/String; 17 (Ljava/util/List<Ljava/lang/String;>;)Ljava/lang/String;
+M dev/skomlach/common/permissionui/PermissionsFragment$Companion launchOwned(Landroidx/fragment/app/FragmentActivity;Ljava/util/List;Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0; 17 (Landroidx/fragment/app/FragmentActivity;Ljava/util/List<Ljava/lang/String;>;Lkotlin/jvm/functions/Function1<-Ljava/lang/Boolean;Lkotlin/Unit;>;)Lkotlin/jvm/functions/Function0<Lkotlin/Unit;>;
+M dev/skomlach/common/permissionui/SettingsLauncher privacy(Lkotlin/jvm/functions/Function1;)Z 17 (Lkotlin/jvm/functions/Function1<-Landroid/content/Intent;Lkotlin/Unit;>;)Z
+M dev/skomlach/common/permissionui/notification/NotificationPermissionsFragment <init>()V 1
+M dev/skomlach/common/permissionui/notification/NotificationPermissionsFragment launchRequest()V 4
+M dev/skomlach/common/permissionui/notification/NotificationPermissionsFragment onDestroy()V 1
+M dev/skomlach/common/permissionui/notification/NotificationPermissionsFragment$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/permissionui/notification/NotificationPermissionsFragment$Companion askForPermissions(Landroidx/fragment/app/FragmentActivity;Ldev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType;Ljava/lang/String;Ljava/lang/Runnable;)V 17
+M dev/skomlach/common/permissionui/notification/NotificationPermissionsFragment$Companion getOneUiVersion()Ljava/lang/String; 17
+M dev/skomlach/common/permissionui/notification/NotificationPermissionsHelper checkNotificationPermissions$default(Ldev/skomlach/common/permissionui/notification/NotificationPermissionsHelper;Landroid/app/Activity;Ljava/lang/String;Ljava/lang/Runnable;Ljava/lang/Runnable;ILjava/lang/Object;)V 9
+M dev/skomlach/common/permissionui/notification/NotificationPermissionsHelper checkNotificationPermissions(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/Runnable;Ljava/lang/Runnable;)V 17
+M dev/skomlach/common/permissionui/notification/NotificationPermissionsHelper checkOwned(Landroidx/fragment/app/FragmentActivity;Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Lkotlin/jvm/functions/Function0; 17 (Landroidx/fragment/app/FragmentActivity;Ljava/lang/String;Lkotlin/jvm/functions/Function1<-Ljava/lang/Boolean;Lkotlin/Unit;>;)Lkotlin/jvm/functions/Function0<Lkotlin/Unit;>;
+M dev/skomlach/common/permissionui/notification/PermissionRequestController askNotificationsChannelsPermission(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/Runnable;Ljava/lang/Runnable;)V 17
+M dev/skomlach/common/permissionui/notification/PermissionRequestController askNotificationsPermission(Landroid/app/Activity;Ljava/lang/Runnable;Ljava/lang/Runnable;)V 17
+M dev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType;>;
+M dev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType valueOf(Ljava/lang/String;)Ldev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType; 9
+M dev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType values()[Ldev/skomlach/common/permissionui/notification/PermissionRequestController$PermissionType; 9
+M dev/skomlach/common/protection/A11yDetection clearCache()V 17
+M dev/skomlach/common/protection/A11yDetection hasWhiteListedService(Landroid/content/Context;)Z 17
+M dev/skomlach/common/protection/A11yDetection shouldWeTrustA11y(Landroid/content/Context;)Z 17
+M dev/skomlach/common/protection/A11yDetection$A11ySettingsObserver <init>(Landroid/os/Handler;Landroid/content/Context;)V 1
+M dev/skomlach/common/protection/A11yDetection$A11ySettingsObserver onChange(Z)V 1
+M dev/skomlach/common/protection/A11yDetection$A11ySettingsObserver register()V 17
+M dev/skomlach/common/protection/A11yDetection$A11ySettingsObserver unregister()V 17
+M dev/skomlach/common/protection/HookDetection detect(Ldev/skomlach/common/protection/HookDetection$HookDetectionListener;)V 17
+M dev/skomlach/common/protection/InstallerID getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/common/protection/InstallerID;>;
+M dev/skomlach/common/protection/InstallerID toIDs()Ljava/util/List; 17 ()Ljava/util/List<Ljava/lang/String;>;
+M dev/skomlach/common/protection/InstallerID toString()Ljava/lang/String; 1
+M dev/skomlach/common/protection/InstallerID valueOf(Ljava/lang/String;)Ldev/skomlach/common/protection/InstallerID; 9
+M dev/skomlach/common/protection/InstallerID values()[Ldev/skomlach/common/protection/InstallerID; 9
+M dev/skomlach/common/protection/InstallerID$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/protection/InstallerID$Companion getInstallerId(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/common/protection/InstallerID$Companion verifyInstallerId(Landroid/content/Context;Ljava/lang/String;)Z 17
+M dev/skomlach/common/statusbar/BarType getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/common/statusbar/BarType;>;
+M dev/skomlach/common/statusbar/BarType valueOf(Ljava/lang/String;)Ldev/skomlach/common/statusbar/BarType; 9
+M dev/skomlach/common/statusbar/BarType values()[Ldev/skomlach/common/statusbar/BarType; 9
+M dev/skomlach/common/statusbar/ColorUtil blend$default(Ldev/skomlach/common/statusbar/ColorUtil;IIDILjava/lang/Object;)I 9
+M dev/skomlach/common/statusbar/ColorUtil blend(IID)I 17
+M dev/skomlach/common/statusbar/ColorUtil colorDistance(DDDDDD)D 17
+M dev/skomlach/common/statusbar/ColorUtil colorDistance(II)D 17
+M dev/skomlach/common/statusbar/ColorUtil isDark(I)Z 17
+M dev/skomlach/common/statusbar/HelperTool isVisible(Landroid/view/View;I)Z 17
+M dev/skomlach/common/statusbar/HelperTool setFlag(Landroid/view/Window;ZI)Z 17
+M dev/skomlach/common/statusbar/HelperTool setFlameFlag(Landroid/view/Window;ZI)Z 17
+M dev/skomlach/common/statusbar/HelperTool setMIUIFlag(Landroid/view/Window;ZI)Z 17
+M dev/skomlach/common/statusbar/HelperTool setUIVisibilityFlag(Landroid/view/Window;ZI)Z 17
+M dev/skomlach/common/statusbar/StatusBarIconsDarkMode setDarkIconMode(Landroid/view/Window;ZLdev/skomlach/common/statusbar/BarType;)Z 17
+M dev/skomlach/common/statusbar/StatusBarTools setNavBarAndStatusBarColors$default(Ldev/skomlach/common/statusbar/StatusBarTools;Landroid/view/Window;IIILjava/lang/Boolean;ILjava/lang/Object;)V 9
+M dev/skomlach/common/statusbar/StatusBarTools setNavBarAndStatusBarColors(Landroid/view/Window;IIILjava/lang/Boolean;)V 17
+M dev/skomlach/common/storage/EncryptedSharedPreferences <init>(Landroid/content/Context;Ljava/lang/String;)V 1
+M dev/skomlach/common/storage/EncryptedSharedPreferences <init>(Landroid/content/Context;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/storage/EncryptedSharedPreferences contains(Ljava/lang/String;)Z 1
+M dev/skomlach/common/storage/EncryptedSharedPreferences edit()Landroid/content/SharedPreferences$Editor; 1
+M dev/skomlach/common/storage/EncryptedSharedPreferences getAll()Ljava/util/Map; 1 ()Ljava/util/Map<Ljava/lang/String;-Ljava/lang/Object;>;
+M dev/skomlach/common/storage/EncryptedSharedPreferences getBoolean(Ljava/lang/String;Z)Z 1
+M dev/skomlach/common/storage/EncryptedSharedPreferences getFloat(Ljava/lang/String;F)F 1
+M dev/skomlach/common/storage/EncryptedSharedPreferences getInt(Ljava/lang/String;I)I 1
+M dev/skomlach/common/storage/EncryptedSharedPreferences getLong(Ljava/lang/String;J)J 1
+M dev/skomlach/common/storage/EncryptedSharedPreferences getString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; 1
+M dev/skomlach/common/storage/EncryptedSharedPreferences getStringSet(Ljava/lang/String;Ljava/util/Set;)Ljava/util/Set; 1 (Ljava/lang/String;Ljava/util/Set<Ljava/lang/String;>;)Ljava/util/Set<Ljava/lang/String;>;
+M dev/skomlach/common/storage/EncryptedSharedPreferences keySet()Ljava/util/Set; 17 ()Ljava/util/Set<Ljava/lang/String;>;
+M dev/skomlach/common/storage/EncryptedSharedPreferences registerOnSharedPreferenceChangeListener(Landroid/content/SharedPreferences$OnSharedPreferenceChangeListener;)V 1
+M dev/skomlach/common/storage/EncryptedSharedPreferences unregisterOnSharedPreferenceChangeListener(Landroid/content/SharedPreferences$OnSharedPreferenceChangeListener;)V 1
+M dev/skomlach/common/storage/EncryptedSharedPreferences$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/storage/ProtectedStorageUnavailableException <init>()V 1
+M dev/skomlach/common/storage/ProtectedStorageUnavailableException <init>(Ljava/lang/String;Ljava/lang/Throwable;)V 1
+M dev/skomlach/common/storage/ProtectedStorageUnavailableException <init>(Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/storage/ProtectedStorageUnavailableExceptionKt editProtected(Landroid/content/SharedPreferences;Lkotlin/jvm/functions/Function1;)V 25 (Landroid/content/SharedPreferences;Lkotlin/jvm/functions/Function1<-Landroid/content/SharedPreferences$Editor;Lkotlin/Unit;>;)V
+M dev/skomlach/common/storage/ProtectedStorageUnavailableExceptionKt protectedKeys(Landroid/content/SharedPreferences;)Ljava/util/Set; 25 (Landroid/content/SharedPreferences;)Ljava/util/Set<Ljava/lang/String;>;
+M dev/skomlach/common/storage/ProtectedStorageUnavailableExceptionKt runProtectedStorageMaintenance(Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)V 25 (Lkotlin/jvm/functions/Function1<-Ldev/skomlach/common/storage/ProtectedStorageUnavailableException;Lkotlin/Unit;>;Lkotlin/jvm/functions/Function0<Lkotlin/Unit;>;)V
+M dev/skomlach/common/storage/ProtectedStorageUnavailableExceptionKt visitProtectedStrings(Landroid/content/SharedPreferences;Ljava/lang/String;Lkotlin/jvm/functions/Function2;)V 25 (Landroid/content/SharedPreferences;Ljava/lang/String;Lkotlin/jvm/functions/Function2<-Ljava/lang/String;-Ljava/lang/String;Ljava/lang/Boolean;>;)V
+M dev/skomlach/common/storage/SharedPreferenceProvider getPreferences(Ljava/lang/String;)Landroid/content/SharedPreferences; 17
+M dev/skomlach/common/storage/SharedPreferenceProvider getProtectedPreferences(Ljava/lang/String;)Landroid/content/SharedPreferences; 17
+M dev/skomlach/common/storage/SharedPreferenceProvider warmUpProtectedStorage([Ljava/lang/String;)V 17
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig <init>([B[B)V 1
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig component1()[B 17
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig component2()[B 17
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig copy$default(Ldev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig;[B[BILjava/lang/Object;)Ldev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig; 9
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig copy([B[B)Ldev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig; 17
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig getPassword()[B 17
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig getSalt()[B 17
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig hashCode()I 1
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig toString()Ljava/lang/String; 1
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig$Companion getFailClosedWhenKeyStoreUnavailable()Z 17
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig$Companion getLegacyDeviceIdInstance()Ldev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig; 17
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig$Companion getPrimaryInstance()Ldev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig; 17
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig$Companion getSecondaryInstance()Ldev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig; 17
+M dev/skomlach/common/storage/SharedPreferenceProvider$EncryptionConfig$Companion setFailClosedWhenKeyStoreUnavailable(Z)V 17
+M dev/skomlach/common/themes/DarkLightThemeDetectionKt getIsOsDarkTheme(Landroid/content/Context;)Ldev/skomlach/common/themes/DarkThemeCheckResult; 25
+M dev/skomlach/common/themes/DarkThemeCheckResult getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/common/themes/DarkThemeCheckResult;>;
+M dev/skomlach/common/themes/DarkThemeCheckResult valueOf(Ljava/lang/String;)Ldev/skomlach/common/themes/DarkThemeCheckResult; 9
+M dev/skomlach/common/themes/DarkThemeCheckResult values()[Ldev/skomlach/common/themes/DarkThemeCheckResult; 9
+M dev/skomlach/common/themes/SystemMonetDialogs showAlertDialog$default(Ldev/skomlach/common/themes/SystemMonetDialogs;Landroid/app/Activity;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;ZLandroid/view/View;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Landroid/app/Dialog; 9
+M dev/skomlach/common/themes/SystemMonetDialogs showAlertDialog(Landroid/app/Activity;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;ZLandroid/view/View;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;)Landroid/app/Dialog; 17 (Landroid/app/Activity;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/CharSequence;ZLandroid/view/View;Lkotlin/jvm/functions/Function1<-Landroid/content/DialogInterface;Lkotlin/Unit;>;Lkotlin/jvm/functions/Function1<-Landroid/content/DialogInterface;Lkotlin/Unit;>;Lkotlin/jvm/functions/Function1<-Landroid/content/DialogInterface;Lkotlin/Unit;>;Lkotlin/jvm/functions/Function0<Lkotlin/Unit;>;Lkotlin/jvm/functions/Function0<Lkotlin/Unit;>;)Landroid/app/Dialog;
+M dev/skomlach/common/themes/monet/Extension_ColorKt toArgb(Ldev/skomlach/common/themes/monet/colors/Color;)I 25
+M dev/skomlach/common/themes/monet/SystemColorScheme <init>()V 1
+M dev/skomlach/common/themes/monet/SystemColorScheme getAccent1()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/Integer;Ldev/skomlach/common/themes/monet/colors/Srgb;>;
+M dev/skomlach/common/themes/monet/SystemColorScheme getAccent2()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/Integer;Ldev/skomlach/common/themes/monet/colors/Srgb;>;
+M dev/skomlach/common/themes/monet/SystemColorScheme getAccent3()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/Integer;Ldev/skomlach/common/themes/monet/colors/Srgb;>;
+M dev/skomlach/common/themes/monet/SystemColorScheme getNeutral1()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/Integer;Ldev/skomlach/common/themes/monet/colors/Srgb;>;
+M dev/skomlach/common/themes/monet/SystemColorScheme getNeutral2()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/Integer;Ldev/skomlach/common/themes/monet/colors/Srgb;>;
+M dev/skomlach/common/themes/monet/SystemColorScheme$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/themes/monet/SystemColorScheme$Companion getACCENT1_RES()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/Integer;Ljava/lang/Integer;>;
+M dev/skomlach/common/themes/monet/SystemColorScheme$Companion getACCENT2_RES()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/Integer;Ljava/lang/Integer;>;
+M dev/skomlach/common/themes/monet/SystemColorScheme$Companion getACCENT3_RES()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/Integer;Ljava/lang/Integer;>;
+M dev/skomlach/common/themes/monet/SystemColorScheme$Companion getNEUTRAL1_RES()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/Integer;Ljava/lang/Integer;>;
+M dev/skomlach/common/themes/monet/SystemColorScheme$Companion getNEUTRAL2_RES()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/Integer;Ljava/lang/Integer;>;
+M dev/skomlach/common/themes/monet/colors/LinearSrgb <init>(DDD)V 1
+M dev/skomlach/common/themes/monet/colors/LinearSrgb component1()D 17
+M dev/skomlach/common/themes/monet/colors/LinearSrgb component2()D 17
+M dev/skomlach/common/themes/monet/colors/LinearSrgb component3()D 17
+M dev/skomlach/common/themes/monet/colors/LinearSrgb copy$default(Ldev/skomlach/common/themes/monet/colors/LinearSrgb;DDDILjava/lang/Object;)Ldev/skomlach/common/themes/monet/colors/LinearSrgb; 9
+M dev/skomlach/common/themes/monet/colors/LinearSrgb copy(DDD)Ldev/skomlach/common/themes/monet/colors/LinearSrgb; 17
+M dev/skomlach/common/themes/monet/colors/LinearSrgb equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/themes/monet/colors/LinearSrgb getB()D 17
+M dev/skomlach/common/themes/monet/colors/LinearSrgb getG()D 17
+M dev/skomlach/common/themes/monet/colors/LinearSrgb getR()D 17
+M dev/skomlach/common/themes/monet/colors/LinearSrgb hashCode()I 1
+M dev/skomlach/common/themes/monet/colors/LinearSrgb toLinearSrgb()Ldev/skomlach/common/themes/monet/colors/LinearSrgb; 1
+M dev/skomlach/common/themes/monet/colors/LinearSrgb toSrgb()Ldev/skomlach/common/themes/monet/colors/Srgb; 17
+M dev/skomlach/common/themes/monet/colors/LinearSrgb toString()Ljava/lang/String; 1
+M dev/skomlach/common/themes/monet/colors/LinearSrgb$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/themes/monet/colors/LinearSrgb$Companion toLinearSrgb(Ldev/skomlach/common/themes/monet/colors/Srgb;)Ldev/skomlach/common/themes/monet/colors/LinearSrgb; 17
+M dev/skomlach/common/themes/monet/colors/Srgb <init>(DDD)V 1
+M dev/skomlach/common/themes/monet/colors/Srgb <init>(I)V 1
+M dev/skomlach/common/themes/monet/colors/Srgb <init>(III)V 1
+M dev/skomlach/common/themes/monet/colors/Srgb component1()D 17
+M dev/skomlach/common/themes/monet/colors/Srgb component2()D 17
+M dev/skomlach/common/themes/monet/colors/Srgb component3()D 17
+M dev/skomlach/common/themes/monet/colors/Srgb copy$default(Ldev/skomlach/common/themes/monet/colors/Srgb;DDDILjava/lang/Object;)Ldev/skomlach/common/themes/monet/colors/Srgb; 9
+M dev/skomlach/common/themes/monet/colors/Srgb copy(DDD)Ldev/skomlach/common/themes/monet/colors/Srgb; 17
+M dev/skomlach/common/themes/monet/colors/Srgb equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/common/themes/monet/colors/Srgb getB()D 17
+M dev/skomlach/common/themes/monet/colors/Srgb getG()D 17
+M dev/skomlach/common/themes/monet/colors/Srgb getR()D 17
+M dev/skomlach/common/themes/monet/colors/Srgb hashCode()I 1
+M dev/skomlach/common/themes/monet/colors/Srgb quantize8()I 17
+M dev/skomlach/common/themes/monet/colors/Srgb toLinearSrgb()Ldev/skomlach/common/themes/monet/colors/LinearSrgb; 1
+M dev/skomlach/common/themes/monet/colors/Srgb toString()Ljava/lang/String; 1
+M dev/skomlach/common/themes/monet/colors/Srgb$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/common/translate/LocalizationHelper clearCaches()V 17
+M dev/skomlach/common/translate/LocalizationHelper fetchFromWeb(Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/common/translate/LocalizationHelper fetchFromWebAsync(Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; 17 (Ljava/lang/String;Lkotlin/coroutines/Continuation<-Ljava/lang/String;>;)Ljava/lang/Object;
+M dev/skomlach/common/translate/LocalizationHelper getAgents()[Ljava/lang/String; 17
+M dev/skomlach/common/translate/LocalizationHelper getLocalizedString(Landroid/content/Context;I)Ljava/lang/String; 17
+M dev/skomlach/common/translate/LocalizationHelper getLocalizedString(Landroid/content/Context;I[Ljava/lang/Object;)Ljava/lang/String; 17
+M dev/skomlach/common/translate/LocalizationHelper prefetch(Landroid/content/Context;[Ljava/lang/Object;)V 17

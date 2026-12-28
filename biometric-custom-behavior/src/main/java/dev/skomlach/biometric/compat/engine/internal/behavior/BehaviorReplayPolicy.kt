@@ -13,6 +13,11 @@ internal fun fingerprintBehaviorSample(sample: BehaviorSample): Long {
     return fingerprintNormalizedSample(sample.normalizedForMode())
 }
 
+// A change of contact readings alone cannot make a captured finger path fresh.
+internal fun fingerprintFingerPath(sample: BehaviorSample): Long = fingerprintBehaviorSample(
+    sample.copy(strokePoints = sample.strokePoints.map { it.copy(pressure = null, size = null) })
+)
+
 private fun fingerprintNormalizedSample(sample: BehaviorSample): Long {
     var hash = FNV_OFFSET_BASIS
     hash = hash.mix(sample.mode.ordinal.toLong())

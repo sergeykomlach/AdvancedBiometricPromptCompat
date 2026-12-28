@@ -1,9 +1,11 @@
 package dev.skomlach.biometric.app.signature
 
 import android.view.WindowManager
+import android.widget.CheckBox
 import androidx.navigation.findNavController
 import dev.skomlach.biometric.app.MainActivity
 import dev.skomlach.biometric.app.R
+import dev.skomlach.biometric.app.demoSettings
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,12 +27,20 @@ class SignatureSecureWindowTest {
         shadowOf(application).grantPermissions(application.packageName + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         try {
             listOf(false, true).forEach { preference ->
-                RuntimeEnvironment.getApplication().getSharedPreferences("app_settings", 0).edit()
-                    .putBoolean("checkboxWindowSecure", preference).commit()
+                // Exercise both a previously saved choice at startup and a live change.
+                assertTrue(demoSettings.edit().putBoolean("checkboxWindowSecure", !preference).commit())
                 val activity = Robolectric.buildActivity(MainActivity::class.java)
                 activity.get().setTheme(R.style.Theme_MyApplication)
                 activity.setup()
                 try {
+                    val checkbox = activity.get().findViewById<CheckBox>(R.id.checkboxWindowSecure)
+                    assertEquals(!preference, checkbox.isChecked)
+                    assertEquals(!preference,
+                        activity.get().window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                    checkbox.performClick()
+                    assertEquals(preference, demoSettings.getBoolean("checkboxWindowSecure", !preference))
+                    assertEquals(preference,
+                        activity.get().window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
                     val nav = activity.get().findNavController(R.id.nav_host_fragment_content_main)
                     nav.navigate(R.id.action_FirstFragment_to_SignatureSystemFragment)
                     shadowOf(android.os.Looper.getMainLooper()).idle()

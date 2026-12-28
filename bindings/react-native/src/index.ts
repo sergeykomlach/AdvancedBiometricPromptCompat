@@ -1,5 +1,7 @@
 import Native, {type Options, type Result} from './NativeAdvancedBiometric';
 import {decode, type BiometricOptions} from './typed';
+import {decodeEvidence} from './evidence';
+export {BehaviorVerdict, BehaviorRisk, FingerSuitability, type BehaviorEvidence} from './evidence';
 
 export type {Options, Result};
 export type {BiometricOptions, BiometricFactor, BiometricResult, AuthenticationResult,
@@ -22,6 +24,8 @@ export const cancel = () => invoke('cancel');
 
 /** Typed facade over the same TurboModule. Enrollment requires native authorization. */
 export const biometrics = Object.freeze({
+  takeChallengeEvidence: async () => decodeEvidence(await invoke('takeChallengeEvidence'), false),
+  takeContinuousEvidence: async () => decodeEvidence(await invoke('takeContinuousEvidence'), true),
   authenticate: async (options?: BiometricOptions) => decode(await authenticate(options), 'authenticate'),
   enroll: async (options?: BiometricOptions) => decode(await setupAuthorized(options), 'enroll'),
   capabilities: async (options?: BiometricOptions) => decode(await capabilities(options), 'capabilities'),

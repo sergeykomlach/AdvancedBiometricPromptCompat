@@ -1,0 +1,16 @@
+A dev/skomlach/biometric/bridge/BehaviorEvidenceHost takeBehaviorEvidence(Z)Ljava/util/Map; 1025 (Z)Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;
+A dev/skomlach/biometric/bridge/BiometricBridgeHost configureBiometricPrompt(Ldev/skomlach/biometric/compat/BiometricPromptCompat$Builder;Z)V 1025
+A dev/skomlach/biometric/bridge/BiometricEnrollmentAuthorizer authorizeBiometricEnrollment(Ldev/skomlach/biometric/compat/BiometricAuthRequest;)Z 1025
+C dev/skomlach/biometric/bridge/BehaviorEvidenceHost java/lang/Object  1537
+C dev/skomlach/biometric/bridge/BiometricBridge java/lang/Object  17
+C dev/skomlach/biometric/bridge/BiometricBridgeHost java/lang/Object  1537
+C dev/skomlach/biometric/bridge/BiometricEnrollmentAuthorizer java/lang/Object  1537
+C dev/skomlach/biometric/bridge/BuildConfig java/lang/Object  17
+F dev/skomlach/biometric/bridge/BuildConfig BUILD_TYPE Ljava/lang/String; 25
+F dev/skomlach/biometric/bridge/BuildConfig DEBUG Z 25
+F dev/skomlach/biometric/bridge/BuildConfig LIBRARY_PACKAGE_NAME Ljava/lang/String; 25
+M dev/skomlach/biometric/bridge/BiometricBridge <init>()V 1
+M dev/skomlach/biometric/bridge/BiometricBridge call(Landroid/app/Activity;Ljava/lang/String;Ljava/util/Map;Lkotlin/jvm/functions/Function1;)V 17 (Landroid/app/Activity;Ljava/lang/String;Ljava/util/Map<**>;Lkotlin/jvm/functions/Function1<-Ljava/util/Map<Ljava/lang/String;+Ljava/lang/Object;>;Lkotlin/Unit;>;)V
+M dev/skomlach/biometric/bridge/BiometricBridge close()V 17
+M dev/skomlach/biometric/bridge/BiometricBridge detach()V 17
+M dev/skomlach/biometric/bridge/BuildConfig <init>()V 1

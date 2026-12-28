@@ -145,6 +145,10 @@ class FirstFragment : Fragment() {
             androidx.navigation.fragment.NavHostFragment.findNavController(this)
                 .navigate(R.id.action_FirstFragment_to_SignatureSystemFragment)
         }
+        binding?.buttonCredentialDemo?.setOnClickListener {
+            androidx.navigation.fragment.NavHostFragment.findNavController(this)
+                .navigate(R.id.action_FirstFragment_to_CredentialDemoFragment)
+        }
 //        binding?.buttonForth?.setOnClickListener {
 //            (activity as MainActivity).startActivity(Chuck.getLaunchIntent(it.context))
 //        }

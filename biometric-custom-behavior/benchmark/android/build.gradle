@@ -1,0 +1,62 @@
+apply plugin: 'com.android.application'
+apply plugin: 'kotlin-android'
+
+// Test-only APK. The library's sealed samples are never exposed via public transport.
+def behaviorBuild = project(':biometric-custom-behavior').layout.buildDirectory
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach { task ->
+    task.friendPaths.from(task.libraries.filter { it.toPath().startsWith(behaviorBuild.get().asFile.toPath()) })
+}
+android {
+    namespace 'dev.skomlach.behavior.lab'
+    defaultConfig {
+        applicationId 'dev.skomlach.behavior.lab'
+        minSdkVersion minSDK
+        targetSdkVersion targetSDK
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility javaVersion
+        targetCompatibility javaVersion
+    }
+    kotlinOptions { jvmTarget = javaVersion.toString() }
+    buildTypes.release {
+        minifyEnabled true
+        shrinkResources true
+        signingConfig signingConfigs.debug
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+    }
+}
+abstract class StageBehaviorModels extends DefaultTask {
+    @InputFiles @PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract ConfigurableFileCollection getModels()
+    @OutputDirectory abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction void stage() {
+        def output = outputDirectory.get().asFile
+        models.files.each { file ->
+            if (!file.isFile()) throw new GradleException("Missing ${file.name}")
+            java.nio.file.Files.copy(file.toPath(), output.toPath().resolve(file.name),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+def modelDir = providers.gradleProperty('behaviorLabModels')
+if (modelDir.isPresent()) {
+    def folder = rootProject.file(modelDir.get())
+    def selected = ['meu', 'cmu', 'signeeg'].collectMany {
+        [new File(folder, "${it}.tflite"), new File(folder, "${it}.json")]
+    }
+    androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+        def stage = tasks.register("stage${variant.name.capitalize()}BehaviorModels", StageBehaviorModels) {
+            models.from(selected)
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(stage, { it.outputDirectory })
+    }
+}
+dependencies {
+    implementation project(':biometric-custom-behavior-litert')
+    implementation project(':common')
+    implementation project(':biometric')
+    implementation libs.androidx.appcompat
+}

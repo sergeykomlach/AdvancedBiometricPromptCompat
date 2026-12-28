@@ -7,6 +7,13 @@ gradle.beforeProject { app ->
         doLast {
             def profile = app.providers.gradleProperty('demoProfile').get()
             def vendor = profile == 'all'
+            def runtime = app.tasks.findByName('verifyZkFingerRuntime')
+            if (vendor) {
+                def expectedMode = app.providers.gradleProperty('zkFingerRuntime').getOrElse('fork16k')
+                assert runtime.inputs.properties.zkFingerRuntime == expectedMode
+            } else {
+                assert runtime == null
+            }
             def base = ['biometric-custom-face-tf', 'biometric-custom-behavior'] as Set
             def wrappers = ['biometric-sherpa-onnx', 'biometric-zkfinger'] as Set
             def voice = ['biometric-custom-voice'] as Set

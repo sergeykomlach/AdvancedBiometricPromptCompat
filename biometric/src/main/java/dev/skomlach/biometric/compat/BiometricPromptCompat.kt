@@ -946,7 +946,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             if (!wait.isActive) return@startOnBackground
             try {
                 SoftwareBiometricPromptRegistry.prepareInitial(
-                    type, context, { wait.isActive }, enroll, input, wait.timeout
+                    type, context, { wait.isActive }, enroll, input, wait.timeout, builder.includesBehavior()
                 ) {
                     wait.finish(ready = true)
                 }
@@ -2554,9 +2554,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             val api =
                 if (isNewBiometric) BiometricApi.BIOMETRIC_API else BiometricApi.LEGACY_API
             if (biometricAuthRequest.type == BiometricType.BIOMETRIC_ANY) {
-                for (type in BiometricType.entries) {
-                    if (type == BiometricType.BIOMETRIC_ANY)
-                        continue
+                for (type in requestedTypes()) {
                     val request = biometricAuthRequest.withApi(api).withType(type)
                     if (enroll) {
                         val combinedReady = !isNewBiometric &&
@@ -2616,9 +2614,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             val types = HashSet<BiometricType>()
             if (HardwareAccessImpl.getInstance(biometricAuthRequest).isNewBiometricApi) {
                 if (biometricAuthRequest.type == BiometricType.BIOMETRIC_ANY) {
-                    for (type in BiometricType.entries) {
-                        if (type == BiometricType.BIOMETRIC_ANY)
-                            continue
+                    for (type in requestedTypes()) {
                         val request =
                             biometricAuthRequest.withApi(BiometricApi.LEGACY_API).withType(type)
                         val combinedReady = enroll &&
@@ -2797,6 +2793,21 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         @Volatile internal var enrollmentCredentialProof: EnrollmentCredentialProof? = null
         internal var extras: Bundle? = null
         internal var behaviorAuthMode: BehaviorAuthMode = BehaviorAuthMode.EXPLICIT
+        internal var passiveBehaviorOwner: Any? = null
+        private var behaviorModeSpecified = false
+        private var activeBehaviorSelection: Boolean? = null
+
+        // Existing integrations may opt in via a mode, a capture surface or sealed provider extras.
+        private fun behaviorSelected() = behaviorModeSpecified || passiveBehaviorOwner != null ||
+            behaviorTypingView.get() != null ||
+            behaviorSignatureContainer.get() != null || extras?.let {
+                it.containsKey("behavior.account_id") || it.containsKey("behavior.mode") ||
+                    it.containsKey("behavior.session_nonce")
+            } == true
+
+        internal fun includesBehavior() = activeBehaviorSelection ?: behaviorSelected()
+
+        internal fun requestedTypes() = biometricAuthRequest.expandedTypes(includesBehavior())
         private var behaviorTypingView = WeakReference<TextView?>(null)
         private var behaviorSignatureContainer = WeakReference<ViewGroup?>(null)
         private val confirmedEnrollTypes = Collections.synchronizedSet(LinkedHashSet<BiometricType>())
@@ -3358,8 +3369,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             val excluded = synchronized(disabledModuleTags) { HashSet(disabledModuleTags) }
             if (enroll) return excluded
             val policy = getBiometricTrustPolicy()
-            for (type in BiometricType.entries) {
-                if (type == BiometricType.BIOMETRIC_ANY) continue
+            for (type in requestedTypes()) {
                 for (module in LegacyBiometric.getAvailableBiometricModules(type, biometricAuthRequest.provider)) {
                     val software = module as? SoftwareBiometricModule ?: continue
                     val allowed = runCatching {
@@ -3384,6 +3394,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             admittedAuthenticationTypes = null
             activeTrustPolicy = configuredTrustPolicy
             activeSystemPolicy = configuredSystemPolicy
+            activeBehaviorSelection = behaviorSelected()
             activeCryptoRequest = configuredCryptoRequest
             trustPolicyFlowId = authFlowId
             setupFlow = enroll
@@ -3446,6 +3457,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 admittedAuthenticationTypes = null
                 activeTrustPolicy = null
                 activeSystemPolicy = null
+                activeBehaviorSelection = null
                 activeCryptoRequest = null
                 setupFlow = false
                 trustPolicyFlowId = -1L
@@ -3721,11 +3733,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             skippedModuleTags: Set<Int>
         ): Map<BiometricType, SelectedBiometricRoute> {
             val excluded = getDisabledModuleTags() + skippedModuleTags
-            val requestType = biometricAuthRequest.type
             val stageTypes = authenticationStageTypes
-            val types = if (requestType == BiometricType.BIOMETRIC_ANY) BiometricType.entries
-                .filterNot { it == BiometricType.BIOMETRIC_ANY } else listOf(requestType)
-            return types.filter {
+            return requestedTypes().filter {
                 it !in nativeTypes && it !in disabledBiometricTypes && (stageTypes == null || it in stageTypes)
             }.mapNotNull { type ->
                 val route = readSelectedRoute(type, excluded)
@@ -4023,12 +4032,14 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         }
 
         fun setBehaviorAuthMode(mode: BehaviorAuthMode): Builder {
+            // An active input binding stays passive until its owner closes it.
+            behaviorModeSpecified = true
             behaviorAuthMode = mode
             return this
         }
 
         fun getBehaviorAuthMode(): BehaviorAuthMode {
-            return behaviorAuthMode
+            return if (passiveBehaviorOwner != null) BehaviorAuthMode.PASSIVE else behaviorAuthMode
         }
 
         fun setVoicePhrase(phrase: CharSequence?): Builder {

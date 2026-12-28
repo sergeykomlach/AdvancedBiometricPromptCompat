@@ -11,6 +11,9 @@ react {
 android {
     namespace "dev.skomlach.biometric.app"
     ndkVersion rootProject.ext.ndkVersion
+    // On x86_64 with ARM translation, SoLoader's direct APK lookup uses the host ABI.
+    // Let Android extract the matching libraries into the package's nativeLibraryDir.
+    packaging.jniLibs.useLegacyPackaging = true
     if (System.getProperty("os.name").startsWith("Windows")) {
         // RN codegen repeats absolute paths. Keep Ninja's object paths below MAX_PATH.
         def checkoutId = UUID.nameUUIDFromBytes(rootDir.canonicalPath.getBytes("UTF-8")).toString().take(12)

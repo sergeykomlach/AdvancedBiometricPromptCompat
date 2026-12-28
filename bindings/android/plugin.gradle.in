@@ -1,0 +1,4 @@
+// The app owns providers in existing checkout integrations, including isolated demo variants.
+def selection = project.hasProperty('advancedBiometricRoot') ? null : project.findProperty('advancedBiometricProviders')
+def version = providers.gradleProperty('advancedBiometricVersion').getOrElse('@VERSION@')
+biometricDependencies(selection, version, true) { scope, artifact -> dependencies.add(scope, artifact) }

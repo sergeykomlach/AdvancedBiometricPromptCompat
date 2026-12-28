@@ -18,11 +18,17 @@ and set `$candidate` to its printed absolute path. Set `$serial` to an ARM64-cap
 
 ```powershell
 .\gradlew.bat -I scripts/tests/stage-maven-consumer.init.gradle stageMavenConsumerRepository --no-configure-on-demand --console=plain
+if ($LASTEXITCODE -ne 0) { throw 'Candidate staging failed' }
+
+# Set $candidate to the absolute directory printed by the staging task.
+$manifest = Join-Path $candidate 'candidate-integrity.json'
+$version = (Get-Content -LiteralPath $manifest -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).version
+if ($version -isnot [string] -or $version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*\z') { throw 'Invalid candidate version' }
 
 .\gradlew.bat :biometric-zkfinger:prepareZkFinger16kRuntime "-PzkFinger16kDir=build/zkfinger10_16kb" --console=plain
 if ($LASTEXITCODE -ne 0) { throw 'Runtime preparation failed' }
 $runtime = (Resolve-Path biometric-zkfinger/build/zkfinger16k-runtime).Path
-.\gradlew.bat -p scripts/tests/maven-consumer "-PbiometricVersion=2.4.rc-55" "-PmavenConsumerRepository=$candidate" "-PzkFinger16kRuntime=$runtime" :app:verifyZkForkDebug :app:verifyZkForkMinified --console=plain
+.\gradlew.bat -p scripts/tests/maven-consumer "-PbiometricVersion=$version" "-PmavenConsumerRepository=$candidate" "-PzkFinger16kRuntime=$runtime" :app:verifyZkForkDebug :app:verifyZkForkMinified --console=plain
 if ($LASTEXITCODE -ne 0) { throw 'APK verification failed' }
 adb -s $serial install -t --abi arm64-v8a scripts/tests/maven-consumer/app/build/outputs/apk/zkFork/minified/app-zkFork-minified.apk
 if ($LASTEXITCODE -ne 0) { throw 'Install failed' }

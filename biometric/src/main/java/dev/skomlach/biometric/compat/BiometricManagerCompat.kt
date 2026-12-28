@@ -336,14 +336,6 @@ object BiometricManagerCompat {
         )
     }
 
-    private fun BiometricAuthRequest.expandedTypes(): List<BiometricType> {
-        return if (type == BiometricType.BIOMETRIC_ANY) {
-            BiometricType.entries.filterNot { it == BiometricType.BIOMETRIC_ANY }
-        } else {
-            listOf(type)
-        }
-    }
-
     private fun directAuthRouteState(api: BiometricAuthRequest): BiometricAuthRouteState {
         val access = HardwareAccessImpl.getInstance(api)
         val baseState = access.authState
@@ -362,11 +354,7 @@ object BiometricManagerCompat {
 
     private fun autoAuthSnapshot(api: BiometricAuthRequest): BiometricAuthSnapshot {
         if (api.type == BiometricType.BIOMETRIC_ANY) {
-            val typedSnapshots = BiometricType.entries
-                .asSequence()
-                .filterNot { it == BiometricType.BIOMETRIC_ANY }
-                .map { autoTypedAuthSnapshot(api.withType(it)) }
-                .toList()
+            val typedSnapshots = api.expandedTypes().map { autoTypedAuthSnapshot(api.withType(it)) }
             val routes = typedSnapshots.flatMap { it.routes }
             val untypedSystemRoute = if (routes.none {
                     it.source == BiometricAuthRouteSource.BIOMETRIC_PROMPT && it.state.available

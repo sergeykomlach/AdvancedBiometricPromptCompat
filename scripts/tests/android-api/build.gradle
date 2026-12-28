@@ -1,0 +1,20 @@
+plugins { id 'java' }
+
+repositories { mavenCentral() }
+
+dependencies {
+    implementation 'org.ow2.asm:asm-tree:9.8'
+    implementation 'org.jetbrains.kotlin:kotlin-metadata-jvm:2.2.20'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+def apiCheck = tasks.register('checkAndroidApi', JavaExec) {
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'AndroidApi'
+    args file('../../..').absolutePath, providers.gradleProperty('portableApi').getOrElse('false')
+    if (providers.gradleProperty('recordApiFrom').isPresent()) {
+        args file(providers.gradleProperty('recordApiFrom').get()).absolutePath
+    }
+}
+check.dependsOn apiCheck

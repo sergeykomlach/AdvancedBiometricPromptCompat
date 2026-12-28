@@ -1,0 +1,9 @@
+rootProject.name = 'binding-dependencies-test'
+['flutter', 'react-native'].each { binding ->
+    ['defaults', 'all', 'checkout'].each { mode -> include "${binding}_${mode}" }
+}
+if (providers.gradleProperty('localBridge').isPresent()) include 'biometric-bridge'
+rootProject.children.each {
+    it.projectDir = file("build/projects/${it.name}")
+    it.projectDir.mkdirs()
+}

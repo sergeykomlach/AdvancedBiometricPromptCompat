@@ -1,0 +1,46 @@
+// Resolve no remote dependencies. Evaluate the scripts shipped inside the packages.
+def defaults = new Properties()
+file('../../../app-react/android/gradle.properties').withInputStream { defaults.load(it) }
+def override = providers.gradleProperty('advancedBiometricVersion').orNull
+def expected = override ?: defaults.advancedBiometricVersion
+def artifacts = ['biometric-custom-face-tf', 'biometric-custom-voice', 'biometric-custom-behavior',
+                 'biometric-sherpa-onnx', 'biometric-zkfinger'] as Set
+
+subprojects { target ->
+    if (target.name == 'biometric-bridge') return
+    def (binding, mode) = target.name.split('_')
+    configurations.create('api')
+    configurations.create('implementation')
+    ext.advancedBiometricProviders = mode == 'defaults' ? '' : ' face, voice,behavior,sherpa,zkfinger,face '
+    if (mode == 'checkout') ext.advancedBiometricRoot = rootProject.projectDir
+    apply from: rootProject.file("../../../bindings/$binding/android/biometric.gradle")
+    tasks.register('verifyBinding') {
+        doLast {
+            def bridge = target.configurations.api.dependencies
+            assert bridge.size() == 1 && bridge.first().name == 'biometric-bridge'
+            if (rootProject.findProject(':biometric-bridge')) {
+                assert bridge.first() instanceof ProjectDependency
+            } else {
+                assert bridge.first().group == 'dev.skomlach' && bridge.first().version == expected
+            }
+            def selected = target.configurations.implementation.dependencies
+            assert selected*.name.toSet() == (mode == 'all' ? artifacts : [] as Set)
+            assert selected.every { it.group == 'dev.skomlach' && it.version == expected }
+            def single = []
+            target.biometricDependencies(' behavior,behavior ', expected, false) { scope, artifact ->
+                single.add([scope, artifact.toString()])
+            }
+            assert single == [['implementation', "dev.skomlach:biometric-custom-behavior:$expected".toString()]]
+            ['face,unknown', 'face,', ',voice'].each { invalid ->
+                try {
+                    target.biometricDependencies(invalid, expected, true) { scope, artifact ->
+                        throw new AssertionError("Partial installation for $invalid")
+                    }
+                    throw new AssertionError("Accepted $invalid")
+                } catch (GradleException failure) {
+                    assert failure.message.startsWith('Unknown biometric provider')
+                }
+            }
+        }
+    }
+}

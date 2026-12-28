@@ -46,7 +46,7 @@ data class BehaviorSample(
         internal const val POINT_STRIDE = 6
         private const val MAX_PHRASE_LENGTH = 256
         private const val MAX_TYPING_EVENTS = 512
-        private const val MAX_SIGNATURE_POINTS = 2048
+        internal const val MAX_SIGNATURE_POINTS = 2048
         private const val MAX_COORDINATE_ABS = 100_000f
         private const val MIN_TYPING_EVENTS = 3
         private const val MIN_SIGNATURE_POINTS = 8

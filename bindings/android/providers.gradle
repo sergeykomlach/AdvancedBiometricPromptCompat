@@ -1,17 +1,7 @@
 // Apply once to the Android application after com.android.application.
 // Both mobile bindings share the same opt-in modules and verified vendor runtimes.
-def modules = [
-    face: 'biometric-custom-face-tf', voice: 'biometric-custom-voice',
-    behavior: 'biometric-custom-behavior', sherpa: 'biometric-sherpa-onnx',
-    zkfinger: 'biometric-zkfinger'
-]
-// A demo profile is complete even when the user's global Gradle properties opt into fewer providers.
-def selection = (project.findProperty('demoProviders') ?: project.findProperty('advancedBiometricProviders'))?.trim()
-if (!selection) return
-def requested = selection.split(',', -1).collect { it.trim() }.toSet()
-def unknown = requested - modules.keySet()
-if (unknown) throw new GradleException("Unknown biometric provider in '$selection'. Choose from ${modules.keySet()}")
-
+apply from: new File(buildscript.sourceFile.parentFile, 'dependencies.gradle')
+def selection = project.findProperty('demoProviders') ?: project.findProperty('advancedBiometricProviders')
 def version = providers.gradleProperty('advancedBiometricVersion').orNull
 // Only the XML demo has independent SDK isolation fixtures. Other hosts still opt in app-wide.
 def targets = project.ext.has('demoProviderBuildTypes') ? project.ext.demoProviderBuildTypes : ['main']
@@ -27,13 +17,7 @@ def addSources = { String kind, directory, prepare ->
         tasks.matching { it.name == preBuild }.configureEach { dependsOn prepare }
     }
 }
-requested.each { key ->
-    def name = modules[key]
-    def local = findProject(":${name}")
-    if (!local && !version) throw new GradleException('Set advancedBiometricVersion to match biometric-bridge.')
-    addDependency('implementation', local ?: "dev.skomlach:${name}:${version}")
-}
-
+def requested = biometricDependencies(selection, version, false, addDependency)
 if (!requested.intersect(['sherpa', 'zkfinger'])) return
 def checkout = rootProject.file(project.property('advancedBiometricRoot'))
 ext.biometricVendorCheckout = checkout
@@ -64,10 +48,7 @@ if ('zkfinger' in requested) {
     inputsToVerify.addAll(zkFingerSdkJars)
     addDependency('runtimeOnly', files(zkFingerSdkJars))
     apply from: new File(checkout, 'biometric-zkfinger/runtime.gradle')
-    // Keep the pre-existing default for third-party hosts without an explicit SDK choice.
-    def runtime = project.hasProperty('demoProviders')
-            ? registerZkFingerRuntime(checkout, zkFingerSdkDirectory, 'official')
-            : registerZkFingerRuntime(checkout, zkFingerSdkDirectory)
+    def runtime = registerZkFingerRuntime(checkout, zkFingerSdkDirectory)
     addSources('jniLibs', runtime.output.map { it.dir('jniLibs') }, runtime.prepare)
     android.packaging.jniLibs.keepDebugSymbols += runtime.names.collect { "**/$it".toString() }
 }

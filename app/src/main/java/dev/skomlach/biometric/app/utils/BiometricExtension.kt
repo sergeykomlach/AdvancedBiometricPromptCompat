@@ -550,59 +550,11 @@ private fun FragmentActivity.startBiometric(
                 "CheckBiometric.onFailed()"
             )
             if (!acceptResult("error")) return
-            val reason = canceled.firstOrNull()?.reason
+            val message = biometricFailureMessage(biometricAuthRequest, canceled)
             try {
-                when (reason) {
-                    AuthenticationFailureReason.NO_HARDWARE -> showAlertDialog(
-                        this@startBiometric,
-                        this@startBiometric.getString(
-                            R.string.biometric_demo_no_hardware,
-                            "${biometricAuthRequest.api}/${biometricAuthRequest.type}"
-                        ),
-                    )
-
-                    AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED -> showAlertDialog(
-                        this@startBiometric,
-                        this@startBiometric.getString(
-                            R.string.biometric_demo_not_enrolled,
-                            "${biometricAuthRequest.api}/${biometricAuthRequest.type}"
-                        ),
-                    )
-
-                    AuthenticationFailureReason.LOCKED_OUT -> showAlertDialog(
-                        this@startBiometric,
-                        this@startBiometric.getString(
-                            R.string.biometric_demo_temp_lockout,
-                            "${biometricAuthRequest.api}/${biometricAuthRequest.type}"
-                        ),
-                    )
-
-                    AuthenticationFailureReason.HARDWARE_UNAVAILABLE -> showAlertDialog(
-                        this@startBiometric,
-                        this@startBiometric.getString(
-                            R.string.biometric_demo_perm_lockout,
-                            "${biometricAuthRequest.api}/${biometricAuthRequest.type}"
-                        ),
-                    )
-
-                    else -> showAlertDialog(
-                        this@startBiometric,
-                        this@startBiometric.getString(
-                            R.string.biometric_demo_failure,
-                            canceled.toString()
-                        )
-                    )
-                }
-            } catch (ignore: Throwable) {
-                Toast.makeText(
-                    AndroidContext.appContext.getFixedContext(),
-                    this@startBiometric.getString(
-                        R.string.biometric_demo_failure,
-                        canceled.toString()
-                    ),
-                    Toast.LENGTH_LONG
-                )
-                    .show()
+                showAlertDialog(this@startBiometric, message)
+            } catch (ignore: Exception) {
+                Toast.makeText(AndroidContext.appContext.getFixedContext(), message, Toast.LENGTH_LONG).show()
             }
         }
 
@@ -656,29 +608,38 @@ private fun FragmentActivity.startBiometric(
     }
 }
 
-private fun biometricUnavailableMessage(
+private val BiometricAuthRequest.routeLabel get() = "$api/$type"
+
+internal fun Context.biometricFailureMessage(
+    request: BiometricAuthRequest,
+    results: Set<AuthenticationResult>
+): String {
+    val route = request.routeLabel
+    return when (results.firstOrNull()?.reason) {
+        AuthenticationFailureReason.NO_HARDWARE -> getString(R.string.biometric_demo_no_hardware, route)
+        AuthenticationFailureReason.NO_BIOMETRICS_REGISTERED -> getString(R.string.biometric_demo_not_enrolled, route)
+        AuthenticationFailureReason.LOCKED_OUT -> getString(R.string.biometric_demo_temp_lockout, route)
+        // This reason also covers a busy sensor or a missing device credential.
+        AuthenticationFailureReason.HARDWARE_UNAVAILABLE ->
+            getString(BiometricR.string.biometriccompat_api_disabled_error) + "\n" + route
+        else -> getString(R.string.biometric_demo_failure, results.toString())
+    }
+}
+
+internal fun biometricUnavailableMessage(
     authSnapshot: BiometricAuthSnapshot,
     forEnroll: Boolean,
     context: Context
 ): String {
-    val biometricAuthRequest = authSnapshot.request
     val state = authSnapshot.state
-    val route = "${biometricAuthRequest.api}/${biometricAuthRequest.type}"
-    return when {
-        !state.hardwareDetected ->
-            context.getString(R.string.biometric_demo_no_hardware, route)
-
-        !forEnroll && !state.enrolled ->
-            context.getString(R.string.biometric_demo_not_enrolled, route)
-
-        state.lockedOut ->
-            context.getString(R.string.biometric_demo_temp_lockout, route)
-
-        state.permanentlyLocked ->
-            context.getString(R.string.biometric_demo_perm_lockout, route)
-
-        else -> context.getString(R.string.biometric_demo_unexpected_error_state, route)
+    val message = when {
+        !state.hardwareDetected -> R.string.biometric_demo_no_hardware
+        !forEnroll && !state.enrolled -> R.string.biometric_demo_not_enrolled
+        state.lockedOut -> R.string.biometric_demo_temp_lockout
+        state.permanentlyLocked -> R.string.biometric_demo_perm_lockout
+        else -> R.string.biometric_demo_unexpected_error_state
     }
+    return context.getString(message, authSnapshot.request.routeLabel)
 }
 
 private fun showAlertDialog(context: Context, msg: String) {

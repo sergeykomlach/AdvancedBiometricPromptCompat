@@ -42,4 +42,9 @@ dependencyResolutionManagement {
 rootProject.name = "biometric"
 include ':biometric-bridge'
 include ':app-compose'
+include ':biometric-custom-behavior-litert'
+if (providers.gradleProperty('behaviorLab').orNull == 'true') {
+    include ':behavior-lab'
+    project(':behavior-lab').projectDir = file('biometric-custom-behavior/benchmark/android')
+}
 include ":app", ":biometric", ":biometric-api", ':biometric-ktx', ':biometric-compose', ':compose-demo', ":common", ":biometric-custom-face-tf", ":biometric-zkfinger", ":biometric-custom-behavior", ":biometric-custom-voice", ":biometric-sherpa-onnx"

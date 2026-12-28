@@ -90,11 +90,15 @@
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_below="@id/allowDeviceCredentials" android:text="@string/signature_system_title" />
 
+            <Button android:id="@+id/button_credential_demo"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_below="@id/button_signature_system" android:text="@string/credential_demo_title" />
+
             <LinearLayout
                     android:id="@+id/buttons_list"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:layout_below="@id/button_signature_system"
+                    android:layout_below="@id/button_credential_demo"
                     android:orientation="vertical"
                     />
         </RelativeLayout>

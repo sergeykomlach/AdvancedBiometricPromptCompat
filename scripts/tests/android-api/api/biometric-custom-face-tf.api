@@ -1,0 +1,381 @@
+A dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier delete(Ljava/lang/String;)V 1025
+A dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier getEnrolls()Ljava/util/Set; 1025 ()Ljava/util/Set<Ljava/lang/String;>;
+A dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier hasRegistered()Z 1025
+A dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier recognizeImage(Landroid/graphics/Bitmap;Z)Ljava/util/List; 1025 (Landroid/graphics/Bitmap;Z)Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition;>;
+A dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier register(Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition;)V 1025
+A dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier registeredCount()I 1025
+A dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/CaptureContinuityProvider setCaptureDiscontinuityListener(Lkotlin/jvm/functions/Function0;)V 1025 (Lkotlin/jvm/functions/Function0<Lkotlin/Unit;>;)V
+A dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/IFrameProvider isHardwareSupported()Z 1025
+A dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/IFrameProvider start(Lcom/google/mlkit/vision/face/FaceDetector;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;)V 1025 (Lcom/google/mlkit/vision/face/FaceDetector;Lkotlin/jvm/functions/Function2<-Landroid/graphics/Bitmap;-Ljava/util/List<+Lcom/google/mlkit/vision/face/Face;>;Lkotlin/Unit;>;Lkotlin/jvm/functions/Function2<-Ljava/lang/Integer;-Ljava/lang/String;Lkotlin/Unit;>;)V
+A dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/IFrameProvider stop()V 1025
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode;>;
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass;>;
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceChallengePolicyKt java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/IntelFaceAlignmentKt java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier java/lang/Object  1537
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel java/lang/Object dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier 17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;>;
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFacePreflightKt java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFacePromptFactory java/lang/Object dev/skomlach/biometric/compat/custom/BackgroundSoftwareBiometricEnrollmentPromptFactory 17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager dev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager dev/skomlach/biometric/compat/DirectCameraProvider 17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile;>;
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowProvider dev/skomlach/biometric/compat/custom/SoftwareBiometricProvider  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowProvider$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend;>;
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/CaptureContinuityProvider java/lang/Object  1537
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/FakeAssetProvider java/lang/Object dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/IFrameProvider 17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/IFrameProvider java/lang/Object  1537
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/IFrameProvider$DefaultImpls java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider java/lang/Object dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/IFrameProvider,dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/CaptureContinuityProvider,android/media/ImageReader$OnImageAvailableListener 17
+C dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider$Companion java/lang/Object  17
+C dev/skomlach/biometric/custom/face/tf/BuildConfig java/lang/Object  17
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode AFTER_CANDIDATE Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode AUTO Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode BEFORE_RECOGNITION Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode OFF Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass HIGH_END Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass LOW_END Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass MID_RANGE Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing Companion Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing INPUT_IMAGE_SIZE I 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing LAPLACE_THRESHOLD I 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing LAPLACIAN_THRESHOLD I 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing MODEL_FILE Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing ROUTE_INDEX I 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing THRESHOLD F 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils INSTANCE Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils kMaxChannelValue I 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel Companion Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel INTEL_INPUT_SIZE I 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel INTEL_MODEL_ASSET Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel INTEL_STORAGE_NAME Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel STORAGE_NAME Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference AUTO Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference CPU_ONLY Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference GPU_ONLY Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference GPU_PREFERRED Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager Companion Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager ENROLLMENT_TAG_KEY Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager IS_ENROLLMENT_KEY Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile AUTO Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile BALANCED Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile FAST Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile STRICT Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowProvider Companion Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowProvider$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend CPU Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend GPU Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper INSTANCE Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper; 25
+F dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider Companion Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider$Companion; 25
+F dev/skomlach/biometric/custom/face/tf/BuildConfig BUILD_TYPE Ljava/lang/String; 25
+F dev/skomlach/biometric/custom/face/tf/BuildConfig DEBUG Z 25
+F dev/skomlach/biometric/custom/face/tf/BuildConfig LIBRARY_PACKAGE_NAME Ljava/lang/String; 25
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode;>;
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode values()[Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass;>;
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass values()[Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig <init>(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode;ZFIFFIIIFFFIIIIZZJIIJZFLjava/lang/Integer;Ljava/lang/Integer;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component1()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component10()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component11()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component12()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component13()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component14()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component15()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component16()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component17()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component18()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component19()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component2()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component20()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component21()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component22()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component23()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component24()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component25()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component26()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component27()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component28()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component29()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component3()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component30()Ljava/lang/Integer; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component31()Ljava/lang/Integer; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component4()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component5()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component6()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component7()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component8()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig component9()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig copy$default(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode;ZFIFFIIIFFFIIIIZZJIIJZFLjava/lang/Integer;Ljava/lang/Integer;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig copy(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode;ZFIFFIIIFFFIIIIZZJIIJZFLjava/lang/Integer;Ljava/lang/Integer;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getAntiSpoofingBackendPreference()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getAntiSpoofingCpuThreads()Ljava/lang/Integer; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getAntiSpoofingEnabled()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getAntiSpoofingFrameStride()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getAntiSpoofingMinFramesToDecide()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getAntiSpoofingMode()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getAntiSpoofingOnAuthentication()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getAntiSpoofingOnEnrollment()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getAntiSpoofingScoreThreshold()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getAntiSpoofingWarmupMatches()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getAntiSpoofingWindowSize()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getBase()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getCountFailedAttemptsForDistantMismatches()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getDeviceClass()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getErrorCooldownMs()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getLivenessCropScale()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getLockoutDurationMs()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getMaxDistanceThreshold()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getMaxFailedAttemptsBeforeLockout()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getMaxHeadAngleX()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getMaxHeadAngleY()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getMaxTemporaryLockoutsBeforePermanent()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getMinBrightnessLuma()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getMinFaceSizePx()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getMinLaplacianScore()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getMismatchGraceDistanceDelta()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getProfile()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getRecognitionBackendPreference()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getRecognitionCpuThreads()Ljava/lang/Integer; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getRecognitionCropScale()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig getRequiredConsecutiveMatches()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing <init>(Landroid/content/res/AssetManager;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection;Ljava/lang/Integer;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing$Model;FLkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing antiSpoofing(Landroid/graphics/Bitmap;)F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing close()V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing laplacian(Landroid/graphics/Bitmap;)I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing waitUntilReady$default(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing;JILjava/lang/Object;)Z 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing waitUntilReady(J)Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing$Companion create(Landroid/content/res/AssetManager;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceAntiSpoofing; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceChallengePolicyKt advanceFaceChallenge$default(Ljava/util/List;IFFFILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceChallengeDecision; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils convertYUV420SPToARGB8888([BII[I)V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils convertYUV420ToARGB8888([B[B[BIIIII[I)V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils deleteBitmap$default(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils;Landroid/content/Context;Ljava/lang/String;ILjava/lang/Object;)V 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils deleteBitmap(Landroid/content/Context;)V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils deleteBitmap(Landroid/content/Context;Ljava/lang/String;)V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils getTransformationMatrix(IIIIIZ)Landroid/graphics/Matrix; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils getYUVByteSize(II)I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils saveBitmap$default(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils;Landroid/content/Context;Landroid/graphics/Bitmap;Ljava/lang/String;ILjava/lang/Object;)V 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils saveBitmap(Landroid/content/Context;Landroid/graphics/Bitmap;)V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/ImageUtils saveBitmap(Landroid/content/Context;Landroid/graphics/Bitmap;Ljava/lang/String;)V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/IntelFaceAlignmentKt fitIntelFaceAlignment$default(Ljava/util/List;IIFILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/IntelFaceTransform; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition <init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Float;Landroid/graphics/RectF;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition getCrop()Landroid/graphics/Bitmap; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition getDistance()Ljava/lang/Float; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition getExtra()Ljava/lang/Object; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition getId()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition getLocation()Landroid/graphics/RectF; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition getTitle()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition setCrop(Landroid/graphics/Bitmap;)V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition setExtra(Ljava/lang/Object;)V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition setLocation(Landroid/graphics/RectF;)V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel <init>(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/FaceEmbeddingSpace;FFLkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel close()V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel delete(Ljava/lang/String;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel getEnrolls()Ljava/util/Set; 1 ()Ljava/util/Set<Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel hasRegistered()Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel recognizeImage(Landroid/graphics/Bitmap;Z)Ljava/util/List; 1 (Landroid/graphics/Bitmap;Z)Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition;>;
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel register(Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier$Recognition;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel registeredCount()I 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel waitUntilReady$default(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel;JILjava/lang/Object;)Z 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel waitUntilReady(J)Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TFLiteObjectDetectionAPIModel$Companion create(Landroid/content/res/AssetManager;Ljava/lang/String;IZLorg/tensorflow/lite/Interpreter$Options;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/SimilarityClassifier; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;>;
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference values()[Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig <init>(FILdev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode;ZZZFFZZIFFJIIIIFFZZFIIIIZZJIIJZFLjava/lang/Integer;Ljava/lang/Integer;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig <init>(FILdev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode;ZZZFFZZIFFJIIIIFFZZFIIIIZZJIIJZFLjava/lang/Integer;Ljava/lang/Integer;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass;IILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component1()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component10()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component11()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component12()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component13()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component14()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component15()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component16()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component17()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component18()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component19()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component2()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component20()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component21()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component22()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component23()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component24()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component25()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component26()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component27()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component28()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component29()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component3()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component30()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component31()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component32()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component33()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component34()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component35()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component36()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component37()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component38()Ljava/lang/Integer; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component39()Ljava/lang/Integer; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component4()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component40()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component5()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component6()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component7()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component8()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig component9()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig copy$default(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig;FILdev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode;ZZZFFZZIFFJIIIIFFZZFIIIIZZJIIJZFLjava/lang/Integer;Ljava/lang/Integer;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass;IILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig copy(FILdev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode;ZZZFFZZIFFJIIIIFFZZFIIIIZZJIIJZFLjava/lang/Integer;Ljava/lang/Integer;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getAllowAdaptiveDeviceTuning()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getAntiSpoofingCpuThreads()Ljava/lang/Integer; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getAntiSpoofingEnabled()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getAntiSpoofingFrameStride()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getAntiSpoofingMinFramesToDecide()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getAntiSpoofingMode()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/AntiSpoofingMode; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getAntiSpoofingOnAuthentication()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getAntiSpoofingOnEnrollment()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getAntiSpoofingScoreThreshold()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getAntiSpoofingWarmupMatches()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getAntiSpoofingWindowSize()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getBackendPreference()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowBackendPreference; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getCountFailedAttemptsForDistantMismatches()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getErrorCooldownMs()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getFaceChallengeEnabled()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getFaceChallengeLength()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getFaceChallengeMaxRejectedAttempts()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getFaceChallengeStepTimeoutMs()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getFaceChallengeToleranceDegrees()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getFaceChallengeYawDegrees()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getForceDeviceClass()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getLivenessCropScale()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getLockoutDurationMs()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getMaxDistanceThresholds()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getMaxFailedAttemptsBeforeLockout()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getMaxHeadAngleX()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getMaxHeadAngleY()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getMaxTemporaryLockoutsBeforePermanent()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getMinBrightnessLuma()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getMinFaceSizePx()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getMinLaplacianScore()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getMismatchGraceDistanceDelta()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getPerformanceProfile()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getRecognitionCpuThreads()Ljava/lang/Integer; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getRecognitionCropScale()F 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getRelaxedPolicyOnLowEndDevices()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getRequireAntiSpoofingForAuthentication()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getRequireRealCameraProviderForAuthentication()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getRequiredConsecutiveMatches()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig getStrictPolicyOnModernDevices()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFacePreflightKt resolveTensorFlowFacePreflightIssue$default(ZZZZZZZZZILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFacePreflightIssue; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFacePromptFactory <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFacePromptFactory create(Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptHost;)Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptDelegate; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFacePromptFactory create(Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptHost;Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager;)Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptDelegate; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFacePromptFactory getBiometricType()Ldev/skomlach/biometric/compat/BiometricType; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFacePromptFactory getRequiresReadyExtrasBeforeAuthentication()Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager <init>(Landroid/content/Context;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager authenticate(Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager$CryptoObject;ILandroid/os/CancellationSignal;Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager$AuthenticationCallback;Landroid/os/Handler;Landroid/os/Bundle;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getBiometricType()Ldev/skomlach/biometric/compat/BiometricType; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getEnrollBundle(Ljava/lang/String;)Landroid/os/Bundle; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getEnrollmentSnapshot()Ldev/skomlach/biometric/compat/custom/SoftwareBiometricEnrollment; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getEnrolls()Ljava/util/Collection; 1 ()Ljava/util/Collection<Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getLockoutError()Ljava/lang/Integer; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getManagers()Ljava/util/Set; 1 ()Ljava/util/Set<Ljava/lang/Object;>;
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getPermissions()Ljava/util/List; 1 ()Ljava/util/List<Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getPriority()I 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getSecurityProfile()Ldev/skomlach/biometric/compat/custom/SoftwareBiometricSecurityProfile; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getSupportsStagedEnrollment()Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getTimeoutMessage()Ljava/lang/CharSequence; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager getTrustedCaptureForAuthentication()Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager hasEnrolledBiometric()Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager isHardwareDetected()Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager prepareForAuthentication(Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager$PreparationCallback;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager remove(Landroid/os/Bundle;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager resetLockOut()V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager resetPermanentLockOut()V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager setFrameProvider(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/IFrameProvider;)V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceUnlockManager$Companion setTensorFlowFaceConfig(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig;)V 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile;>;
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile values()[Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowPerformanceProfile; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowProvider <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowProvider getCustomManager(Landroid/content/Context;)Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowProvider getModuleId()Ljava/lang/Integer; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowProvider getPromptFactory()Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptFactory; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowProvider$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend;>;
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend values()[Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality <init>(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection;ZJLjava/lang/String;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality component1()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality component2()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality component3()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality component4()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality copy$default(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection;ZJLjava/lang/String;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality copy(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection;ZJLjava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality getAntiSpoofingAllowed()Z 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality getMaxRecommendedAntiSpoofingMs()J 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality getReason()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality getSelection()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection <init>(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend;ILjava/lang/String;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection component1()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection component2()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection component3()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection copy$default(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend;ILjava/lang/String;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection copy(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend;ILjava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection getBackend()Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackend; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection getReason()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection getThreads()I 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper chooseAntiSpoofingBackend$default(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig;Ljava/lang/String;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper chooseAntiSpoofingBackend(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig;Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper chooseRecognitionBackend$default(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig;Ljava/lang/String;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection; 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper chooseRecognitionBackend(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig;Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper createOptions(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection;)Lorg/tensorflow/lite/Interpreter$Options; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper detectDevicePerformanceClass(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/DevicePerformanceClass; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper evaluateRationality(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendSelection;Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfBackendRationality; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/TfLiteBackendHelper resolveEffectiveConfig(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/TensorFlowFaceConfig;)Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/EffectiveTensorFlowFaceConfig; 17
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/FakeAssetProvider <init>(Landroid/content/Context;Ljava/lang/String;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/FakeAssetProvider isHardwareCapabilityAvailable()Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/FakeAssetProvider isHardwareSupported()Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/FakeAssetProvider start(Lcom/google/mlkit/vision/face/FaceDetector;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;)V 1 (Lcom/google/mlkit/vision/face/FaceDetector;Lkotlin/jvm/functions/Function2<-Landroid/graphics/Bitmap;-Ljava/util/List<+Lcom/google/mlkit/vision/face/Face;>;Lkotlin/Unit;>;Lkotlin/jvm/functions/Function2<-Ljava/lang/Integer;-Ljava/lang/String;Lkotlin/Unit;>;)V
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/FakeAssetProvider stop()V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/IFrameProvider isHardwareCapabilityAvailable()Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/IFrameProvider$DefaultImpls isHardwareCapabilityAvailable(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/IFrameProvider;)Z 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider <init>(Landroid/content/Context;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider isHardwareCapabilityAvailable()Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider isHardwareSupported()Z 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider onImageAvailable(Landroid/media/ImageReader;)V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider setCaptureDiscontinuityListener(Lkotlin/jvm/functions/Function0;)V 1 (Lkotlin/jvm/functions/Function0<Lkotlin/Unit;>;)V
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider start(Lcom/google/mlkit/vision/face/FaceDetector;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;)V 1 (Lcom/google/mlkit/vision/face/FaceDetector;Lkotlin/jvm/functions/Function2<-Landroid/graphics/Bitmap;-Ljava/util/List<+Lcom/google/mlkit/vision/face/Face;>;Lkotlin/Unit;>;Lkotlin/jvm/functions/Function2<-Ljava/lang/Integer;-Ljava/lang/String;Lkotlin/Unit;>;)V
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider startWithDeferredBitmap$biometric_custom_face_tf_release$default(Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider;Lcom/google/mlkit/vision/face/FaceDetector;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Ldev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/FaceCameraSource;Ldev/skomlach/biometric/compat/custom/SoftwareBiometricWorkSession;ZILjava/lang/Object;)V 9
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider stop()V 1
+M dev/skomlach/biometric/compat/engine/internal/face/tensorflow/provider/RealCameraProvider$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/custom/face/tf/BuildConfig <init>()V 1

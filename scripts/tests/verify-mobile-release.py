@@ -26,7 +26,7 @@ def dex_definitions(data):
         yield data[pos + 1:data.index(b"\x00", pos + 1)]
 
 
-def verify(name, build, vendor, model_hash, expected_abis):
+def verify(name, build, vendor, model_hash, expected_abis, *, standalone=False):
     outputs = build / "outputs"
     mapping = outputs / "mapping/release"
     apk = outputs / "apk/release" / ("app-compose-release.apk" if name == "compose" else "app-release.apk")
@@ -58,7 +58,8 @@ def verify(name, build, vendor, model_hash, expected_abis):
         if missing:
             raise ValueError(f"{name}: missing DEX definitions {sorted(missing)}")
         try:
-            verify_payload(archive, vendor, model_hash, expected_abis=expected_abis)
+            verify_payload(archive, vendor, model_hash, expected_abis=expected_abis,
+                           react_demo=name == "react" and not standalone)
         except ValueError as error:
             raise ValueError(f"{name}: {error}") from error
     rules = (mapping / "configuration.txt").read_text(encoding="utf-8")
@@ -99,4 +100,4 @@ if __name__ == "__main__":
     targets = {"xml": args.native_abis, "compose": args.native_abis,
                "flutter": args.flutter_abis, "react": args.react_abis}
     for client, directory in builds.items():
-        verify(client, directory, args.vendor, model_hash, targets[client])
+        verify(client, directory, args.vendor, model_hash, targets[client], standalone=args.hosts is not None)

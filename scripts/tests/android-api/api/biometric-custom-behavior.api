@@ -1,0 +1,560 @@
+C dev/skomlach/biometric/behavior/credential/CredentialAssessment java/lang/Object  17
+C dev/skomlach/biometric/behavior/credential/CredentialChannel java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/behavior/credential/CredentialChannel;>;
+C dev/skomlach/biometric/behavior/credential/CredentialChannel$Companion java/lang/Object  17
+C dev/skomlach/biometric/behavior/credential/CredentialGuard java/lang/Object java/lang/AutoCloseable 17
+C dev/skomlach/biometric/behavior/credential/CredentialGuard$Companion java/lang/Object  17
+C dev/skomlach/biometric/behavior/credential/CredentialProfileState java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/behavior/credential/CredentialProfileState;>;
+C dev/skomlach/biometric/behavior/credential/CredentialProfileStatus java/lang/Object  17
+C dev/skomlach/biometric/behavior/credential/CredentialStatus java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/behavior/credential/CredentialStatus;>;
+C dev/skomlach/biometric/behavior/credential/CredentialTypingSession java/lang/Object java/lang/AutoCloseable 17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorAccount java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager dev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding java/lang/Object java/lang/AutoCloseable 17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureFragment androidx/fragment/app/Fragment  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge java/lang/Object java/lang/AutoCloseable 17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorInputIntegrityPolicyKt java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorModels java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPromptDataKt java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPromptFactory java/lang/Object dev/skomlach/biometric/compat/custom/SoftwareBiometricPromptFactory 17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorProvider dev/skomlach/biometric/compat/custom/SoftwareBiometricProvider  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorProvider$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskSession java/lang/Object java/lang/AutoCloseable 17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScorer java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession java/lang/Object java/lang/AutoCloseable 17
+C dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationReferences java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge java/lang/Object java/lang/AutoCloseable 17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment java/lang/Object  1025
+C dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment$NeedsSample dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment$Ready dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment$Rejected dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile java/lang/Object java/lang/AutoCloseable 17
+C dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;>;
+C dev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile java/lang/Object java/lang/AutoCloseable 17
+C dev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/TrustedTypingProfile java/lang/Object java/lang/AutoCloseable 17
+C dev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding$Companion java/lang/Object  17
+C dev/skomlach/biometric/custom/behavior/BuildConfig java/lang/Object  17
+F dev/skomlach/biometric/behavior/credential/CredentialChannel Companion Ldev/skomlach/biometric/behavior/credential/CredentialChannel$Companion; 25
+F dev/skomlach/biometric/behavior/credential/CredentialChannel EDITOR Ldev/skomlach/biometric/behavior/credential/CredentialChannel; 25
+F dev/skomlach/biometric/behavior/credential/CredentialChannel HARDWARE Ldev/skomlach/biometric/behavior/credential/CredentialChannel; 25
+F dev/skomlach/biometric/behavior/credential/CredentialChannel PIN_4 Ldev/skomlach/biometric/behavior/credential/CredentialChannel; 25
+F dev/skomlach/biometric/behavior/credential/CredentialChannel PIN_5 Ldev/skomlach/biometric/behavior/credential/CredentialChannel; 25
+F dev/skomlach/biometric/behavior/credential/CredentialChannel PIN_6 Ldev/skomlach/biometric/behavior/credential/CredentialChannel; 25
+F dev/skomlach/biometric/behavior/credential/CredentialGuard Companion Ldev/skomlach/biometric/behavior/credential/CredentialGuard$Companion; 25
+F dev/skomlach/biometric/behavior/credential/CredentialGuard REQUIRED_VISITS I 25
+F dev/skomlach/biometric/behavior/credential/CredentialProfileState EMPTY Ldev/skomlach/biometric/behavior/credential/CredentialProfileState; 25
+F dev/skomlach/biometric/behavior/credential/CredentialProfileState LEARNING Ldev/skomlach/biometric/behavior/credential/CredentialProfileState; 25
+F dev/skomlach/biometric/behavior/credential/CredentialProfileState READY Ldev/skomlach/biometric/behavior/credential/CredentialProfileState; 25
+F dev/skomlach/biometric/behavior/credential/CredentialProfileState UNAVAILABLE Ldev/skomlach/biometric/behavior/credential/CredentialProfileState; 25
+F dev/skomlach/biometric/behavior/credential/CredentialProfileState UNSTABLE Ldev/skomlach/biometric/behavior/credential/CredentialProfileState; 25
+F dev/skomlach/biometric/behavior/credential/CredentialStatus FAMILIAR Ldev/skomlach/biometric/behavior/credential/CredentialStatus; 25
+F dev/skomlach/biometric/behavior/credential/CredentialStatus INVALID_INPUT Ldev/skomlach/biometric/behavior/credential/CredentialStatus; 25
+F dev/skomlach/biometric/behavior/credential/CredentialStatus LEARNING Ldev/skomlach/biometric/behavior/credential/CredentialStatus; 25
+F dev/skomlach/biometric/behavior/credential/CredentialStatus UNAVAILABLE Ldev/skomlach/biometric/behavior/credential/CredentialStatus; 25
+F dev/skomlach/biometric/behavior/credential/CredentialStatus UNSTABLE Ldev/skomlach/biometric/behavior/credential/CredentialStatus; 25
+F dev/skomlach/biometric/behavior/credential/CredentialStatus UNUSUAL Ldev/skomlach/biometric/behavior/credential/CredentialStatus; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorAccount EXTRA_ID Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorAccount INSTANCE Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorAccount; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager ENROLLMENT_TAG_KEY Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager IS_ENROLLMENT_KEY Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager LOCKOUT_STORAGE_NAME Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager MAX_INTER_EVENT_GAP_MS J 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager RESULT_DELAY_MS J 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge Companion Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel FINGER Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel HARDWARE_KEYS Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel STYLUS Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel TOUCH_KEYS Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode COMBINED Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode SIGNATURE Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode TYPING Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorModels INSTANCE Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorModels; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode CONTINUOUS_TYPING Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorProvider Companion Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorProvider$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue NONE Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue SIGNATURE_DUPLICATE_POINTS Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue SIGNATURE_PATH_TOO_SHORT Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue SIGNATURE_SAMPLE_TOO_SHORT Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue SIGNATURE_SHAPE_TOO_SIMPLE Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue SIGNATURE_SHAPE_TOO_SMALL Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue TYPING_EVENT_MISMATCH Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue TYPING_PHRASE_TOO_SHORT Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue TYPING_SAMPLE_TOO_SHORT Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue TYPING_TIMING_TOO_FAST Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue TYPING_TIMING_TOO_UNIFORM Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel ELEVATED Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel LOW Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel UNCERTAIN Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample Companion Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample EXTRA_BEHAVIOR_KEY_DOWNS Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample EXTRA_BEHAVIOR_KEY_UPS Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample EXTRA_BEHAVIOR_MODE Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample EXTRA_BEHAVIOR_PHRASE Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample EXTRA_BEHAVIOR_POINTS Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample EXTRA_BEHAVIOR_POINTS_STRIDE Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample MAX_SIGNATURE_POINTS I 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample POINT_STRIDE I 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason INCOMPATIBLE_FEATURES Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason INCOMPLETE_SAMPLE Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason MODE_MISMATCH Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason OK Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason PHRASE_MISMATCH Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScorer INSTANCE Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScorer; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore FORMAT_VERSION_V1 Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore FORMAT_VERSION_V2 Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore MAX_COORDINATE_ABS F 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore MAX_PROFILES I 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore MAX_SERIALIZED_TEMPLATE_CHARS I 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore MAX_SIGNATURE_POINTS I 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore MAX_TAG_LENGTH I 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore MAX_TEMPLATES_PER_TAG I 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore MAX_TOTAL_TEMPLATE_CHARS J 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore MAX_TYPING_EVENTS I 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore STORAGE_NAME Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore TEMPLATE_PREFIX Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict INSUFFICIENT_DATA Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict RECOGNIZED Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict REJECTED Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal BASELINE_READY Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal CONSISTENT Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal READY Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal RECHECK Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal UNAVAILABLE Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness Companion Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness INSUFFICIENT_DATA Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness NEAR_MATCH Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness OVERLAP Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness SEPARATED_IN_SAMPLE Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit BORDERLINE Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit INSUFFICIENT_DATA Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit TYPICAL Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit UNCOMMON Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile Companion Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationReferences INSTANCE Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationReferences; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationReferences digitStyle Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationReferences mobisigSignatures Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability INSUFFICIENT_DATA Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability REPEATABLE Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability UNSTABLE Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch Companion Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge Companion Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment$NeedsSample INSTANCE Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment$NeedsSample; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment$Rejected INSTANCE Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment$Rejected; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode CONTINUOUS_HANDWRITING Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode HANDWRITING Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile Companion Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal COLLECTING Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal CONSISTENT Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal RECHECK Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal UNAVAILABLE Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool FINGER Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool STYLUS Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint Companion Ldev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile Companion Ldev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding Companion Ldev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding INPUT_SIZE I 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding OUTPUT_SIZE I 25
+F dev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding TEMPORAL_INPUT_SIZE I 25
+F dev/skomlach/biometric/custom/behavior/BuildConfig BUILD_TYPE Ljava/lang/String; 25
+F dev/skomlach/biometric/custom/behavior/BuildConfig DEBUG Z 25
+F dev/skomlach/biometric/custom/behavior/BuildConfig LIBRARY_PACKAGE_NAME Ljava/lang/String; 25
+M dev/skomlach/biometric/behavior/credential/CredentialAssessment getStatus()Ldev/skomlach/biometric/behavior/credential/CredentialStatus; 17
+M dev/skomlach/biometric/behavior/credential/CredentialAssessment getTrustedVisits()I 17
+M dev/skomlach/biometric/behavior/credential/CredentialAssessment getVerdict()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 17
+M dev/skomlach/biometric/behavior/credential/CredentialAssessment isStale()Z 17
+M dev/skomlach/biometric/behavior/credential/CredentialChannel getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/behavior/credential/CredentialChannel;>;
+M dev/skomlach/biometric/behavior/credential/CredentialChannel pin(I)Ldev/skomlach/biometric/behavior/credential/CredentialChannel; 25
+M dev/skomlach/biometric/behavior/credential/CredentialChannel valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/behavior/credential/CredentialChannel; 9
+M dev/skomlach/biometric/behavior/credential/CredentialChannel values()[Ldev/skomlach/biometric/behavior/credential/CredentialChannel; 9
+M dev/skomlach/biometric/behavior/credential/CredentialChannel$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/behavior/credential/CredentialChannel$Companion pin(I)Ldev/skomlach/biometric/behavior/credential/CredentialChannel; 17
+M dev/skomlach/biometric/behavior/credential/CredentialGuard <init>(Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)V 1 (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0<Ljava/lang/Boolean;>;)V
+M dev/skomlach/biometric/behavior/credential/CredentialGuard begin(Ldev/skomlach/biometric/behavior/credential/CredentialChannel;)Ldev/skomlach/biometric/behavior/credential/CredentialTypingSession; 17
+M dev/skomlach/biometric/behavior/credential/CredentialGuard bindPassword(Landroid/widget/EditText;)Ldev/skomlach/biometric/behavior/credential/CredentialTypingSession; 17
+M dev/skomlach/biometric/behavior/credential/CredentialGuard bindPin([Landroid/widget/EditText;)Ldev/skomlach/biometric/behavior/credential/CredentialTypingSession; 17
+M dev/skomlach/biometric/behavior/credential/CredentialGuard close()V 1
+M dev/skomlach/biometric/behavior/credential/CredentialGuard forget(Lkotlin/coroutines/Continuation;)Ljava/lang/Object; 17 (Lkotlin/coroutines/Continuation<-Lkotlin/Unit;>;)Ljava/lang/Object;
+M dev/skomlach/biometric/behavior/credential/CredentialGuard getPinFieldsProfileStatus(ILkotlin/coroutines/Continuation;)Ljava/lang/Object; 17 (ILkotlin/coroutines/Continuation<-Ldev/skomlach/biometric/behavior/credential/CredentialProfileStatus;>;)Ljava/lang/Object;
+M dev/skomlach/biometric/behavior/credential/CredentialGuard getProfileStatus(Ldev/skomlach/biometric/behavior/credential/CredentialChannel;Lkotlin/coroutines/Continuation;)Ljava/lang/Object; 17 (Ldev/skomlach/biometric/behavior/credential/CredentialChannel;Lkotlin/coroutines/Continuation<-Ldev/skomlach/biometric/behavior/credential/CredentialProfileStatus;>;)Ljava/lang/Object;
+M dev/skomlach/biometric/behavior/credential/CredentialGuard key$biometric_custom_behavior_release$default(Ldev/skomlach/biometric/behavior/credential/CredentialGuard;Ldev/skomlach/biometric/behavior/credential/CredentialChannel;ZILjava/lang/Object;)Ljava/lang/String; 9
+M dev/skomlach/biometric/behavior/credential/CredentialGuard$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/behavior/credential/CredentialProfileState getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/behavior/credential/CredentialProfileState;>;
+M dev/skomlach/biometric/behavior/credential/CredentialProfileState valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/behavior/credential/CredentialProfileState; 9
+M dev/skomlach/biometric/behavior/credential/CredentialProfileState values()[Ldev/skomlach/biometric/behavior/credential/CredentialProfileState; 9
+M dev/skomlach/biometric/behavior/credential/CredentialProfileStatus getRemainingVisits()Ljava/lang/Integer; 17
+M dev/skomlach/biometric/behavior/credential/CredentialProfileStatus getState()Ldev/skomlach/biometric/behavior/credential/CredentialProfileState; 17
+M dev/skomlach/biometric/behavior/credential/CredentialProfileStatus getTrustedVisits()I 17
+M dev/skomlach/biometric/behavior/credential/CredentialStatus getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/behavior/credential/CredentialStatus;>;
+M dev/skomlach/biometric/behavior/credential/CredentialStatus valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/behavior/credential/CredentialStatus; 9
+M dev/skomlach/biometric/behavior/credential/CredentialStatus values()[Ldev/skomlach/biometric/behavior/credential/CredentialStatus; 9
+M dev/skomlach/biometric/behavior/credential/CredentialTypingSession acceptedDelete()V 17
+M dev/skomlach/biometric/behavior/credential/CredentialTypingSession acceptedPress()V 17
+M dev/skomlach/biometric/behavior/credential/CredentialTypingSession bind([Landroid/widget/EditText;)Ljava/lang/AutoCloseable; 17
+M dev/skomlach/biometric/behavior/credential/CredentialTypingSession close()V 1
+M dev/skomlach/biometric/behavior/credential/CredentialTypingSession confirmTrusted(Lkotlin/coroutines/Continuation;)Ljava/lang/Object; 17 (Lkotlin/coroutines/Continuation<-Ljava/lang/Boolean;>;)Ljava/lang/Object;
+M dev/skomlach/biometric/behavior/credential/CredentialTypingSession excludeFromMatching()V 17
+M dev/skomlach/biometric/behavior/credential/CredentialTypingSession finish(Lkotlin/coroutines/Continuation;)Ljava/lang/Object; 17 (Lkotlin/coroutines/Continuation<-Ldev/skomlach/biometric/behavior/credential/CredentialAssessment;>;)Ljava/lang/Object;
+M dev/skomlach/biometric/behavior/credential/CredentialTypingSession onEdit(III)V 17
+M dev/skomlach/biometric/behavior/credential/CredentialTypingSession physicalPress(JJ)V 17
+M dev/skomlach/biometric/behavior/credential/CredentialTypingSession reset()V 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager <init>(Landroid/content/Context;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager <init>(Landroid/content/Context;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager authenticate(Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager$CryptoObject;ILandroid/os/CancellationSignal;Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager$AuthenticationCallback;Landroid/os/Handler;Landroid/os/Bundle;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager getBiometricType()Ldev/skomlach/biometric/compat/BiometricType; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager getEnrollBundle(Ljava/lang/String;)Landroid/os/Bundle; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager getEnrollmentSnapshot()Ldev/skomlach/biometric/compat/custom/SoftwareBiometricEnrollment; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager getEnrolls()Ljava/util/Collection; 1 ()Ljava/util/Collection<Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager getLockoutError()Ljava/lang/Integer; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager getManagers()Ljava/util/Set; 1 ()Ljava/util/Set<Ljava/lang/Object;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager getPermissions()Ljava/util/List; 1 ()Ljava/util/List<Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager getPriority()I 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager getSecurityProfile()Ldev/skomlach/biometric/compat/custom/SoftwareBiometricSecurityProfile; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager getSupportsStagedEnrollment()Z 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager getTimeoutMessage()Ljava/lang/CharSequence; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager hasEnrolledBiometric()Z 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager isAvailable$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager;Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;ZILjava/lang/Object;)Z 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager isAvailable(Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;)Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager isAvailable(Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;Z)Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager isHardwareDetected()Z 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager isHardwareSupported$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;ZILjava/lang/Object;)Z 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager isHardwareSupported(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;)Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager isHardwareSupported(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;Z)Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager remove(Landroid/os/Bundle;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager resetLockOut()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorBiometricManager resetPermanentLockOut()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding <init>(Ldev/skomlach/biometric/compat/BiometricPromptCompat$Builder;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V 1 (Ldev/skomlach/biometric/compat/BiometricPromptCompat$Builder;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;ZLkotlin/jvm/functions/Function1<-Landroid/os/Bundle;Lkotlin/Unit;>;Lkotlin/jvm/functions/Function1<-Ljava/lang/CharSequence;Lkotlin/Unit;>;)V
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding <init>(Ldev/skomlach/biometric/compat/BiometricPromptCompat$Builder;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding close()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding enableAdaptiveEnrollment()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding enableExtendedAdaptiveEnrollment()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding getAdditionalSamplesRequired()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding getCollectedSamples()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding getNeedsAdditionalSample()Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding restart()V 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding start()V 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding start(Landroid/view/ViewGroup;)V 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding startAsync$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding;Landroid/view/ViewGroup;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)V 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding startAsync(Landroid/view/ViewGroup;Lkotlin/jvm/functions/Function0;)V 17 (Landroid/view/ViewGroup;Lkotlin/jvm/functions/Function0<Lkotlin/Unit;>;)V
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureBinding submit()Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureFragment <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureFragment onCreateView(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;Landroid/os/Bundle;)Landroid/view/View; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureFragment onDestroyView()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureFragment onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge <init>(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSource;Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorModelRegistry;Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge addTrustedFingerSession(Ljava/lang/Object;JLjava/util/List;Lkotlin/jvm/functions/Function0;)Z 17 (Ljava/lang/Object;JLjava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;Lkotlin/jvm/functions/Function0<Ljava/lang/Boolean;>;)Z
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge addTrustedSession(Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ljava/util/List;)Z 17 (Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;)Z
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge close()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge enrollFingerWriting(Ljava/lang/Object;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge; 25 (Ljava/lang/Object;Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge enrollPhrase(Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge; 25 (Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge enrollSignature(Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge; 25 (Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge evidence(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge getAwaitingFingerConfirmation()Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge getFingerRisk()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge getFingerSequenceRecoverySuggested()Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge getFingerSuitability()Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge getImitationRisk()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge getPersonalFingerRecoverySuggested()Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge getRecoverySuggested()Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge observe(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge observeFingerSequence(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge$Companion enrollFingerWriting(Ljava/lang/Object;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge; 17 (Ljava/lang/Object;Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge$Companion enrollPhrase(Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge; 17 (Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge$Companion enrollSignature(Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge; 17 (Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel getInputSize()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence <init>(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel;Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence getImitationRisk()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence getQuality()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence getRisk()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence getSuitability()Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence getVerdict()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence toPayload()Ljava/util/Map; 17 ()Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorInputIntegrityPolicyKt evaluateBehaviorSampleIntegrity$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;JJJLdev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSource;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorInputIntegrityDecision; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorInputIntegrityPolicyKt evaluateTypingIntegrity$default(Ljava/util/List;Ljava/util/List;IJJJLjava/lang/Long;ZILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorInputIntegrityDecision; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorModels install(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;Ljava/lang/String;FLkotlin/jvm/functions/Function1;)V 25 (Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChannel;Ljava/lang/String;FLkotlin/jvm/functions/Function1<-[FLjava/lang/Float;>;)V
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode start(Landroid/widget/EditText;Lkotlin/jvm/functions/Function1;)Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession; 17 (Landroid/widget/EditText;Lkotlin/jvm/functions/Function1<-Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal;Lkotlin/Unit;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode startSequential(Landroid/widget/EditText;Lkotlin/jvm/functions/Function1;)Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession; 17 (Landroid/widget/EditText;Lkotlin/jvm/functions/Function1<-Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal;Lkotlin/Unit;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMonitorMode; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint <init>(FFJLjava/lang/Float;Ljava/lang/Float;I)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint <init>(FFJLjava/lang/Float;Ljava/lang/Float;IILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint component1()F 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint component2()F 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint component3()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint component4()Ljava/lang/Float; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint component5()Ljava/lang/Float; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint component6()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint copy$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;FFJLjava/lang/Float;Ljava/lang/Float;IILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint copy(FFJLjava/lang/Float;Ljava/lang/Float;I)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint getPressure()Ljava/lang/Float; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint getSize()Ljava/lang/Float; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint getStrokeId()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint getTimestampMs()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint getX()F 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint getY()F 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPromptDataKt buildBehaviorExtras$default(Landroid/os/Bundle;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;Ljava/lang/CharSequence;[J[J[FZLdev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureSessionToken;ILjava/lang/Object;)Landroid/os/Bundle; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPromptDataKt sealBehaviorExtras$default(Landroid/os/Bundle;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;ZLdev/skomlach/biometric/compat/engine/internal/behavior/BehaviorCaptureSessionToken;JLdev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSource;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMatcher$EnrollmentStep;Ldev/skomlach/biometric/compat/engine/internal/behavior/EnrollmentPolicy;ILjava/lang/Object;)Landroid/os/Bundle; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPromptFactory <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPromptFactory create(Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptHost;)Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptDelegate; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPromptFactory create(Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptHost;Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager;)Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptDelegate; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPromptFactory getBiometricType()Ldev/skomlach/biometric/compat/BiometricType; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPromptFactory getRequiresReadyExtrasBeforeAuthentication()Z 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorProvider <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorProvider getCustomManager(Landroid/content/Context;)Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorProvider getModuleId()Ljava/lang/Integer; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorProvider getPromptFactory()Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptFactory; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorProvider$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskSession <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskSession close()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskSession evidence$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskSession;Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskSession evidence(Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskSession evidence(Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorEvidence; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskSession observe(Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskSession observe(Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample <init>(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;)V 1 (Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;Ljava/lang/String;Ljava/util/List<Ljava/lang/Long;>;Ljava/util/List<Ljava/lang/Long;>;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;)V
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample component1()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample component2()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample component3()Ljava/util/List; 17 ()Ljava/util/List<Ljava/lang/Long;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample component4()Ljava/util/List; 17 ()Ljava/util/List<Ljava/lang/Long;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample component5()Ljava/util/List; 17 ()Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample copy$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample copy(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample; 17 (Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;Ljava/lang/String;Ljava/util/List<Ljava/lang/Long;>;Ljava/util/List<Ljava/lang/Long;>;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample getKeyDownTimesMs()Ljava/util/List; 17 ()Ljava/util/List<Ljava/lang/Long;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample getKeyUpTimesMs()Ljava/util/List; 17 ()Ljava/util/List<Ljava/lang/Long;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample getMode()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample getPhrase()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample getStrokePoints()Ljava/util/List; 17 ()Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample hasRequiredDataForMode()Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample metrics()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample qualityIssue()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorQualityIssue; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample$Companion fromBundle(Landroid/os/Bundle;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics <init>(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;IIJIIJII)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics component1()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics component2()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics component3()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics component4()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics component5()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics component6()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics component7()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics component8()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics component9()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics copy$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;IIJIIJIIILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics copy(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode;IIJIIJII)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics getKeyEventCount()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics getMode()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorMode; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics getPhraseLength()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics getSignatureBoundsBucket()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics getSignatureDurationMs()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics getSignaturePathLengthBucket()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics getSignaturePointCount()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics getSignatureStrokeCount()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics getTypingDurationMs()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics toLogString()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSampleMetrics toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore <init>(FLjava/lang/Float;Ljava/lang/Float;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore <init>(FLjava/lang/Float;Ljava/lang/Float;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore component1()F 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore component2()Ljava/lang/Float; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore component3()Ljava/lang/Float; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore component4()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore copy$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore;FLjava/lang/Float;Ljava/lang/Float;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore copy(FLjava/lang/Float;Ljava/lang/Float;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore getReason()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore getSignature()Ljava/lang/Float; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore getTotal()F 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore getTyping()Ljava/lang/Float; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScoreReason; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScorer dynamicTimeWarpingDistance$biometric_custom_behavior_release$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScorer;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/functions/Function2;ILjava/lang/Object;)D 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScorer resampleByPathLength$biometric_custom_behavior_release$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScorer;Ljava/util/List;IILjava/lang/Object;)Ljava/util/List; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScorer score(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;)F 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScorer scoreDetails(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorScore; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore checkAndRememberSample$biometric_custom_behavior_release$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;JZLdev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSource;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorReplayDecision; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore hasTemplate()Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore loadTemplates()Ljava/util/List; 17 ()Ljava/util/List<Lkotlin/Pair<Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;>;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore remove(Ljava/lang/String;)V 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore removeForAccount$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore removeForAccount(Ljava/lang/String;Ljava/lang/String;)V 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore sanitizeTag(Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore save$biometric_custom_behavior_release$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSource;Ldev/skomlach/biometric/compat/custom/SoftwareBiometricWorkSession;ZILjava/lang/Object;)Ljava/lang/String; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore save(Ljava/lang/String;Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;)Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore saveForAccount(Ljava/lang/String;Ljava/util/List;)Ljava/lang/String; 17 (Ljava/lang/String;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorSample;>;)Ljava/lang/String;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore templateNames()Ljava/util/Collection; 17 ()Ljava/util/Collection<Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorTemplateStore templateNamesForAccount(Ljava/lang/String;)Ljava/util/Set; 17 (Ljava/lang/String;)Ljava/util/Set<Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession close()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession getPersonalRisk()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession observe(Landroid/view/KeyEvent;)V 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession saveTrustedVisit(Ldev/skomlach/biometric/compat/engine/internal/behavior/TrustedTypingProfile;Ljava/lang/Object;JLkotlin/jvm/functions/Function0;)Z 17 (Ldev/skomlach/biometric/compat/engine/internal/behavior/TrustedTypingProfile;Ljava/lang/Object;JLkotlin/jvm/functions/Function0<Ljava/lang/Boolean;>;)Z
+M dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession start$biometric_custom_behavior_release$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSession useTrustedProfile(Ldev/skomlach/biometric/compat/engine/internal/behavior/TrustedTypingProfile;Ljava/lang/Object;)Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/ContinuousTypingSignal; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness assessMark(Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness; 25 (Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness assessStyle(Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness; 25 (Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness$Companion assessMark(Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness; 17 (Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness$Companion assessStyle(Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness; 17 (Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerDistinctiveness;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile <init>(Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode;I[I[ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile assess(Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit; 17 (Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode;Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationFit;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile calibrate(Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile; 25 (Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile decode([B)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile; 25
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile encode()[B 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile getMode()Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile getWriterCount()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile$Companion calibrate(Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile; 17 (Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile$Companion decode([B)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerPopulationProfile; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch <init>(ILjava/util/List;)V 1 (ILjava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;)V
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch getSamples()Ljava/util/List; 17 ()Ljava/util/List<Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FingerWritingBatch getWriterIndex()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge <init>(Ljava/util/List;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge close()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge enroll(Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge; 25
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge enroll(Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge; 25
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge enrollSequence(Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge; 25
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge enrollSequence(Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge; 25
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge getNextPromptId()Ljava/lang/Long; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge observe(JLjava/util/List;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal; 17 (JLjava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Companion enroll$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Companion;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Companion enroll(Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Companion enroll(Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Companion enrollSequence$default(Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Companion;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Companion enrollSequence(Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Companion enrollSequence(Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession <init>(JJJLdev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ljava/util/List;)V 1 (JJJLdev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word;>;)V
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession getOwnerId()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession getSessionId()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession getSurfaceId()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession getTool()Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$SequenceSession getWords()Ljava/util/List; 17 ()Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession <init>(JJJLdev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession <init>(JJJLdev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word;Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession getFirst()Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession getOwnerId()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession getSecond()Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession getSessionId()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession getSurfaceId()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$TrustedSession getTool()Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word <init>(JLjava/util/List;)V 1 (JLjava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;)V
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word getPromptId()J 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordChallenge$Word getSamples()Ljava/util/List; 17 ()Ljava/util/List<Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment$Ready getProfile()Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode enroll(Ljava/util/List;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile; 17 (Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile;
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode enrollAdaptive(Ljava/util/List;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment; 17 (Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/FixedWordEnrollment;
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode enrollWithFingerStyle(Ljava/util/List;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile; 17 (Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile;
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode enrollWithPenTurns(Ljava/util/List;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile; 17 (Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile;
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode enrollWithWriterEmbedding(Ljava/util/List;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ldev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile; 17 (Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;>;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Ldev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile;
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode getEnrollmentWords()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode getWindowWords()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile <init>(Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingMode;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile close()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile getFingerStyleRecoverySuggested()Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile getFingerSuitability()Ldev/skomlach/biometric/compat/engine/internal/behavior/FingerProfileSuitability; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile getWriterRecoverySuggested()Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingProfile observe(Ljava/util/List;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal; 17 (Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;>;Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal;
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingSignal; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool values()[Ldev/skomlach/biometric/compat/engine/internal/behavior/HandwritingTool; 9
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint <init>(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint;FF)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint fromEvent(Landroid/view/MotionEvent;I)Ljava/util/List; 25 (Landroid/view/MotionEvent;I)Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint getAzimuthRadians()F 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint getPoint()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorPoint; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint getTiltRadians()F 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint$Companion fromEvent(Landroid/view/MotionEvent;I)Ljava/util/List; 17 (Landroid/view/MotionEvent;I)Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint;>;
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile <init>(Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorChallenge;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile close()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile enroll(Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile; 25 (Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint;>;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile;
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile getRecoverySuggested()Z 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile getSensorRisk()Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorRiskLevel; 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile observe(Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict; 17 (Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/BehaviorVerdict;
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile$Companion enroll(Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile; 17 (Ljava/util/List<+Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/behavior/StylusPoint;>;>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/StylusSignatureProfile;
+M dev/skomlach/biometric/compat/engine/internal/behavior/TrustedTypingProfile <init>(Ljava/lang/Object;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/TrustedTypingProfile close()V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/TrustedTypingProfile getVisitCount()I 17
+M dev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding <init>(Lkotlin/jvm/functions/Function1;)V 1 (Lkotlin/jvm/functions/Function1<-[F[F>;)V
+M dev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding <init>(ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding$Companion temporal(Lkotlin/jvm/functions/Function1;)Ldev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding; 17 (Lkotlin/jvm/functions/Function1<-[F[F>;)Ldev/skomlach/biometric/compat/engine/internal/behavior/WriterEmbedding;
+M dev/skomlach/biometric/custom/behavior/BuildConfig <init>()V 1

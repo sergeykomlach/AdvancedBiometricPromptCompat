@@ -19,6 +19,11 @@ export type Options = {
 
 export type Result = {
   status: string;
+  verdict?: string;
+  risk?: string;
+  imitationRisk?: string;
+  suitability?: string;
+  quality?: string;
   factors?: ReadonlyArray<{type?: string; reason?: string; source?: string}>;
   index?: number;
   available?: boolean;

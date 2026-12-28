@@ -1,6 +1,6 @@
 name: advanced_biometric_prompt
 description: Android biometric authentication for Flutter with typed results, hardware discovery and optional face, voice, fingerprint and behavior providers.
-version: 0.1.0
+version: 0.1.0-rc.1
 repository: https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/tree/main/bindings/flutter
 issue_tracker: https://github.com/sergeykomlach/AdvancedBiometricPromptCompat/issues
 environment:

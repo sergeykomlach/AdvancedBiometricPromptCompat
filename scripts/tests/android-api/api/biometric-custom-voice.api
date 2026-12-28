@@ -1,0 +1,251 @@
+A dev/skomlach/biometric/compat/engine/internal/voice/PreparingVoiceEngine prepare()Z 1025
+A dev/skomlach/biometric/compat/engine/internal/voice/VoiceEngine extractEmbedding(Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceSample;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult; 1025
+A dev/skomlach/biometric/compat/engine/internal/voice/VoiceEngine isAvailable()Z 1025
+A dev/skomlach/biometric/compat/engine/internal/voice/VoiceEngineProvider createEngine()Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEngine; 1025
+A dev/skomlach/biometric/compat/engine/internal/voice/VoiceEngineProvider getPriority()I 1025
+A dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateIdentityProvider getTemplateIdentity()Ljava/lang/String; 1025
+C dev/skomlach/biometric/compat/engine/internal/voice/BasicVoiceEngine java/lang/Object dev/skomlach/biometric/compat/engine/internal/voice/VoiceEngine,dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateIdentityProvider 17
+C dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine java/lang/Object dev/skomlach/biometric/compat/engine/internal/voice/VoiceEngine,dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateIdentityProvider 17
+C dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceTrainer java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/voice/PreparingVoiceEngine java/lang/Object  1537
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager dev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager  17
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceEngine java/lang/Object  1537
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceEngineProvider java/lang/Object  1537
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus;>;
+C dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/voice/VoicePromptFactory java/lang/Object dev/skomlach/biometric/compat/custom/MicrophoneVoicePromptFactory 17
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceProvider dev/skomlach/biometric/compat/custom/SoftwareBiometricProvider  17
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceProvider$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue java/lang/Enum  17 Ljava/lang/Enum<Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue;>;
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample$Companion java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceScorer java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateIdentityProvider java/lang/Object  1537
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore java/lang/Object  17
+C dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStoreKt java/lang/Object  17
+C dev/skomlach/biometric/custom/voice/BuildConfig java/lang/Object  17
+F dev/skomlach/biometric/compat/engine/internal/voice/BasicVoiceEngine FEATURES_PER_FRAME I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/BasicVoiceEngine FRAME_COUNT I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine FRAME_MS I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine HOP_MS I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine LOW_FREQ_HZ D 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine MAX_NORMALIZED_COEFFICIENT F 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine MEL_FILTERS I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine MFCC_COUNT I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine MIN_CEPSTRAL_STD F 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine MIN_ENERGY D 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine MIN_FRAMES I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine MIN_FRAME_LENGTH I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine MIN_FRAME_RMS F 25
+F dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine PRE_EMPHASIS F 25
+F dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceTrainer INSTANCE Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceTrainer; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager Companion Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus ENGINE_NOT_READY Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus NOT_ENROLLED Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus READY Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus REENROLLMENT_REQUIRED Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceProvider Companion Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceProvider$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue EMBEDDING_INVALID Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue NONE Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue SAMPLE_CLIPPED Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue SAMPLE_MISSING Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue SAMPLE_RATE_TOO_LOW Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue SAMPLE_REPLAY_RISK Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue SAMPLE_TOO_FLAT Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue SAMPLE_TOO_LONG Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue SAMPLE_TOO_QUIET Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue SAMPLE_TOO_SHORT Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample Companion Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceSample$Companion; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample EXTRA_VOICE_EMBEDDING Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample EXTRA_VOICE_PCM_FLOAT Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample EXTRA_VOICE_PHRASE Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample EXTRA_VOICE_SAMPLE_COUNT Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample EXTRA_VOICE_SAMPLE_RATE Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceScorer INSTANCE Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceScorer; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore FORMAT_VERSION Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore FORMAT_VERSION_V1 Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore IDENTITY_PREFIX Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore MAX_FLOAT_ARRAY_VALUES I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore MAX_GMM_COMPONENTS I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore MAX_SERIALIZED_GMM_CHARS I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore MAX_SERIALIZED_TEMPLATE_CHARS I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore MAX_TAG_LENGTH I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore MAX_TEMPLATES_PER_PHRASE I 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore STORAGE_NAME Ljava/lang/String; 25
+F dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore TEMPLATE_PREFIX Ljava/lang/String; 25
+F dev/skomlach/biometric/custom/voice/BuildConfig BUILD_TYPE Ljava/lang/String; 25
+F dev/skomlach/biometric/custom/voice/BuildConfig DEBUG Z 25
+F dev/skomlach/biometric/custom/voice/BuildConfig LIBRARY_PACKAGE_NAME Ljava/lang/String; 25
+M dev/skomlach/biometric/compat/engine/internal/voice/BasicVoiceEngine <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/BasicVoiceEngine extractEmbedding(Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceSample;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/BasicVoiceEngine getTemplateIdentity()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/BasicVoiceEngine isAvailable()Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine extractEmbedding(Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceSample;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine getTemplateIdentity()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/CepstralVoiceEngine isAvailable()Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails <init>(FFFFFII)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails component1()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails component2()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails component3()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails component4()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails component5()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails component6()I 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails component7()I 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails copy$default(Ldev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails;FFFFFIIILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails; 9
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails copy(FFFFFII)Ldev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails getAllowedDrop()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails getAverageLogLikelihood()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails getComponentCount()I 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails getConfidence()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails getEnrollmentLogLikelihood()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails getLikelihoodDrop()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails getProbeFrameCount()I 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel <init>([FLjava/util/List;Ljava/util/List;FF)V 1 ([FLjava/util/List<[F>;Ljava/util/List<[F>;FF)V
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel component1()[F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel component2()Ljava/util/List; 17 ()Ljava/util/List<[F>;
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel component3()Ljava/util/List; 17 ()Ljava/util/List<[F>;
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel component4()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel component5()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel copy$default(Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;[FLjava/util/List;Ljava/util/List;FFILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel; 9
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel copy([FLjava/util/List;Ljava/util/List;FF)Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel; 17 ([FLjava/util/List<[F>;Ljava/util/List<[F>;FF)Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel getEnrollmentLogLikelihood()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel getEnrollmentLogLikelihoodStd()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel getMeans()Ljava/util/List; 17 ()Ljava/util/List<[F>;
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel getVariances()Ljava/util/List; 17 ()Ljava/util/List<[F>;
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel getWeights()[F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceTrainer averageLogLikelihood(Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;Ljava/util/List;)F 17 (Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;Ljava/util/List<[F>;)F
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceTrainer confidence(Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;Ljava/util/List;)F 17 (Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;Ljava/util/List<[F>;)F
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceTrainer confidenceDetails(Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails; 17 (Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;Ljava/util/List<[F>;)Ldev/skomlach/biometric/compat/engine/internal/voice/GmmConfidenceDetails;
+M dev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceTrainer train(Ljava/util/List;)Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel; 17 (Ljava/util/List<+Ljava/util/List<[F>;>;)Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager <init>(Landroid/content/Context;Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore;Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEngine;I)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager <init>(Landroid/content/Context;Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore;Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEngine;IILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager authenticate(Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager$CryptoObject;ILandroid/os/CancellationSignal;Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager$AuthenticationCallback;Landroid/os/Handler;Landroid/os/Bundle;)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getBiometricType()Ldev/skomlach/biometric/compat/BiometricType; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getEnrollBundle(Ljava/lang/String;)Landroid/os/Bundle; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getEnrollmentSnapshot()Ldev/skomlach/biometric/compat/custom/SoftwareBiometricEnrollment; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getEnrollmentStatus()Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getEnrolls()Ljava/util/Collection; 1 ()Ljava/util/Collection<Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getLockoutError()Ljava/lang/Integer; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getManagers()Ljava/util/Set; 1 ()Ljava/util/Set<Ljava/lang/Object;>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getPermissions()Ljava/util/List; 1 ()Ljava/util/List<Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getPriority()I 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getSecurityProfile()Ldev/skomlach/biometric/compat/custom/SoftwareBiometricSecurityProfile; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getSupportsStagedEnrollment()Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getTimeoutMessage()Ljava/lang/CharSequence; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager getTrustedCaptureForAuthentication()Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager hasEnrolledBiometric()Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager isHardwareDetected()Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager prepareForAuthentication(Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager$PreparationCallback;)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager remove(Landroid/os/Bundle;)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager resetLockOut()V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceBiometricManager resetPermanentLockOut()V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult <init>([FLdev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue;Ljava/util/List;Ldev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics;)V 1 ([FLdev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue;Ljava/util/List<[F>;Ldev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics;)V
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult <init>([FLdev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue;Ljava/util/List;Ldev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult component1()[F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult component2()Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult component3()Ljava/util/List; 17 ()Ljava/util/List<[F>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult component4()Ldev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult copy$default(Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult;[FLdev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue;Ljava/util/List;Ldev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult; 9
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult copy([FLdev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue;Ljava/util/List;Ldev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult; 17 ([FLdev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue;Ljava/util/List<[F>;Ldev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult getEmbedding()[F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult getFeatureFrames()Ljava/util/List; 17 ()Ljava/util/List<[F>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult getPreprocessMetrics()Ldev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult getQualityIssue()Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEmbeddingResult toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus;>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus; 9
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus values()[Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus; 9
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics <init>(JJFIFF)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics component1()J 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics component2()J 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics component3()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics component4()I 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics component5()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics component6()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics copy$default(Ldev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics;JJFIFFILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics; 9
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics copy(JJFIFF)Ldev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics getClippedRatio()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics getNoiseFloor()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics getRawDurationMs()J 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics getRepeatedChunkRatio()F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics getVoicedDurationMs()J 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics getVoicedFrameCount()I 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics toLogString()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePreprocessMetrics toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePromptFactory <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePromptFactory create(Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptHost;)Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptDelegate; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePromptFactory create(Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptHost;Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager;)Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptDelegate; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePromptFactory getBiometricType()Ldev/skomlach/biometric/compat/BiometricType; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoicePromptFactory getRequiresReadyExtrasBeforeAuthentication()Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceProvider <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceProvider getCustomManager(Landroid/content/Context;)Ldev/skomlach/biometric/compat/custom/AbstractSoftwareBiometricManager; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceProvider getModuleId()Ljava/lang/Integer; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceProvider getPromptFactory()Ldev/skomlach/biometric/compat/custom/SoftwareBiometricPromptFactory; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceProvider$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue getEntries()Lkotlin/enums/EnumEntries; 9 ()Lkotlin/enums/EnumEntries<Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue;>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue valueOf(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 9
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue values()[Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 9
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample <init>(I[F[FLjava/lang/String;)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample component1()I 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample component2()[F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample component3()[F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample component4()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample copy$default(Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceSample;I[F[FLjava/lang/String;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceSample; 9
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample copy(I[F[FLjava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceSample; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample getEmbedding()[F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample getPcmFloat()[F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample getPhrase()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample getSampleRateHz()I 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample qualityIssue()Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceQualityIssue; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample$Companion <init>(Lkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample$Companion fromBundle(Landroid/os/Bundle;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceSample; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceSample$Companion fromBundleSamples(Landroid/os/Bundle;)Ljava/util/List; 17 (Landroid/os/Bundle;)Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceSample;>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceScorer score([F[F)F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate <init>(Ljava/lang/String;Ljava/lang/String;[FLdev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate <init>(Ljava/lang/String;Ljava/lang/String;[FLdev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;ILkotlin/jvm/internal/DefaultConstructorMarker;)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate component1()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate component2()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate component3()[F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate component4()Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate copy$default(Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate;Ljava/lang/String;Ljava/lang/String;[FLdev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;ILjava/lang/Object;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate; 9
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate copy(Ljava/lang/String;Ljava/lang/String;[FLdev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate equals(Ljava/lang/Object;)Z 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate getEmbedding()[F 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate getGmmModel()Ldev/skomlach/biometric/compat/engine/internal/voice/GmmVoiceModel; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate getPhrase()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate getTag()Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate hashCode()I 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate toString()Ljava/lang/String; 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore <init>()V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore <init>(Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEngine;)V 1
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore enrollmentStatus(Ljava/lang/String;)Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceEnrollmentStatus; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore hasTemplate()Z 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore loadTemplates()Ljava/util/List; 17 ()Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate;>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore loadTemplates(Ljava/lang/String;)Ljava/util/List; 17 (Ljava/lang/String;)Ljava/util/List<Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplate;>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore remove(Ljava/lang/String;)V 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore sanitizeTag(Ljava/lang/String;)Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore save(Ljava/lang/String;Ljava/lang/String;[F)Ljava/lang/String; 17
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore saveAll$default(Ldev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Ljava/lang/String; 9
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore saveAll(Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;)Ljava/lang/String; 17 (Ljava/lang/String;Ljava/lang/String;Ljava/util/List<[F>;Ljava/util/List<+Ljava/util/List<[F>;>;)Ljava/lang/String;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore templateNames()Ljava/util/Collection; 17 ()Ljava/util/Collection<Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStore templateNames(Ljava/lang/String;)Ljava/util/Collection; 17 (Ljava/lang/String;)Ljava/util/Collection<Ljava/lang/String;>;
+M dev/skomlach/biometric/compat/engine/internal/voice/VoiceTemplateStoreKt trainVoiceTemplates$default(Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Ljava/util/List; 9
+M dev/skomlach/biometric/custom/voice/BuildConfig <init>()V 1

@@ -4,6 +4,7 @@
 !/android/
 /android/*
 !/android/build.gradle
+!/android/biometric.gradle
 !/android/src/
 !/example/
 /example/*
