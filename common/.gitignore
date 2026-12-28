@@ -3,6 +3,7 @@
 # Local artifacts from the device specification refresh.
 /gsmarena_device_specifications.json
 /gsmarena_device_specifications.csv
+/gsmarena_actions_import.json
 /gsmarena_device_specs_state.sqlite3
 /gsmarena_device_specs_state.sqlite3-*
 /gsmarena_refresh_lock.sqlite3

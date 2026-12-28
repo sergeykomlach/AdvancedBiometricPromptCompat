@@ -91,14 +91,18 @@ def _recover_specifications(current, published):
     return result
 
 
-def _publish_specs(source, *, asset, max_bytes):
-    with source.open("rb") as stream:
-        payload = stream.read(max_bytes + 1)
+def validate_specs(payload, max_bytes):
     if len(payload) > max_bytes:
         raise ScrapeError(f"GSMArena specifications exceed {max_bytes} bytes")
     records = json.loads(payload)
     if not isinstance(records, list) or not records or any(not valid_specification(row) for row in records):
         raise ScrapeError("Invalid GSMArena specifications")
+
+
+def _publish_specs(source, *, asset, max_bytes):
+    with source.open("rb") as stream:
+        payload = stream.read(max_bytes + 1)
+    validate_specs(payload, max_bytes)
     asset.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(asset, lambda stream: stream.write(payload), mode="wb")
 

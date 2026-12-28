@@ -1,6 +1,53 @@
 # GSMArena device metadata refresh
 
-`gsmarenaScrapeAndCopy` runs `gsmarena_scrape.py` from `common/`. The default refresh visits each
+## GitHub Actions
+
+The default `:common:refreshDeviceAssets` task imports the latest completed **GSMArena refresh**
+artifact from `main`. Ordinary builds use checked-in assets and require no credentials.
+The workflow has read-only repository access. It never commits files or publishes a release.
+
+1. From the repository root, install the dependencies in your Python environment with
+   `python -m pip install -r common/requirements-gsmarena.txt` (Python 3.11 or 3.12).
+2. Generate a Fernet key once. For example, with an authenticated GitHub CLI in PowerShell
+   the following sets the repository secret without putting the value on the command line.
+   Save the same key in a password manager for future imports. Keep it out of Git and logs.
+
+   ```powershell
+   $env:GSMARENA_ARTIFACT_KEY = python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   $env:GSMARENA_ARTIFACT_KEY | gh secret set GSMARENA_ARTIFACT_KEY -R sergeykomlach/AdvancedBiometricPromptCompat
+   ```
+
+3. Once the workflow is on `main`, use **Actions → GSMArena refresh → Run workflow** or
+   wait for the schedule. The workflow uses GitHub's own token. Losing or changing the
+   key makes existing artifacts unreadable. Retain it for all active checkpoints.
+4. To download, set `GSMARENA_ARTIFACT_KEY` locally and provide a token with repository
+   **Actions: read** in `GH_TOKEN` or `GITHUB_TOKEN`. Use either command from the repository root.
+
+   ```powershell
+   .\gradlew.bat :common:refreshDeviceAssets --console=plain
+   python -X utf8 common/gsmarena_actions.py download
+   ```
+
+Every six hours the schedule checks whether 14 days have elapsed since the **start** of the
+last completed cycle, or whether a checkpoint needs resuming. Manual dispatch starts early
+or resumes pending work. Each runner stops taking new devices after five hours. It saves
+the SQLite checkpoint as `gsmarena-progress`. The next runner reuses verified rows only for
+the matching source revision. Long retryable `Retry-After` delays survive runner changes
+and manual dispatch. Access denial, parsing errors and other terminal scraper errors pause
+the cycle for manual investigation. An interrupted runner can lose work since the last upload.
+
+Only a full, validated pass produces `gsmarena-result`. Both artifact types contain one
+encrypted file with a manifest and a gzip payload, retained for up to 90 days under repository
+policy. After all artifacts expire a new cycle starts from the checked-in catalogue.
+The importer checks authentication, run, artifact type, SHA-256, size (10 MiB) and structure.
+It requires the same source asset as the runner or an unchanged earlier import from that
+source. It writes the matching local JSON export and atomically replaces the Android asset.
+Finish any local refresh first if you need its checkpoint. A changed asset invalidates
+the previous device plan on the next local scrape. No automatic fallback to scraping occurs.
+
+## Local scraping
+
+`gsmarena_scrape.py` runs from `common/`. The default local refresh visits each
 review-linked specification page by device ID. Each run uses one `requests.Session` and issues
 HTTP requests sequentially, with a random pause before **every** request.
 The old `phone_*` filenames are compatibility entry points to the maintained `fixed_*` modules.
@@ -146,7 +193,7 @@ replaces the compact row, including when the page slug has changed. Multiple gen
 of the same device are retained. The complete Android asset must stay within 10 MiB.
 
 ```powershell
-.\gradlew.bat :common:refreshDeviceAssets --console=plain
+.\gradlew.bat :common:refreshDeviceAssets -PgsmarenaSpecsOnly=true --console=plain
 ```
 
 This Gradle invocation updates only `specifications.json`. Direct Python invocations use the same
@@ -169,7 +216,7 @@ changed. It retains the other completed work.
 Offline verification from the repository root:
 
 ```powershell
-python -X utf8 -m unittest discover -s common/tests -p test_gsmarena.py
+python -B -X utf8 -m unittest discover -s common/tests -p "test_gsmarena*.py"
 ```
 
 Run `.\gradlew.bat :common:refreshDeviceAssets -PgsmarenaSpecsOnly=false --console=plain` from the

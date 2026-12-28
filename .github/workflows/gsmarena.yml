@@ -1,0 +1,52 @@
+name: GSMArena refresh
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: gsmarena-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.repository == 'sergeykomlach/AdvancedBiometricPromptCompat' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /common/*.py
+            /common/requirements-gsmarena.txt
+            /common/src/main/assets/devices/specifications.json
+
+      - name: Install scraper dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --only-binary=:all: -r common/requirements-gsmarena.txt
+
+      - name: Check cycle and resume if due
+        id: scrape
+        timeout-minutes: 320
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GSMARENA_ARTIFACT_KEY: ${{ secrets.GSMARENA_ARTIFACT_KEY }}
+        run: '"$RUNNER_TEMP/venv/bin/python" -u common/gsmarena_actions.py worker'
+
+      - name: Save encrypted checkpoint or completed catalogue
+        if: always() && steps.scrape.outputs.name != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.scrape.outputs.name }}
+          path: ${{ runner.temp }}/bundle.bin
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90

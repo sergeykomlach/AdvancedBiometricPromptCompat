@@ -201,14 +201,14 @@ def replaceDeviceAsset = { File source, File target ->
 }
 
 //https://github.com/allendavis-official/gsmarena-scraper
-ext.gsmarenaScrapeAndCopy = { boolean specsOnly, boolean forceRefresh ->
+ext.refreshGsmarena = { boolean specsOnly, boolean forceRefresh, boolean download ->
     File projectRoot = project.projectDir
 
-    File scraper = new File(projectRoot, "gsmarena_scrape.py")
+    File scraper = new File(projectRoot, download ? "gsmarena_actions.py" : "gsmarena_scrape.py")
     if (!scraper.exists())
         throw new GradleException("Missing script: ${scraper}")
 
-    println("Running GSMArena scraper...")
+    println(download ? "Downloading GSMArena specifications from GitHub Actions..." : "Running GSMArena scraper...")
 
     String python = System.getProperty("os.name").toLowerCase().contains("win") ? "python" : "python3"
     exec {
@@ -216,8 +216,9 @@ ext.gsmarenaScrapeAndCopy = { boolean specsOnly, boolean forceRefresh ->
         environment "PYTHONIOENCODING", "utf-8"
         environment("GSMARENA_SPECS_ONLY", specsOnly ? "1" : "0")
         environment("GSMARENA_FORCE_REFRESH", forceRefresh ? "1" : "0")
-        commandLine python, "-X", "utf8", scraper.absolutePath,
-                "--asset-max-bytes", deviceAssetMaxBytes.toString()
+        commandLine python, "-X", "utf8", scraper.absolutePath
+        if (download) args "download"
+        args "--asset-max-bytes", deviceAssetMaxBytes.toString()
     }
 
     return new File(projectRoot, "src/main/assets/devices/specifications.json")
@@ -335,7 +336,7 @@ ext.downloadToAssetsByUrl = { String urlStr, String expectedSha256 = null ->
 
 tasks.register("refreshDeviceAssets") {
     group = "maintenance"
-    description = "Refreshes GSMArena specifications by device ID by default."
+    description = "Downloads completed GSMArena specifications from Actions. Set -PgsmarenaSpecsOnly=true to scrape locally."
     doLast {
         String forceRefreshProperty = findProperty("gsmarenaForceRefresh")?.toString()
         boolean forceRefresh = forceRefreshProperty == null
@@ -353,7 +354,8 @@ tasks.register("refreshDeviceAssets") {
             downloadToAssetsByUrl("https://github.com/androidtrackers/certified-android-devices/blob/master/by_model.json?raw=true")
             downloadToAssetsByUrl("https://github.com/nowrom/devices/blob/main/devices.json?raw=true")
         }
-        gsmarenaScrapeAndCopy(specsOnly, forceRefresh)
+        boolean download = specsOnly && specsOnlyProperty == null && specsOnlyEnv == null
+        refreshGsmarena(specsOnly, forceRefresh, download)
     }
 }
 // Publishing
