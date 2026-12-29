@@ -23,6 +23,7 @@ ASSET = Path("src/main/assets/devices/specifications.json")
 JOURNAL = "gsmarena_device_specs_state.sqlite3"
 MAX_ASSET = 10 * 1024 * 1024
 MAX_BUNDLE = 32 * 1024 * 1024
+REFRESH_INTERVAL_DAYS = 7
 PROGRESS = "gsmarena-progress"
 RESULT = "gsmarena-result"
 API = "https://api.github.com/repos/sergeykomlach/AdvancedBiometricPromptCompat/actions/artifacts"
@@ -56,8 +57,8 @@ def refresh(root, previous, manual):
     if previous:
         kind, state, payload = previous
         if kind == RESULT:
-            if not manual and now < state["started"] + 14 * 86400:
-                print("The next 14-day cycle is not due yet.")
+            if not manual and now < state["started"] + REFRESH_INTERVAL_DAYS * 86400:
+                print(f"The next {REFRESH_INTERVAL_DAYS}-day cycle is not due yet.")
                 return
         else:
             if now < state["retry_at"] or (state["paused"] and not manual):

@@ -58,7 +58,8 @@ class ActionsTests(unittest.TestCase):
         self.assertEqual(actions.RESULT, result[0])
         self.assertEqual([SPEC_URL, self.second, self.second],
                          [call.args[0] for call in self.session.get.call_args_list])
-        self.assertIsNone(self.step(result, 14 * 86400 - 1))
+        week = 7 * 86400
+        self.assertIsNone(self.step(result, week - 1))
         with self.assertRaises(ScrapeError):
             actions.install(self.root, progress, actions.MAX_ASSET)
         self.assertEqual(self.baseline, self.asset.read_bytes())
@@ -66,9 +67,10 @@ class ActionsTests(unittest.TestCase):
         self.assertEqual(["Phone", "Phone"], [row["phone_name"] for row in json.loads(self.asset.read_bytes())])
         self.assertEqual(self.asset.read_bytes(), (self.root / "gsmarena_device_specifications.json").read_bytes())
         self.session.get.side_effect = [response(403)]
-        paused = self.step(result, 14 * 86400)
+        paused = self.step(result, week)
+        self.assertIsNotNone(paused)
         self.assertTrue(paused[1]["paused"])
-        self.assertIsNone(self.step(paused, 15 * 86400))
+        self.assertIsNone(self.step(paused, week + 86400))
 
     def test_time_slice_and_failed_import_keep_previous_asset(self):
         self.session.get.side_effect = [response(body=SPEC_HTML),
@@ -129,7 +131,7 @@ class ActionsTests(unittest.TestCase):
         first = self.step()
         self.asset.write_bytes(self.baseline)
         actions.install(self.root, first, actions.MAX_ASSET)
-        newer = (actions.RESULT, dict(first[1], started=self.start + 14 * 86400), first[2].replace(b"GSM", b"LTE"))
+        newer = (actions.RESULT, dict(first[1], started=self.start + 7 * 86400), first[2].replace(b"GSM", b"LTE"))
         actions.install(self.root, newer, actions.MAX_ASSET)
         with self.assertRaises(ScrapeError):
             actions.install(self.root, first, actions.MAX_ASSET)

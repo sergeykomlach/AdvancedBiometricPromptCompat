@@ -28,7 +28,7 @@ The workflow has read-only repository access. It never commits files or publishe
    python -X utf8 common/gsmarena_actions.py download
    ```
 
-Every six hours the schedule checks whether 14 days have elapsed since the **start** of the
+Every six hours the schedule checks whether seven days have elapsed since the **start** of the
 last completed cycle, or whether a checkpoint needs resuming. Manual dispatch starts early
 or resumes pending work. Each runner stops taking new devices after five hours. It saves
 the SQLite checkpoint as `gsmarena-progress`. The next runner reuses verified rows only for
