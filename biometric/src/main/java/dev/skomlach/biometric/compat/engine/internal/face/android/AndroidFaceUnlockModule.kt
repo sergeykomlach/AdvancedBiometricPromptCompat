@@ -73,8 +73,8 @@ class AndroidFaceUnlockModule @SuppressLint("WrongConstant") constructor(listene
         const val FACE_ERROR_CANCELED = 5
 
         /**
-         * The [FaceManager.remove] call failed. Typically this will happen when the
-         * provided face id was incorrect.
+         * The `FaceManager.remove` call failed. This can happen when the
+         * supplied face ID is incorrect.
          */
         const val FACE_ERROR_UNABLE_TO_REMOVE = 6
 
@@ -127,17 +127,17 @@ class AndroidFaceUnlockModule @SuppressLint("WrongConstant") constructor(listene
         const val FACE_ERROR_NEGATIVE_BUTTON = 13
 
         /**
-         * The device does not have pin, pattern, or password set up. See
-         * [BiometricPrompt.Builder.setDeviceCredentialAllowed] and
-         * [KeyguardManager.isDeviceSecure]
+         * The device has no PIN, pattern, or password configured.
+         * Check [KeyguardManager.isDeviceSecure] before requesting device credentials
+         * as a fallback.
          */
         var FACE_ERROR_NO_DEVICE_CREDENTIAL = 14
 
         /**
-         * A security vulnerability has been discovered and the sensor is unavailable until a
-         * security update has addressed this issue. This error can be received if for example,
-         * authentication was requested with [Authenticators.FACE_STRONG], but the
-         * sensor's strength can currently only meet [Authenticators.FACE_WEAK].
+         * The sensor requires a security update before it can meet the requested
+         * authentication strength. For example, a request for strong biometrics
+         * can fail when the system temporarily classifies the face sensor
+         * as weak.
          */
         var FACE_ERROR_SECURITY_UPDATE_REQUIRED = 15
 

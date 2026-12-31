@@ -24,7 +24,7 @@ import dev.skomlach.biometric.compat.BuildConfig
 
 
 object BiometricLoggerImpl {
-    var DEBUG = BuildConfig.DEBUG
+    var DEBUG: Boolean = BuildConfig.DEBUG
     fun e(vararg msgs: Any?) {
         if (DEBUG) Log.e("BiometricLogging", listOf(*msgs).toString())
     }

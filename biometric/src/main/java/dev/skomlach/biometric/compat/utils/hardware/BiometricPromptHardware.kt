@@ -1564,11 +1564,11 @@ class BiometricPromptHardware(authRequest: BiometricAuthRequest) :
         )
 
         /**
-         * - "Pixel 7a"           -> generation=7, tags=[a]
-         * - "Google Pixel 8 Pro" -> generation=8, tags=[pro]
-         * - "Pixel 9 Pro XL"     -> generation=9, tags=[pro, xl]
-         * - "Pixel 9 Pro Fold"   -> generation=9, tags=[pro, fold]
-         * - "Pixel 5"            -> generation=5, tags=[]
+         * - `Pixel 7a` → `generation=7, tags=[a]`
+         * - `Google Pixel 8 Pro` → `generation=8, tags=[pro]`
+         * - `Pixel 9 Pro XL` → `generation=9, tags=[pro, xl]`
+         * - `Pixel 9 Pro Fold` → `generation=9, tags=[pro, fold]`
+         * - `Pixel 5` → `generation=5, tags=[]`
          */
         fun parse(input: String): PixelModelInfo? {
             val normalized = input

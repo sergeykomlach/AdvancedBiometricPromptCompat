@@ -23,11 +23,11 @@ import androidx.annotation.FloatRange
 import androidx.annotation.IntRange
 
 /**
- * Public configuration for TensorFlow face recognition / anti-spoofing pipeline.
+ * Performance presets for TensorFlow face recognition.
  *
- * Most callers should only need [performanceProfile] and perhaps [maxDistanceThresholds].
+ * Select a preset with [TensorFlowFaceConfig.performanceProfile].
  *
- * Advanced users may override individual thresholds and backend policy.
+ * Use [TensorFlowFaceConfig.maxDistanceThresholds] to configure the match distance limit.
  */
 enum class TensorFlowPerformanceProfile {
     FAST,

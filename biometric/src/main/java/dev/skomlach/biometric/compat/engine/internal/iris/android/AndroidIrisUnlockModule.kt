@@ -71,8 +71,8 @@ class AndroidIrisUnlockModule @SuppressLint("WrongConstant") constructor(listene
         const val IRIS_ERROR_CANCELED = 5
 
         /**
-         * The [IrisManager.remove] call failed. Typically this will happen when the
-         * provided iris id was incorrect.
+         * The `IrisManager.remove` call failed. This can happen when the
+         * supplied iris ID is incorrect.
          *
          * @hide
          */

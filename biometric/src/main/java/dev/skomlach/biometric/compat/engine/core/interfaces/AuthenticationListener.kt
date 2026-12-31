@@ -40,9 +40,9 @@ interface AuthenticationListener {
     /**
      * Called after an error or authentication failure.
      *
-     * @param failureReason The general reason for the failure.
-     * @param moduleTag     The [BiometricModule.tag] of the module that is currently active. This is
-     * useful to know the meaning of the error code.
+     * @param moduleTag The [BiometricModule.tag] of the active module.
+     * @param reason The failure category, if available.
+     * @param description Additional information about the failure, if available.
      */
     fun onFailure(
         moduleTag: Int,
