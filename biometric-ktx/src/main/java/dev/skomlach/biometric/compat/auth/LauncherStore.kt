@@ -14,6 +14,8 @@ import dev.skomlach.biometric.compat.BiometricType
 import dev.skomlach.biometric.compat.SupplementalBiometricResult
 import java.lang.ref.WeakReference
 
+internal enum class PendingBinding { WAITING, CANCEL_REQUESTED }
+
 /** Only the operation and one undelivered result survive a configuration change. */
 internal class Listener(
     val result: (CompatAuthenticationResult) -> Unit,
@@ -81,6 +83,10 @@ internal class LauncherStore : ViewModel() {
         slots.remove(id)?.dispose()
     }
 
+    fun releaseIfUnbound(id: String) {
+        if (slots[id]?.binding == null) release(id)
+    }
+
     override fun onCleared() {
         slots.keys.toList().forEach(::release)
     }
@@ -96,6 +102,7 @@ fun CompatAuthenticationLauncher.bindToOwner(
 ): AutoCloseable {
     val lifecycle = owner.lifecycle
     check(lifecycle.currentState != Lifecycle.State.DESTROYED)
+    pendingBinding = PendingBinding.WAITING
     val binding = object : DefaultLifecycleObserver, AutoCloseable {
         private var store: LauncherStore? = null
         private var id: String? = null
@@ -106,6 +113,13 @@ fun CompatAuthenticationLauncher.bindToOwner(
             // A Fragment can register before onAttach.
             val retained = ViewModelProvider(storeOwner)[LauncherStore::class.java]
             val slotId = key ?: retained.registrationId(owner)
+            val canceled = pendingBinding == PendingBinding.CANCEL_REQUESTED
+            pendingBinding = null
+            if (!isConnected()) {
+                // Disposed before creation. A different owner may already have claimed this key.
+                retained.releaseIfUnbound(slotId)
+                return
+            }
             store = retained
             id = slotId
             val target = retained.obtain(slotId)
@@ -113,6 +127,8 @@ fun CompatAuthenticationLauncher.bindToOwner(
             target.listener = null
             target.binding = token
             target.resumed = false
+            // Revoke the previous operation before onResume can deliver a retained success.
+            if (canceled) target.cancel()
         }
 
         override fun onStart(owner: LifecycleOwner) {

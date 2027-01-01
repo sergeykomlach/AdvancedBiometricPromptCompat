@@ -32,18 +32,21 @@ class CompatAuthenticationLauncher(
     private var cancelCurrent: (() -> Unit)? = null
     private var disposed = false
     internal val registration = Any()
+    internal var pendingBinding: PendingBinding? = null
     internal var slot: LauncherSlot? = null
     private val delegate get() = slot?.launcher
-    internal fun isConnected() = !disposed && (slot == null || slot?.binding === registration)
+    internal fun isConnected() = !disposed && pendingBinding == null &&
+        (slot == null || slot?.binding === registration)
 
     internal fun callbacks() = Listener(onResult, onAttemptFailed, onSystemError, onSupplementalResult)
 
     internal fun disconnect() {
+        pendingBinding = null
         slot = null
         disposed = true
     }
 
-    /** Supply a fresh prompt built for this host. Returns false if disposed or already busy. */
+    /** Supply a fresh prompt built for this host. A registered launcher must first reach ON_CREATE. */
     @MainThread
     fun launch(prompt: BiometricPromptCompat, setup: Boolean = false): Boolean =
         isConnected() && slot?.hasResult != true && (delegate?.launch(prompt, setup) ?: start(
@@ -145,8 +148,13 @@ class CompatAuthenticationLauncher(
         return true
     }
 
+    /** Before ON_CREATE, cancellation applies only to the operation retained for this registration. */
     @MainThread
     fun cancel() {
+        if (pendingBinding != null) {
+            pendingBinding = PendingBinding.CANCEL_REQUESTED
+            return
+        }
         slot?.let {
             if (isConnected()) it.cancel()
             return
