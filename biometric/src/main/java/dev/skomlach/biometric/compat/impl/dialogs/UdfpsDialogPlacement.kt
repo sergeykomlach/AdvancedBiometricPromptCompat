@@ -20,6 +20,16 @@ internal data class UdfpsDialogPlacement(
     val width: Int, val height: Int, val gravity: Int, val xOffset: Int, val yOffset: Int
 )
 
+/** WindowManager offsets are relative to the edge selected by gravity, even in RTL. */
+internal fun paneOffset(gravity: Int, start: Int, end: Int, horizontal: Boolean): Int {
+    val mask = if (horizontal) Gravity.HORIZONTAL_GRAVITY_MASK else Gravity.VERTICAL_GRAVITY_MASK
+    return when (gravity and mask) {
+        PHYSICAL_LEFT, Gravity.TOP -> start
+        PHYSICAL_RIGHT, Gravity.BOTTOM -> end
+        else -> start - (start + end) / 2
+    }
+}
+
 /** Maps the framework's natural-display coordinates into the current logical display. */
 internal fun UdfpsSensorLocation.onDisplay(
     naturalWidth: Int, naturalHeight: Int, display: DialogBounds, rotation: Int, clearance: Int

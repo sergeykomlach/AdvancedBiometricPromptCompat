@@ -176,6 +176,7 @@ class AppCompactBaseDialogFragment : DialogFragment() {
         savedInstanceState: Bundle?
     ) {
         super.onViewCreated(view, savedInstanceState)
+        requireActivity().fitDemoToPane(viewLifecycleOwner, view)
         bindBiometricRequests(view.findViewById(R.id.buttons_list), isRegister = true, onLoaded = ::checkDeviceInfo)
         requireDialog().window?.setWindowAnimations(
             R.style.DialogAnimation

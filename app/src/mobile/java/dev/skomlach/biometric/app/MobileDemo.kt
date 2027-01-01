@@ -39,14 +39,6 @@ internal data class DemoState(
 
 internal val BiometricAuthRequest.key get() = "$api/$type/$provider/$confirmation"
 
-internal fun BiometricAuthRequest.demoRequest(
-    title: String, subtitle: String, description: String, silent: Boolean, credentials: Boolean
-) = BiometricAuthRequestData(
-    title = title, subtitle = subtitle, description = description, enableSilent = silent,
-    biometricAuthRequest = this,
-    allowDeviceCredentialsFallback = allowsCredentials(credentials)
-)
-
 /** Sample-only controls shared by Compose, Flutter and React Native. */
 internal class MobileDemo(
     private val host: FragmentActivity,

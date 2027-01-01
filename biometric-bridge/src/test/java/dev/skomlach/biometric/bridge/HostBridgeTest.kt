@@ -94,7 +94,7 @@ class HostBridgeTest {
             assertEquals(List(3) { "authorizationRequired" }, replies)
             secure.get().grant = true
             setup(secure.get())
-            assertEquals("dev.skomlach.biometric.compat.auth.CompatPromptActivity",
+            assertEquals("dev.skomlach.biometric.compat.host.CompatPromptActivity",
                 shadowOf(secure.get()).nextStartedActivity.component?.className)
             bridge.call(secure.get(), "cancel", emptyMap<String, Any>()) { replies += it.getValue("status") }
             setup(secure.get())
@@ -119,6 +119,33 @@ class HostBridgeTest {
         }
     }
 
+    @Test fun recreationHoldsOneResultAndRejectsAnotherRegistrationOrCancellation() {
+        val pending = PendingCall()
+        val owner = Any()
+        val replies = mutableListOf<Any>()
+        fun begin() = checkNotNull(pending.begin { replies += it.getValue("status") }).also {
+            it.bind(owner)
+            assertTrue(pending.suspendDelivery() === it)
+            it.finish(mapOf("status" to "success"))
+        }
+
+        val first = begin()
+        assertTrue(replies.isEmpty())
+        pending.resumeDelivery(owner)
+        pending.resumeDelivery(owner)
+        assertEquals(listOf("success"), replies)
+        begin()
+        first.abort()
+        pending.resumeDelivery(Any())
+        begin()
+        pending.cancel { replies += it.getValue("status") }
+        pending.resumeDelivery(owner)
+        begin()
+        pending.detach()
+        pending.resumeDelivery(owner)
+        assertEquals(listOf("success", "canceled", "canceled", "canceled", "canceled"), replies)
+    }
+
     @Test fun detachmentReleasesOnlyOwnPendingHandoffAndNoSamplesCrossIntent() {
         val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val first = BiometricBridge()
@@ -132,7 +159,7 @@ class HostBridgeTest {
         try {
             send(first, "authenticate")
             val intent = shadowOf(owner.get()).nextStartedActivity
-            assertEquals("dev.skomlach.biometric.compat.auth.CompatPromptActivity", intent.component?.className)
+            assertEquals("dev.skomlach.biometric.compat.host.CompatPromptActivity", intent.component?.className)
             assertTrue(intent.extras?.keySet()?.none { intent.getStringExtra(it) == "private" } == true)
             send(first, "setup")
             send(other, "cancel")

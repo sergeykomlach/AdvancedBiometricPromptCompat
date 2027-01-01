@@ -9,8 +9,10 @@ separate dependencies. See the root README for their installation and enrollment
 
 Build a fresh prompt in the click handler. The existing builder configures the
 same OEM, voice, face, typing, signature and fingerprint routes as the View API.
-Pass a ComponentActivity to the launcher. It reuses a FragmentActivity directly
-or opens a non-exported transient FragmentActivity for a plain ComponentActivity.
+Pass a ComponentActivity to the launcher. Interactive requests run in a
+non-exported FragmentActivity supplied by the core library. It handles display
+size, orientation and density changes, including moves between displays.
+Your Activity needs no additional manifest attributes.
 For embedded typing or signature views use a FragmentActivity owning those views.
 
 ```kotlin
@@ -64,9 +66,26 @@ Canceling a pending Activity transfer before the prompt starts completes immedia
 Registration does not allow concurrent sensor sessions. Only the
 terminal success authorizes the requested operation. A native error can still
 leave another allowed provider running. Treat supplemental results as advisory.
-Do not save authorization or crypto objects in saved state. The launcher retains
-the result destination through configuration changes. Destruction of the host
-can cancel the underlying compat operation. Never retry it automatically.
+### Folding, moving between displays and destruction
+
+Register Activity or Fragment launchers unconditionally in the same order on
+each creation. Keep the Compose launcher at a stable location. The private
+window keeps the current sensor operation while Android recreates the caller.
+A registered launcher delivers one terminal result to its resumed owner. Avoid
+capturing views in long-lived provider callbacks. Recheck the account and the
+requested action before using any successful result.
+
+Silent requests and embedded Behavior views supplied by a FragmentActivity
+stay with their original window. Prebuilt prompts, direct
+`BiometricPromptCompat` calls and view-scoped registrations keep their original
+lifetime. When replacing an input view, start a new capture on an explicit user
+action. Partial typing and signature input is never moved to another view.
+
+With **Don't keep activities**, Android can destroy a stopped Activity even
+without a configuration change. Losing the registered owner, closing the private
+window, or process death can end the request. No success is restored from disk
+or from an Intent. A destroyed caller may receive no callback. Do not save
+authorization or crypto objects in saved state or retry automatically.
 
 Read `result.results` on a compat success. Each original factor has a
 `source: AuthenticationSource` indicating device credential, system biometric,
@@ -174,5 +193,7 @@ authentication, enrollment, capability queries and cancellation. The Flutter
 plugin uses [platform channels](https://docs.flutter.dev/platform-integration/platform-channels)
 and ActivityAware. The React Native package uses a
 [TurboModule](https://reactnative.dev/docs/turbo-native-modules-introduction) with Codegen.
-Both use the Android host for typing and signature views. Web and iOS
-require separate implementations.
+Both use the Android host for typing and signature views. A surviving runtime
+can reconnect an interactive call to the same Activity store after a configuration
+change. A different owner, engine shutdown or a 60-second reattachment timeout
+cancels the pending call. Web and iOS require separate implementations.

@@ -58,6 +58,7 @@ class ComposeDemoActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        fitDemoToPane()
         var dashboard by mutableStateOf<DemoState?>(null)
         val demo = MobileDemo(this) { dashboard = it }
         demo.perform("state")

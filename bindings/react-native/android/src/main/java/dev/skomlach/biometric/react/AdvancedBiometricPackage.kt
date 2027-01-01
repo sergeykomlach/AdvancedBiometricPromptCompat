@@ -11,6 +11,7 @@ import com.facebook.react.module.annotations.ReactModule
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
 import dev.skomlach.biometric.bridge.BiometricBridge
+import java.lang.ref.WeakReference
 
 class AdvancedBiometricPackage : BaseReactPackage() {
     override fun getModule(name: String, reactContext: ReactApplicationContext) =
@@ -27,6 +28,7 @@ class AdvancedBiometricPackage : BaseReactPackage() {
 class AdvancedBiometricModule(private val context: ReactApplicationContext) :
     NativeAdvancedBiometricSpec(context), LifecycleEventListener {
     private val bridge = BiometricBridge()
+    private var resumed = WeakReference<android.app.Activity>(null)
     @Volatile private var invalidated = false
 
     override fun getName() = NAME
@@ -43,14 +45,26 @@ class AdvancedBiometricModule(private val context: ReactApplicationContext) :
             if (invalidated || owner !== context.currentActivity) {
                 promise.resolve(Arguments.makeNativeMap(mapOf("status" to "detached")))
             } else {
+                if (owner != null) resumed = WeakReference(owner)
                 bridge.call(owner, method, input) { promise.resolve(Arguments.makeNativeMap(it)) }
             }
         }
     }
 
-    override fun onHostResume() = Unit
+    override fun onHostResume() {
+        val host = context.currentActivity
+        resumed = WeakReference(host)
+        bridge.reattach(host)
+    }
+
     override fun onHostPause() = Unit
-    override fun onHostDestroy() = bridge.detach()
+
+    override fun onHostDestroy() {
+        val host = resumed.get()
+        resumed.clear()
+        if (host?.isChangingConfigurations == true) bridge.detachForConfigurationChange()
+        else bridge.detach()
+    }
 
     override fun invalidate() {
         invalidated = true

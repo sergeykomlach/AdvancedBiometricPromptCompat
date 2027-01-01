@@ -709,6 +709,11 @@ internal fun resolveEnrollSessionOutcome(
 
 internal fun emptyEffectiveBiometricCancellationResults(
     allTypes: Collection<BiometricType>
+): Set<AuthenticationResult> = cancellationResults(allTypes, AuthenticationFailureReason.CANCELED_BY_USER)
+
+internal fun cancellationResults(
+    allTypes: Collection<BiometricType>,
+    reason: AuthenticationFailureReason
 ): Set<AuthenticationResult> {
     val sourceTypes = if (allTypes.isEmpty()) {
         listOf(BiometricType.BIOMETRIC_ANY)
@@ -716,9 +721,6 @@ internal fun emptyEffectiveBiometricCancellationResults(
         allTypes.toList()
     }
     return sourceTypes.mapTo(LinkedHashSet()) { type ->
-        AuthenticationResult(
-            type,
-            reason = AuthenticationFailureReason.CANCELED_BY_USER
-        )
+        AuthenticationResult(type, reason = reason)
     }
 }

@@ -1,10 +1,16 @@
 package dev.skomlach.biometric.app
 
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class FlutterDemoActivity : FlutterFragmentActivity(), DemoHost {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        fitDemoToPane()
+    }
+
     private var channel: MethodChannel? = null
     private val demo by lazy { MobileDemo(this) { channel?.invokeMethod("render", it.toBridgeMap()) } }
 

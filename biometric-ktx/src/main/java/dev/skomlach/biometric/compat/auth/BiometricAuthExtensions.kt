@@ -179,11 +179,15 @@ private fun buildBiometricAuthPrompt(
     host: AuthPromptHost,
     biometricAuthRequestData: BiometricAuthRequestData,
     configure: BiometricPromptCompat.Builder.() -> Unit = {}
-): BiometricPromptCompat = BiometricPromptCompat.Builder(
-    biometricAuthRequestData.biometricAuthRequest,
-    (host.activity ?: host.fragment?.requireActivity())
-        ?: throw IllegalArgumentException("BiometricPromptCompat require valid Activity or Fragment reference")
-)
+): BiometricPromptCompat = (host.activity ?: host.fragment?.requireActivity()
+    ?: throw IllegalArgumentException("BiometricPromptCompat require valid Activity or Fragment reference"))
+    .biometricPromptBuilder(biometricAuthRequestData, configure)
+    .build()
+
+internal fun FragmentActivity.biometricPromptBuilder(
+    biometricAuthRequestData: BiometricAuthRequestData,
+    configure: BiometricPromptCompat.Builder.() -> Unit
+): BiometricPromptCompat.Builder = BiometricPromptCompat.Builder(biometricAuthRequestData.biometricAuthRequest, this)
     .apply {
         biometricAuthRequestData.title?.let { setTitle(it) }
         biometricAuthRequestData.subtitle?.let { setSubtitle(it) }
@@ -198,4 +202,3 @@ private fun buildBiometricAuthPrompt(
         }
     }
     .apply(configure)
-    .build()

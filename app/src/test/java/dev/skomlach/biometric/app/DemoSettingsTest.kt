@@ -17,6 +17,22 @@ import org.robolectric.annotation.ConscryptMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk = [29], application = android.app.Application::class, manifest = Config.NONE)
 class DemoSettingsTest {
+    @Test fun registeredPromptDropsTheOldWindowOnConfigurationChange() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val gate = DemoPromptGate()
+        val ticket = requireNotNull(gate.begin(controller.get()))
+        ticket.host = controller.get()
+        ticket.bindPrompt { error("A display change canceled a registered prompt") }
+        controller.recreate()
+        assertNull(ticket.owner)
+        assertNull(ticket.host)
+        assertTrue(ticket.current)
+        assertNull(gate.begin(controller.get()))
+        assertTrue(ticket.claimResult())
+        assertTrue(ticket.finish())
+        controller.pause().stop().destroy()
+    }
+
     @Test fun closeCannotStealPendingCryptoOrAReplacementPrompt() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         val owner = controller.get()

@@ -12,6 +12,29 @@ class UdfpsDialogPlacementTest {
     private val task = DialogBounds(0, 80, 1080, 2337)
     private val sensor = UdfpsSensorLocation(540, 2000, 80)
 
+    @Test fun sheetOffsetsUseTheSelectedPhysicalPaneEvenForCenteredContent() {
+        assertEquals(-470, paneOffset(Gravity.BOTTOM, 0, 940, true))
+        assertEquals(470, paneOffset(Gravity.CENTER_HORIZONTAL, 940, 0, true))
+        assertEquals(640, paneOffset(Gravity.BOTTOM, 0, 640, false))
+        assertEquals(0, paneOffset(Gravity.BOTTOM, 640, 0, false))
+        assertEquals(630, paneOffset(Gravity.TOP, 630, 0, false))
+        assertEquals(900, paneOffset(Gravity.RIGHT, 0, 900, true))
+    }
+
+    @Test fun bookPaneOnlyReservesASensorThatIntersectsThatPane() {
+        val display = DialogBounds(0, 0, 1800, 1200)
+        val pane = DialogBounds(940, 30, 1780, 1140)
+        val left = DialogBounds(400, 920, 520, 1040)
+        val right = DialogBounds(1300, 920, 1420, 1040)
+        val clear = placeUdfpsDialog(pane, display, left, Surface.ROTATION_0, 320, 192)
+        assertEquals(1110, clear.height)
+        assertEquals(0, clear.yOffset)
+        val constrained = placeUdfpsDialog(pane, display, right, Surface.ROTATION_0, 320, 192)
+        assertEquals(840, constrained.width)
+        assertEquals(890, constrained.height)
+        assertEquals(220, constrained.yOffset)
+    }
+
     @Test fun portraitPlacesVisibleContentAboveTheSensorIncludingClearance() {
         val bounds = sensor.onDisplay(1080, 2400, display, Surface.ROTATION_0, 8)
         val placement = placeUdfpsDialog(task, display, bounds, Surface.ROTATION_0, 480, 280)

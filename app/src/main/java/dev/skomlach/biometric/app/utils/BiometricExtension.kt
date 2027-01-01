@@ -57,7 +57,11 @@ import dev.skomlach.biometric.compat.BiometricCryptographyPurpose
 import dev.skomlach.biometric.compat.BiometricManagerCompat
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.app.allowsCredentials
+import dev.skomlach.biometric.app.demoRequest
 import dev.skomlach.biometric.app.demoRoutes
+import dev.skomlach.biometric.compat.auth.CompatAuthenticationLauncher
+import dev.skomlach.biometric.compat.auth.CompatAuthenticationResult
+import dev.skomlach.biometric.compat.auth.registerForCompatAuthenticationResult
 import dev.skomlach.biometric.app.demoSettings
 import dev.skomlach.biometric.app.promptSettings
 import dev.skomlach.biometric.compat.crypto.CryptographyManager
@@ -88,7 +92,8 @@ private val requestDispatcher = Dispatchers.IO.limitedParallelism(2)
  * the dashboard and its setup dialog. A late callback may only retire its own ticket. */
 internal class DemoPromptGate : ViewModel() {
     val pending = MutableLiveData(false)
-    private var active: Ticket? = null
+    var active: Ticket? = null
+        private set
 
     fun begin(owner: LifecycleOwner): Ticket? {
         if (active != null || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return null
@@ -99,18 +104,25 @@ internal class DemoPromptGate : ViewModel() {
         return ticket
     }
 
-    inner class Ticket(val owner: LifecycleOwner) : DefaultLifecycleObserver {
+    inner class Ticket(owner: LifecycleOwner) : DefaultLifecycleObserver {
+        var owner: LifecycleOwner? = owner
+            private set
+        var presentation: DemoPresentation? = null
+        var host: FragmentActivity? = null
         val current get() = active === this
         private var cancelPrompt: (() -> Unit)? = null
+        private var awaitingResult = false
 
         fun bindPrompt(cancel: () -> Unit) {
-            check(current && cancelPrompt == null)
+            check(current && !awaitingResult)
+            awaitingResult = true
             cancelPrompt = cancel
         }
 
         // Success owns the ticket until the asynchronous crypto step finishes.
         fun claimResult(): Boolean {
-            if (!current || cancelPrompt == null) return false
+            if (!current || !awaitingResult) return false
+            awaitingResult = false
             cancelPrompt = null
             return true
         }
@@ -118,13 +130,23 @@ internal class DemoPromptGate : ViewModel() {
         fun finish(): Boolean {
             if (!current) return false
             cancelPrompt = null
-            owner.lifecycle.removeObserver(this)
+            owner?.lifecycle?.removeObserver(this)
+            owner = null
+            host = null
+            presentation = null
             active = null
             pending.value = false
             return true
         }
 
         override fun onDestroy(owner: LifecycleOwner) {
+            if (host?.isChangingConfigurations == true && cancelPrompt != null) {
+                // Only the registered launcher owns the prompt after the view goes away.
+                this.owner = null
+                host = null
+                cancelPrompt = null
+                return
+            }
             val cancel = cancelPrompt
             if (finish()) cancel?.invoke()
         }
@@ -429,7 +451,7 @@ internal fun FragmentActivity.startDemoPrompt(
         } else {
             try {
                 startBiometric(biometricAuthRequest, silentAuth, crypto, credentials, isRegister,
-                    ticket, ::sameRoute, ::finish)
+                    ticket, version, ::finish)
             } catch (_: RuntimeException) {
                 failed("error")
             }
@@ -444,7 +466,7 @@ private fun FragmentActivity.startBiometric(
     allowCredentials: Boolean,
     isRegister: Boolean,
     ticket: DemoPromptGate.Ticket,
-    sameRoute: () -> Boolean,
+    version: Int,
     onFinished: (String) -> Unit
 ) {
     BiometricLoggerImpl.e("CheckBiometric.start() for $biometricAuthRequest isRegister=$isRegister")
@@ -452,49 +474,57 @@ private fun FragmentActivity.startBiometric(
         CryptoTest(testString.toByteArray(Charsets.UTF_8))
     } else null
 
-    val biometricPromptCompat = BiometricPromptCompat.Builder(
-        biometricAuthRequest,
-        this@startBiometric
+    val registered = (this as? DemoPromptHost)?.demoLauncher
+    val launcher = registered ?: CompatAuthenticationLauncher { result ->
+        finishDemoPrompt(ticket, result, onFinished)
+    }
+    val data = biometricAuthRequest.demoRequest(
+        getString(R.string.biometric_demo_title), getString(R.string.biometric_demo_subtitle),
+        getString(R.string.biometric_demo_description), silentAuth, allowCredentials
+    ).copy(
+        negativeButton = getString(R.string.biometric_demo_cancel),
+        cryptographyPurpose = test?.let { BiometricCryptographyPurpose(it.type, it.vector) }
     )
-        .setTitle(getString(R.string.biometric_demo_title))
-        .setSubtitle(getString(R.string.biometric_demo_subtitle))
-        .setDescription(getString(R.string.biometric_demo_description))
-        .apply {
-            setNegativeButtonText(getString(R.string.biometric_demo_cancel))
-            setDeviceCredentialFallbackAllowed(allowCredentials)
-        }
-        .also {
-            if (test != null) {
-                it.setCryptographyPurpose(
-                    BiometricCryptographyPurpose(
-                        test.type,
-                        test.vector
-                    )
-                )
-            }
-            if (silentAuth) {
-                it.enableSilentAuth()
-            }
-        }
-        .build()
+    ticket.presentation = DemoPresentation(biometricAuthRequest, test, version)
+    if (registered != null) ticket.host = this
+    ticket.bindPrompt(launcher::cancel)
+    if (!launcher.launch(this, data, isRegister)) return onFinished("canceled")
+    Toast.makeText(
+        AndroidContext.appContext.getFixedContext(),
+        getString(
+            if (isRegister) R.string.biometric_demo_start_setup else R.string.biometric_demo_start_authenticate,
+            biometricAuthRequest.api.toString(), biometricAuthRequest.type.toString()
+        ),
+        Toast.LENGTH_SHORT
+    ).show()
+}
 
+internal data class DemoPresentation(val request: BiometricAuthRequest, val test: CryptoTest?, val version: Int)
 
-    val owner = ticket.owner
-    ticket.bindPrompt(biometricPromptCompat::cancelAuthentication)
-    val callback = object : BiometricPromptCompat.AuthenticationCallback() {
-        private fun canUpdateUi() = sameRoute() &&
-            owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+internal interface DemoPromptHost {
+    val demoLauncher: CompatAuthenticationLauncher
+}
 
-        private fun acceptResult(status: String?): Boolean {
-            if (!ticket.claimResult()) return false
-            if (status != null) onFinished(status)
-            else if (!canUpdateUi()) onFinished("canceled")
-            return canUpdateUi()
-        }
+internal fun FragmentActivity.registerDemoPrompt() = registerForCompatAuthenticationResult { result ->
+    val ticket = promptGate.active ?: return@registerForCompatAuthenticationResult
+    finishDemoPrompt(ticket, result) { ticket.finish() }
+}
 
-        override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
-            if (!acceptResult(null)) return
-            super.onSucceeded(confirmed)
+private fun FragmentActivity.finishDemoPrompt(
+    ticket: DemoPromptGate.Ticket,
+    result: CompatAuthenticationResult,
+    onFinished: (String) -> Unit
+) {
+    val (biometricAuthRequest, test, version) = ticket.presentation ?: return
+    if (!ticket.claimResult()) return
+    val owner = ticket.owner ?: this
+    fun canUpdateUi() = !isDestroyed && !isFinishing && demoRoutes.version == version &&
+        owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    if (!canUpdateUi()) return onFinished("canceled")
+    when (result) {
+        is CompatAuthenticationResult.CustomFallbackSelected -> onFinished("canceled")
+        is CompatAuthenticationResult.Success -> {
+            val confirmed = result.results
             owner.lifecycleScope.launch {
                 val encrypt = test?.type == BiometricCryptographyPurpose.ENCRYPT
                 val result = if (test == null) null else try {
@@ -503,6 +533,7 @@ private fun FragmentActivity.startBiometric(
                         else CryptographyManager.decryptData(test.byteArray, confirmed)
                     }
                 } catch (e: CancellationException) {
+                    onFinished("canceled")
                     throw e
                 } catch (_: Exception) {
                     null
@@ -518,7 +549,7 @@ private fun FragmentActivity.startBiometric(
                     )
                 } else if (test == null) getString(R.string.crypto_disabled) else {
                     onFinished("cryptoError")
-                    showAlertDialog(this@startBiometric, getString(R.string.unexpected_error_happens))
+                    showAlertDialog(this@finishDemoPrompt, getString(R.string.unexpected_error_happens))
                     return@launch
                 }
                 val detail = confirmed.demoFactors(success = true)
@@ -531,12 +562,13 @@ private fun FragmentActivity.startBiometric(
             }
         }
 
-        override fun onCanceled(canceled: Set<AuthenticationResult>) {
+        is CompatAuthenticationResult.Canceled -> {
+            val canceled = result.results
+            onFinished("canceled")
             BiometricLoggerImpl.e("CheckBiometric.onCanceled() $canceled")
-            if (!acceptResult("canceled")) return
             Toast.makeText(
                 AndroidContext.appContext.getFixedContext(),
-                this@startBiometric.getString(
+                this@finishDemoPrompt.getString(
                     R.string.biometric_demo_canceled,
                     canceled.toString()
                 ),
@@ -544,67 +576,20 @@ private fun FragmentActivity.startBiometric(
             ).show()
         }
 
-        override fun onFailed(canceled: Set<AuthenticationResult>) {
+        is CompatAuthenticationResult.Error -> {
+            val canceled = result.results
             BiometricLoggerImpl.e(
                 BiometricAuthException(canceled.toString()),
                 "CheckBiometric.onFailed()"
             )
-            if (!acceptResult("error")) return
+            onFinished("error")
             val message = biometricFailureMessage(biometricAuthRequest, canceled)
             try {
-                showAlertDialog(this@startBiometric, message)
+                showAlertDialog(this@finishDemoPrompt, message)
             } catch (ignore: Exception) {
                 Toast.makeText(AndroidContext.appContext.getFixedContext(), message, Toast.LENGTH_LONG).show()
             }
         }
-
-        override fun onUIOpened() {
-            BiometricLoggerImpl.e("CheckBiometric.onUIOpened()")
-            if (!canUpdateUi()) return
-            Toast.makeText(
-                AndroidContext.appContext.getFixedContext(),
-                this@startBiometric.getString(R.string.biometric_demo_ui_opened),
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-
-        override fun onUIClosed() {
-            acceptResult("canceled")
-            BiometricLoggerImpl.e("CheckBiometric.onUIClosed()")
-            if (!canUpdateUi()) return
-            Toast.makeText(
-                AndroidContext.appContext.getFixedContext(),
-                this@startBiometric.getString(R.string.biometric_demo_ui_closed),
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
-    if (isRegister) {
-        biometricPromptCompat.setupBiometric(callback)
-
-
-        Toast.makeText(
-            AndroidContext.appContext.getFixedContext(),
-            this@startBiometric.getString(
-                R.string.biometric_demo_start_setup,
-                biometricAuthRequest.api.toString(),
-                biometricAuthRequest.type.toString()
-            ),
-            Toast.LENGTH_SHORT
-        ).show()
-    } else {
-        biometricPromptCompat.authenticate(callback)
-
-
-        Toast.makeText(
-            AndroidContext.appContext.getFixedContext(),
-            this@startBiometric.getString(
-                R.string.biometric_demo_start_authenticate,
-                biometricAuthRequest.api.toString(),
-                biometricAuthRequest.type.toString()
-            ),
-            Toast.LENGTH_SHORT
-        ).show()
     }
 }
 

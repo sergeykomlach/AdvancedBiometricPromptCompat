@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.app
 
+import android.os.Bundle
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.PackageList
 import com.facebook.react.ReactActivity
@@ -34,6 +35,11 @@ class ReactDemoApplication : App(), ReactApplication {
 }
 
 class ReactDemoActivity : ReactActivity(), DemoHost {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        fitDemoToPane()
+    }
+
     internal val demo by lazy {
         MobileDemo(this) { state ->
             reactHost?.currentReactContext?.emitDeviceEvent("demoState", Arguments.makeNativeMap(state.toBridgeMap()))

@@ -66,6 +66,7 @@ import androidx.appcompat.app.AppCompatDialog
 import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
 import androidx.core.os.BuildCompat
+import androidx.core.graphics.Insets
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -90,6 +91,7 @@ import dev.skomlach.common.misc.BroadcastTools
 import dev.skomlach.common.misc.ExecutorHelper
 import dev.skomlach.common.misc.Utils
 import dev.skomlach.common.multiwindow.MultiWindowSupport
+import dev.skomlach.common.multiwindow.observeWindowPane
 import dev.skomlach.common.statusbar.ColorUtil
 import dev.skomlach.common.themes.monet.SystemColorScheme
 import dev.skomlach.common.themes.monet.toArgb
@@ -175,6 +177,8 @@ class BiometricPromptCompatDialog : DialogFragment() {
     private var firstDrawObserver: ViewTreeObserver? = null
     private var firstDrawListener: ViewTreeObserver.OnDrawListener? = null
     private var hostLayoutView: View? = null
+    private var paneMargins = Insets.NONE
+    private var hostDisplayId: Int? = null
     private var hostLayoutObserver: ViewTreeObserver? = null
     private val hostLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
         if (!applyPendingNativeStyle()) updateDialogWindowSize()
@@ -489,14 +493,21 @@ class BiometricPromptCompatDialog : DialogFragment() {
             }
         }
         // A floating WRAP_CONTENT window clips a centered panel at its resting bottom edge.
-        return object : FrameLayout(inflater.context) {
+        return object : ScrollView(inflater.context) {
             private val slop = ViewConfiguration.get(context).scaledWindowTouchSlop
+
+            override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+                super.onLayout(changed, l, t, r, b)
+                // Bottom/center gravity can place the top of an overflowing card above scrollY=0.
+                val panel = getChildAt(0) ?: return
+                if (panel.top < 0) panel.offsetTopAndBottom(-panel.top)
+            }
 
             // This non-actionable container relays outside gestures to Dialog. The cancel button owns the click.
             @SuppressLint("ClickableViewAccessibility")
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 val panel = getChildAt(0)
-                if (!isCancelable || event.y in (panel.y - slop)..(panel.y + panel.height + slop)) {
+                if (!isCancelable || event.y + scrollY in (panel.y - slop)..(panel.y + panel.height + slop)) {
                     return super.onTouchEvent(event)
                 }
                 // Let the platform apply the dialog's outside-touch policy and gesture timing.
@@ -536,6 +547,8 @@ class BiometricPromptCompatDialog : DialogFragment() {
             ?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(hostLayoutListener)
         hostLayoutObserver = null
         hostLayoutView = null
+        paneMargins = Insets.NONE
+        hostDisplayId = null
         negativeButton?.setOnClickListener(null)
         title = null
         subtitle = null
@@ -670,11 +683,14 @@ class BiometricPromptCompatDialog : DialogFragment() {
                 else -> Unit
             }
         })
-        val decor = requireActivity().window.decorView
+        val host = requireActivity()
+        val decor = host.window.decorView
         hostLayoutView = decor
         hostLayoutObserver = decor.viewTreeObserver.also {
             it.addOnGlobalLayoutListener(hostLayoutListener)
         }
+        hostDisplayId = decor.display?.displayId
+        host.observeWindowPane(viewLifecycleOwner, onChange = ::onHostPaneChanged)
         updateDialogWindowSize()
         observeFirstContentDraw(view)
         // This one-shot callback allows the frame to draw; it never waits for OnShow/auth.
@@ -734,6 +750,30 @@ class BiometricPromptCompatDialog : DialogFragment() {
         }
     }
 
+    @JvmSynthetic
+    internal fun onHostPaneChanged(margins: Insets, displayId: Int) {
+        val host = activity ?: return
+        val content = view ?: return
+        val activeDialog = dialog ?: return
+        if (dismissal != null || dismissingForStageHandoff) return
+        val moved = hostDisplayId != displayId
+        if (moved || paneMargins != margins) {
+            hostDisplayId = displayId
+            paneMargins = margins
+            requestedStyleKey = SystemBiometricDialogResources.configurationKey(host)
+            if (!applyPendingNativeStyle()) updateDialogWindowSize()
+            if (moved) SystemBiometricDialogResources.warmUp(host)
+        }
+        // Android may move the Activity and its attached window in separate traversals.
+        // Never start a second request or dispatch a late cancel to a replacement.
+        content.postOnAnimation {
+            if (view !== content || dialog !== activeDialog || !isActive ||
+                host.window.decorView.display?.displayId != displayId) return@postOnAnimation
+            val actual = activeDialog.window?.peekDecorView()?.display?.displayId
+            if (actual != null && actual != displayId) activeDialog.cancel()
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         val host = activity ?: return
@@ -755,7 +795,9 @@ class BiometricPromptCompatDialog : DialogFragment() {
             !SystemBiometricDialogResources.hasCachedResult(host)) return false
         requestedStyleKey = null
         val availableSize = size ?: MultiWindowSupport.get(host).dialogWindowSize()
-        val style = SystemBiometricDialogResources.cached(host)?.takeIf { it.fitsWindow(availableSize.x) }
+        val style = SystemBiometricDialogResources.cached(host)?.takeIf {
+            it.fitsWindow(availableSize.x - paneMargins.left - paneMargins.right)
+        }
         if (style != nativeStyle) {
             nativeStyle = style
             nativeStyleSession?.apply(
@@ -825,9 +867,11 @@ class BiometricPromptCompatDialog : DialogFragment() {
         val placement = if (isInScreenLayout && page == null && rotation != null) udfpsPlacement(host, rotation) else null
         val insets = ViewCompat.getRootWindowInsets(host.window.decorView)
             ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-        val availableWidth = minOf(availableSize.x, placement?.width ?: Int.MAX_VALUE).coerceAtLeast(1)
+        val constrained = paneMargins != Insets.NONE
+        val availableWidth = minOf(availableSize.x - paneMargins.left - paneMargins.right,
+            placement?.width ?: Int.MAX_VALUE).coerceAtLeast(1)
         val availableHeight = minOf(
-            availableSize.y - (insets?.top ?: 0) - (insets?.bottom ?: 0),
+            availableSize.y - (insets?.top ?: 0) - (insets?.bottom ?: 0) - paneMargins.top - paneMargins.bottom,
             placement?.height ?: Int.MAX_VALUE
         ).coerceAtLeast(1)
         udfpsScrollView?.maximumHeight = availableHeight
@@ -838,12 +882,15 @@ class BiometricPromptCompatDialog : DialogFragment() {
             Surface.ROTATION_90 -> false
             else -> null
         } else null
-        val fingerprint = modern?.fingerprintGeometry?.takeIf { useSystemFingerprintGeometry && page == null }
+        val fingerprint = modern?.fingerprintGeometry?.takeIf {
+            useSystemFingerprintGeometry && page == null && !constrained &&
+                host.window.decorView.display?.displayId == Display.DEFAULT_DISPLAY
+        }
         val sideInset = if (authOnLeft == true) insets?.left ?: 0 else insets?.right ?: 0
         val side = fingerprint?.side?.takeIf { authOnLeft != null }
         val panelWidth = fingerprint?.panelWidth
         nativeStyleSession?.limitHeight(
-            if (modern?.twoPane == true || placement != null) availableHeight else availableSize.y,
+            if (constrained || modern?.twoPane == true || placement != null) availableHeight else availableSize.y,
             NativeDialogPaneLayout.Position(
                 iconBottom = fingerprint?.bottom?.takeIf { modern?.twoPane != true || side != null }
                     ?.let { (it - (insets?.bottom ?: 0)).coerceAtLeast(0) },
@@ -863,7 +910,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
             side != null && panelWidth != null -> (panelWidth - sideInset).coerceIn(1, availableWidth)
             style != null -> style.windowWidth(availableWidth, defaultWidth, availableHeight)
             defaultWidth > 0 -> defaultWidth.coerceAtMost(availableWidth)
-            placement != null -> availableWidth
+            constrained || placement != null -> availableWidth
             else -> WindowManager.LayoutParams.MATCH_PARENT
         }
         val gravity = when {
@@ -873,8 +920,9 @@ class BiometricPromptCompatDialog : DialogFragment() {
             isInScreenLayout -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
             else -> style?.gravity ?: Gravity.BOTTOM
         }
-        val x = placement?.xOffset ?: 0
-        val y = placement?.yOffset ?: 0
+        val absolute = Gravity.getAbsoluteGravity(gravity, host.window.decorView.layoutDirection)
+        val x = (placement?.xOffset ?: 0) + paneOffset(absolute, paneMargins.left, paneMargins.right, true)
+        val y = (placement?.yOffset ?: 0) + paneOffset(absolute, paneMargins.top, paneMargins.bottom, false)
         val height = if (isInScreenLayout) WindowManager.LayoutParams.WRAP_CONTENT else {
             val panel = containerView
             val params = panel?.layoutParams as? FrameLayout.LayoutParams
@@ -882,7 +930,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
                 params.gravity = gravity
                 panel.layoutParams = params
             }
-            WindowManager.LayoutParams.MATCH_PARENT
+            if (constrained) availableHeight else WindowManager.LayoutParams.MATCH_PARENT
         }
         val attributes = window.attributes
         if (attributes.width == width && attributes.height == height &&
@@ -899,7 +947,7 @@ class BiometricPromptCompatDialog : DialogFragment() {
     private fun udfpsPlacement(host: Activity, rotation: Int): UdfpsDialogPlacement? {
         val decor = host.window.decorView
         val visible = Rect().also(decor::getWindowVisibleDisplayFrame)
-        val display = host.windowManager.defaultDisplay
+        val display = decor.display ?: host.windowManager.defaultDisplay
         val size = Point().also(display::getRealSize)
         if (size.x <= 0 || size.y <= 0) return null
         val screen = DialogBounds(0, 0, size.x, size.y)
@@ -910,6 +958,9 @@ class BiometricPromptCompatDialog : DialogFragment() {
             frame = frame.intersection(DialogBounds(location[0], location[1],
                 location[0] + decor.width, location[1] + decor.height)) ?: return null
         }
+        frame = DialogBounds(frame.left + paneMargins.left, frame.top + paneMargins.top,
+            frame.right - paneMargins.right, frame.bottom - paneMargins.bottom)
+        if (frame.width <= 0 || frame.height <= 0) return null
         val isSensorDisplay = display.displayId == Display.DEFAULT_DISPLAY
         val sensor = if (isSensorDisplay) FingerprintSensorDetector.udfpsLocation(host)?.let { location ->
             val nativeMode = display.supportedModes.maxByOrNull { it.physicalWidth.toLong() * it.physicalHeight }

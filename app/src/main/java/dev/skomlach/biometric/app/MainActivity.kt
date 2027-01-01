@@ -45,7 +45,9 @@ import androidx.navigation.ui.setupActionBarWithNavController
 import dev.skomlach.biometric.app.databinding.ActivityMainBinding
 import dev.skomlach.biometric.app.devtools.LogCat
 import dev.skomlach.biometric.app.devtools.Scan4Apis
+import dev.skomlach.biometric.app.utils.DemoPromptHost
 import dev.skomlach.biometric.app.utils.MailTo
+import dev.skomlach.biometric.app.utils.registerDemoPrompt
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.biometric.compat.utils.themes.DarkLightThemes
 import dev.skomlach.common.contextprovider.AndroidContext
@@ -67,7 +69,8 @@ fun Context?.resolveColor(@AttrRes attrRes: Int): Int {
 
     return Color.BLACK
 }
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), DemoPromptHost {
+    override val demoLauncher = registerDemoPrompt()
 
     private lateinit var appBarConfiguration: AppBarConfiguration
     private lateinit var binding: ActivityMainBinding
@@ -82,6 +85,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        fitDemoToPane()
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
 

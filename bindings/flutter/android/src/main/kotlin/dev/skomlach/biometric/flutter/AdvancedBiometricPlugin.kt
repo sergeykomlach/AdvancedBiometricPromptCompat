@@ -28,6 +28,7 @@ class AdvancedBiometricPlugin : FlutterPlugin, ActivityAware, MethodChannel.Meth
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         host = binding.activity
+        bridge?.reattach(binding.activity)
     }
 
     override fun onDetachedFromActivity() {
@@ -35,7 +36,10 @@ class AdvancedBiometricPlugin : FlutterPlugin, ActivityAware, MethodChannel.Meth
         bridge?.detach()
     }
 
-    override fun onDetachedFromActivityForConfigChanges() = onDetachedFromActivity()
+    override fun onDetachedFromActivityForConfigChanges() {
+        host = null
+        bridge?.detachForConfigurationChange()
+    }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) =
         onAttachedToActivity(binding)

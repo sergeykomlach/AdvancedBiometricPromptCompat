@@ -2,7 +2,8 @@ package dev.skomlach.biometric.compat.auth
 
 import androidx.activity.ComponentActivity
 import androidx.annotation.MainThread
-import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.Fragment
+import dev.skomlach.biometric.compat.host.AuthenticationSession
 import dev.skomlach.biometric.compat.auth.helpers.BiometricAuthRequestData
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -30,20 +31,35 @@ class CompatAuthenticationLauncher(
     private var current: BiometricPromptCompat.AuthenticationCallback? = null
     private var cancelCurrent: (() -> Unit)? = null
     private var disposed = false
+    internal val registration = Any()
+    internal var slot: LauncherSlot? = null
+    private val delegate get() = slot?.launcher
+    internal fun isConnected() = !disposed && (slot == null || slot?.binding === registration)
+
+    internal fun callbacks() = Listener(onResult, onAttemptFailed, onSystemError, onSupplementalResult)
+
+    internal fun disconnect() {
+        slot = null
+        disposed = true
+    }
 
     /** Supply a fresh prompt built for this host. Returns false if disposed or already busy. */
     @MainThread
     fun launch(prompt: BiometricPromptCompat, setup: Boolean = false): Boolean =
-        start({ if (setup) prompt.setupBiometric(it) else prompt.authenticate(it) }, prompt::cancelAuthentication)
+        isConnected() && slot?.hasResult != true && (delegate?.launch(prompt, setup) ?: start(
+            { if (setup) prompt.setupBiometric(it) else prompt.authenticate(it) },
+            prompt::cancelAuthentication
+        ))
 
     /** Check before consuming a one-time grant. A launch rechecks after any host callback. */
     @MainThread
     fun canLaunch(host: ComponentActivity): Boolean =
-        !disposed && current == null && !host.isFinishing && !host.isDestroyed &&
-            host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        isConnected() && slot?.hasResult != true && (delegate?.canLaunch(host) ?: (
+            current == null && !host.isFinishing && !host.isDestroyed &&
+                host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            ))
 
-    /** Use the current FragmentActivity when available. A plain ComponentActivity delegates
-     * to a private host. Configure views against that host, never against a previous Activity. */
+    /** Interactive prompts use the private host. Caller-bound input stays in the caller window. */
     @MainThread
     fun launch(
         host: ComponentActivity,
@@ -52,25 +68,13 @@ class CompatAuthenticationLauncher(
         configure: BiometricPromptCompat.Builder.() -> Unit = {}
     ): Boolean {
         if (!canLaunch(host)) return false
-        val handoff = if (host is FragmentActivity) null else CompatPromptHandoff()
-        var started: BiometricPromptCompat? = null
+        delegate?.let { return it.launch(host, request, setup, configure) }
+        val session = AuthenticationSession()
         return start({ callback ->
-            fun show(activity: FragmentActivity) {
-                val prompt = activity.biometricPrompt(request, configure)
-                // Configuration is application code and may synchronously cancel this launch.
-                if (current !== callback) return
-                if (cancelCurrent == null || activity.isFinishing || activity.isDestroyed) {
-                    callback.onCanceled(emptySet())
-                    return
-                }
-                started = prompt
-                handoff?.bind(prompt)
-                if (setup) prompt.setupBiometric(callback) else prompt.authenticate(callback)
+            session.launch(host, callback, setup) { activity ->
+                activity.biometricPromptBuilder(request, configure)
             }
-            if (host is FragmentActivity) show(host) else checkNotNull(handoff).open(host, callback, ::show)
-        }, cancel = {
-            if (handoff != null) handoff.cancel() else started?.cancelAuthentication()
-        }, cleanup = { handoff?.close() })
+        }, cancel = session::cancel, cleanup = session::close)
     }
 
     internal fun start(
@@ -143,6 +147,10 @@ class CompatAuthenticationLauncher(
 
     @MainThread
     fun cancel() {
+        slot?.let {
+            if (isConnected()) it.cancel()
+            return
+        }
         val cancel = cancelCurrent ?: return
         // Keep ownership until the native terminal callback, after the process-wide gate is free.
         cancelCurrent = null
@@ -151,12 +159,16 @@ class CompatAuthenticationLauncher(
 
     @MainThread
     fun dispose() {
-        disposed = true
+        if (isConnected()) slot?.dispose()
+        disconnect()
         cancel()
     }
 }
 
-/** Register against the Fragment viewLifecycleOwner when the result updates its views. */
+/**
+ * Register unconditionally in the same order on each Activity or Fragment instance.
+ * A viewLifecycleOwner is intentionally view-bound and cancels when its view is destroyed.
+ */
 @MainThread
 fun LifecycleOwner.registerForCompatAuthenticationResult(
     onAttemptFailed: (BiometricType) -> Unit = {},
@@ -164,6 +176,10 @@ fun LifecycleOwner.registerForCompatAuthenticationResult(
 ): CompatAuthenticationLauncher {
     check(lifecycle.currentState != Lifecycle.State.DESTROYED)
     val launcher = CompatAuthenticationLauncher(onAttemptFailed, onResult = onResult)
+    if (this is ComponentActivity || this is Fragment) {
+        launcher.bindToOwner(this, this as androidx.lifecycle.ViewModelStoreOwner)
+        return launcher
+    }
     lifecycle.addObserver(object : DefaultLifecycleObserver {
         override fun onDestroy(owner: LifecycleOwner) {
             launcher.dispose()

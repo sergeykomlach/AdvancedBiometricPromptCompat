@@ -482,7 +482,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         activeCompletion = null
         implementationStarted = false
         if (isCanceled()) {
-            cancelCurrentFlow(cancelPendingEnrollment = true)
+            cancelByUser()
             return
         }
         if (rejectsSystemPolicy(callback, authFlowId)) return
@@ -597,7 +597,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     ) { returned ->
                         if (isCurrentAuthFlow(authFlowId)) {
                             cancelOwnedUi = null
-                            if (returned) continueSetup() else cancelCurrentFlow()
+                            if (returned) continueSetup() else cancelCurrentFlow(AuthenticationFailureReason.CANCELED_BY_USER)
                         }
                     }
                 }
@@ -747,7 +747,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         activeCompletion = null
         implementationStarted = false
         if (isCanceled()) {
-            cancelCurrentFlow(cancelPendingEnrollment = true)
+            cancelByUser()
             return
         }
 
@@ -815,16 +815,8 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             startAuth(readyCallback, readyFlowId)
         }
     ) {
-        if (authFlowGeneration.get() != authFlowId) {
-            return
-        }
-        if (!isCurrentAuthFlow(authFlowId)) {
-            dispatchAfterFlowFinished(
-                finishFlow = { finishAuthFlow(authFlowId) },
-                dispatch = { callback.onCanceled(emptyEffectiveBiometricCancellationResults(builder.availableTypesForCancellation())) }
-            )
-            return
-        }
+        // The first cancellation already owns terminal delivery, including its cause.
+        if (!isCurrentAuthFlow(authFlowId)) return
         val timeout = SystemClock.elapsedRealtime() - startTime >= BIOMETRIC_INITIALIZATION_TIMEOUT_MS
         if (!timeout && !isInitialized) {
             ExecutorHelper.postDelayed(
@@ -1378,7 +1370,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                     if (action in builder.getCompatFallbackActions()) {
                                         authenticateInternal(this, credentialOnly = true, fromCompatFallback = true)
                                     } else {
-                                        cancelCurrentFlow()
+                                        cancelCurrentFlow(AuthenticationFailureReason.CANCELED_BY_USER)
                                     }
                                 }
                             }
@@ -1576,8 +1568,10 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                                 enrollmentPublication?.isCanceled == true ||
                                 successfulSoftwareRoutes.any { it.runtime?.isRetired == true }
                             ) {
-                                callbackOuter.onCanceled(emptyEffectiveBiometricCancellationResults(
-                                    delivered.mapNotNullTo(LinkedHashSet()) { it.type }
+                                callbackOuter.onCanceled(cancellationResults(
+                                    delivered.mapNotNullTo(LinkedHashSet()) { it.type },
+                                    if (enrollmentPublication?.isCanceled == true) AuthenticationFailureReason.CANCELED_BY_USER
+                                    else AuthenticationFailureReason.CANCELED
                                 ))
                             } else if (setupFlow && !enrollmentCommitted.get()) {
                                 val reason = if (cleanupTimedOut.get()) AuthenticationFailureReason.TIMEOUT
@@ -1846,7 +1840,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                 cancelOwnedUi = NotificationPermissionsHelper.checkOwned(host, BiometricNotificationManager.CHANNEL_ID) {
                     if (isCurrentAuthFlow(authFlowId)) {
                         cancelOwnedUi = null
-                        if (it) authTask() else cancelCurrentFlow()
+                        if (it) authTask() else cancelCurrentFlow(AuthenticationFailureReason.CANCELED_BY_USER)
                     }
                 }
                 return
@@ -1895,7 +1889,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             else cancelOwnedUi = PermissionsFragment.launchOwned(host, denied.toList()) { returned ->
                 if (!isCurrentAuthFlow(authFlowId)) return@launchOwned
                 cancelOwnedUi = null
-                if (returned) continueAfterPermissionCheck() else cancelCurrentFlow()
+                if (returned) continueAfterPermissionCheck() else cancelCurrentFlow(AuthenticationFailureReason.CANCELED_BY_USER)
             }
         }
     }
@@ -2377,10 +2371,17 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
     fun cancelAuthentication() {
         authStartup.cancelQueued()
-        cancelCurrentFlow(cancelPendingEnrollment = true)
+        cancelByUser()
     }
 
-    private fun cancelCurrentFlow(cancelPendingEnrollment: Boolean = false) {
+    private fun cancelByUser() {
+        cancelCurrentFlow(AuthenticationFailureReason.CANCELED_BY_USER, cancelPendingEnrollment = true)
+    }
+
+    private fun cancelCurrentFlow(
+        reason: AuthenticationFailureReason = AuthenticationFailureReason.CANCELED,
+        cancelPendingEnrollment: Boolean = false
+    ) {
         val authFlowId = ownedAuthFlowGeneration.get()
         if (authFlowId < 0L || authFlowGeneration.get() != authFlowId || !authFlowInProgress.get()) return
         val currentCompletion = activeCompletion
@@ -2389,11 +2390,12 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             currentCompletion?.cancelPendingEnrollment()
         }
         if (currentCompletion?.isFinishing() == true) return
-        canceledAuthFlowGeneration.accumulateAndGet(authFlowId) { previous, canceled -> maxOf(previous, canceled) }
+        val previous = canceledAuthFlowGeneration.getAndAccumulate(authFlowId, ::maxOf)
+        if (previous >= authFlowId) return
         ExecutorHelper.post {
             if (authFlowGeneration.get() != authFlowId || !authFlowInProgress.get()) return@post
             val callback = activeAuthCallback
-            val results = emptyEffectiveBiometricCancellationResults(builder.availableTypesForCancellation())
+            val results = cancellationResults(builder.availableTypesForCancellation(), reason)
             val completion = activeCompletion
             if (completion != null) {
                 completion.finish { callback?.onCanceled(results) }
@@ -2510,7 +2512,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
     class Builder(
         private val biometricAuthRequest: BiometricAuthRequest,
-        private val activity: FragmentActivity? = null
+        private var activity: FragmentActivity? = null
     ) {
         companion object {
             init {
@@ -2866,6 +2868,17 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         init {
 
             scanRuntimeHooks()
+            readHostWindow()
+        }
+
+        /** Only a fresh, unlaunched builder can be moved into the library's prompt window. */
+        internal fun attachPromptHost(host: FragmentActivity) {
+            check(trustPolicyFlowId == -1L && authHost == null)
+            activity = host
+            readHostWindow()
+        }
+
+        private fun readHostWindow() {
             getActivity()?.let { context ->
                 this.colorNavBar = context.window.navigationBarColor
                 this.colorStatusBar = context.window.statusBarColor

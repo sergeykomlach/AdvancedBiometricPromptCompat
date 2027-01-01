@@ -165,7 +165,7 @@ class AuthenticationRegistrationTest {
         assertTrue(launcher.launch())
         assertFalse(launcher.launch())
         val handoff = shadowOf(owner.get()).nextStartedActivity
-        assertEquals("dev.skomlach.biometric.compat.auth.CompatPromptActivity", handoff.component?.className)
+        assertEquals("dev.skomlach.biometric.compat.host.CompatPromptActivity", handoff.component?.className)
         launcher.cancel()
         launcher.cancel()
         assertEquals(listOf(CompatAuthenticationResult.Canceled(emptySet())), results)
@@ -188,6 +188,24 @@ class AuthenticationRegistrationTest {
         assertFalse(launcher.launch())
         manager.beginTransaction().remove(fragment).commitNow()
         assertFalse(launcher.launch())
+        owner.pause().stop().destroy()
+    }
+
+    @Test fun fragmentActivityUsesTheSamePrivateHostAndCancelDuringConfigureStartsNothing() {
+        val owner = Robolectric.buildActivity(FragmentActivity::class.java)
+        val results = mutableListOf<CompatAuthenticationResult>()
+        val launcher = owner.get().registerForAuthenticationResult(BiometricAuthRequestData()) {
+            results.add(it)
+        }
+        owner.setup()
+        assertTrue(launcher.launch { launcher.cancel() })
+        assertNull(shadowOf(owner.get()).nextStartedActivity)
+        assertEquals(1, results.size)
+        assertTrue(launcher.launch())
+        val intent = shadowOf(owner.get()).nextStartedActivity
+        assertEquals("dev.skomlach.biometric.compat.host.CompatPromptActivity", intent.component?.className)
+        launcher.cancel()
+        assertEquals(2, results.size)
         owner.pause().stop().destroy()
     }
 }

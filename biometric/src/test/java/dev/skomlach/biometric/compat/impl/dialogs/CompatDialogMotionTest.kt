@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.core.graphics.Insets
 import dev.skomlach.biometric.compat.BiometricAuthRequest
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.BiometricType
@@ -40,6 +41,53 @@ import java.util.concurrent.TimeUnit
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk = [29], application = Application::class, manifest = Config.NONE, qualifiers = "w400dp-h900dp")
 class CompatDialogMotionTest {
+    @Test
+    fun shortPaneKeepsTheTopAndLastActionReachable() {
+        withDialog { fragment ->
+            val viewport = fragment.requireView()
+            val panel = requireNotNull(fragment.rootView)
+            panel.minimumHeight = 640
+            viewport.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(220, View.MeasureSpec.EXACTLY))
+            viewport.layout(0, 0, 360, 220)
+            assertEquals(0, panel.top)
+            assertTrue(viewport.canScrollVertically(1))
+            viewport.scrollTo(0, panel.height)
+            assertEquals(viewport.height, panel.bottom - viewport.scrollY)
+        }
+    }
+
+    @Test
+    fun foldingResizesTheExistingSecureDialogAndRestoresItWithoutRestartingAuth() {
+        var shown = 0
+        var canceled = 0
+        withDialog(configure = {
+            setOnShowListener { shown++ }
+            setOnCancelListener { canceled++ }
+        }) { fragment ->
+            advanceFrames(30)
+            val dialog = fragment.requireDialog()
+            val window = requireNotNull(dialog.window)
+            val host = fragment.requireActivity().window.decorView
+            val id = requireNotNull(host.display).displayId
+            val gap = host.width / 2 + 10
+            fragment.onHostPaneChanged(Insets.of(gap, 0, 0, 0), id)
+            assertTrue(window.attributes.width in 1..(host.width - gap))
+            assertEquals(gap - gap / 2, window.attributes.x)
+            fragment.onHostPaneChanged(Insets.of(0, host.height / 2, 0, 0), id)
+            assertEquals(0, window.attributes.x)
+            assertTrue(window.attributes.height in 1..((host.height + 1) / 2))
+            fragment.onHostPaneChanged(Insets.NONE, id)
+            advanceFrames(3)
+            assertSame(dialog, fragment.requireDialog())
+            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, window.attributes.height)
+            assertEquals(0, window.attributes.y)
+            assertTrue(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            assertEquals(1, shown)
+            assertEquals(0, canceled)
+        }
+    }
+
     private fun advanceFrames(count: Int) {
         val main = shadowOf(Looper.getMainLooper())
         repeat(count) { main.idleFor(16, TimeUnit.MILLISECONDS) }

@@ -19,11 +19,17 @@
 
 package dev.skomlach.biometric.app
 
+import android.view.View
+import android.view.ViewGroup
+import androidx.core.graphics.Insets
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.LifecycleOwner
 import androidx.multidex.MultiDexApplication
 import dev.skomlach.biometric.app.devtools.AppMonitoringDevTools
 import dev.skomlach.biometric.app.devtools.LogCat
 import dev.skomlach.biometric.app.utils.MailTo
 import dev.skomlach.biometric.compat.BiometricPromptCompat
+import dev.skomlach.common.multiwindow.observeWindowPane
 import dev.skomlach.common.storage.SharedPreferenceProvider
 import org.conscrypt.Conscrypt
 import java.security.Security
@@ -40,5 +46,20 @@ open class App : MultiDexApplication() {
             AppMonitoringDevTools(this).enableMonitoringTools(true)
             LogCat.start()
         }
+    }
+}
+
+/** Resize the existing host, preserving the embedded engine, focus, scroll and normal inset handling. */
+internal fun FragmentActivity.fitDemoToPane(owner: LifecycleOwner = this, target: View? = null) {
+    var original: Insets? = null
+    observeWindowPane(owner, edgeToEdge = true) { extra, _ ->
+        if (original == null && extra == Insets.NONE) return@observeWindowPane
+        val content = target ?: findViewById<View>(android.R.id.content) ?: return@observeWindowPane
+        val params = content.layoutParams as? ViewGroup.MarginLayoutParams ?: return@observeWindowPane
+        val base = original ?: Insets.of(params.leftMargin, params.topMargin, params.rightMargin, params.bottomMargin)
+        original = base
+        params.setMargins(base.left + extra.left, base.top + extra.top,
+            base.right + extra.right, base.bottom + extra.bottom)
+        content.layoutParams = params
     }
 }

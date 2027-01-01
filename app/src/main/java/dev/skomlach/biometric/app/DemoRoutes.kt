@@ -4,9 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import dev.skomlach.biometric.compat.BiometricAuthRequest
+import dev.skomlach.biometric.compat.auth.helpers.BiometricAuthRequestData
 import java.util.concurrent.atomic.AtomicInteger
 
 internal val ViewModelStoreOwner.demoRoutes get() = ViewModelProvider(this)[DemoRoutes::class.java]
+
+internal fun BiometricAuthRequest.demoRequest(
+    title: String, subtitle: String, description: String, silent: Boolean, credentials: Boolean
+) = BiometricAuthRequestData(
+    title = title, subtitle = subtitle, description = description, enableSilent = silent,
+    biometricAuthRequest = this,
+    allowDeviceCredentialsFallback = allowsCredentials(credentials)
+)
 
 /** Keep the operation identity across rotation without retaining an Activity or a callback. */
 internal class DemoRoutes : ViewModel() {

@@ -3,6 +3,8 @@ package dev.skomlach.biometric.bridge
 import android.app.Activity
 import androidx.activity.ComponentActivity
 import androidx.annotation.MainThread
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import dev.skomlach.biometric.compat.AuthenticationResult
 import dev.skomlach.biometric.compat.BiometricAuthRequest
 import dev.skomlach.biometric.compat.BiometricManagerCompat
@@ -14,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -55,6 +58,27 @@ internal class PendingCall {
     private var active: Ticket? = null
 
     inner class Ticket(private val reply: (Payload) -> Unit) {
+        private var registration: Any? = null
+        private var waiting = false
+        private var held: Payload? = null
+
+        fun bind(owner: Any) {
+            registration = owner
+        }
+
+        fun suspendDelivery(): Boolean {
+            if (registration == null || !canStart) return false
+            waiting = true
+            return true
+        }
+
+        fun resumeDelivery(owner: Any?) {
+            if (!waiting || active !== this) return
+            waiting = false
+            if (owner !== registration) return abort()
+            held?.let(::finish)
+        }
+
         var stop: (() -> Unit)? = null
         private var cancellation: ((Payload) -> Unit)? = null
         val canStart: Boolean get() = active === this && cancellation == null
@@ -62,11 +86,19 @@ internal class PendingCall {
         fun requestCancel(acknowledge: (Payload) -> Unit) {
             if (cancellation != null) return acknowledge(status("busy"))
             cancellation = acknowledge
-            stop?.invoke()
+            waiting = false
+            if (held != null) finish(status("canceled")) else stop?.invoke()
         }
 
         fun finish(result: Payload) {
             if (active !== this) return
+            if (waiting) {
+                if (held == null) held = result
+                stop = null
+                return
+            }
+            held = null
+            registration = null
             active = null
             stop = null
             val acknowledge = cancellation
@@ -97,14 +129,21 @@ internal class PendingCall {
         ticket.requestCancel(reply)
     }
 
+    fun suspendDelivery(): Ticket? = active?.takeIf { it.suspendDelivery() }
+    fun resumeDelivery(owner: Any?) = active?.resumeDelivery(owner)
+
     fun detach() { active?.abort() }
 }
+
+// Identity is confined to the Activity's retained store. A new task or runtime cannot claim it.
+internal class BridgeRegistration : ViewModel()
 
 /** Android entry point shared by Flutter and React Native. Create one instance per runtime. */
 class BiometricBridge {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val pending = PendingCall()
     private var closed = false
+    private var reattachTimeout: kotlinx.coroutines.Job? = null
 
     @MainThread
     fun call(host: Activity?, method: String, options: Map<*, *>, reply: (Map<String, Any>) -> Unit) {
@@ -168,6 +207,7 @@ class BiometricBridge {
         if (host !is ComponentActivity) return ticket.finish(status("unsupportedHost"))
         val launcher = CompatAuthenticationLauncher { ticket.finish(it.payload()) }
         if (!launcher.canLaunch(host)) return ticket.finish(status("hostUnavailable"))
+        ticket.bind(ViewModelProvider(host)[BridgeRegistration::class.java])
         ticket.stop = launcher::cancel
         try {
             val authorizer = host as? BiometricEnrollmentAuthorizer
@@ -188,8 +228,32 @@ class BiometricBridge {
         }
     }
 
+    /** Only for an engine that survives an Android configuration change. */
+    @MainThread
+    fun detachForConfigurationChange() {
+        reattachTimeout?.cancel()
+        val ticket = pending.suspendDelivery() ?: return detach()
+        reattachTimeout = scope.launch {
+            delay(60_000L)
+            ticket.abort()
+        }
+    }
+
+    @MainThread
+    fun reattach(host: Activity?) {
+        if (reattachTimeout == null) return
+        reattachTimeout?.cancel()
+        reattachTimeout = null
+        val owner = host as? ComponentActivity
+        val registration = if (owner == null || owner.isFinishing || owner.isDestroyed) null
+            else ViewModelProvider(owner)[BridgeRegistration::class.java]
+        pending.resumeDelivery(registration)
+    }
+
     @MainThread
     fun detach() {
+        reattachTimeout?.cancel()
+        reattachTimeout = null
         pending.detach()
     }
 
