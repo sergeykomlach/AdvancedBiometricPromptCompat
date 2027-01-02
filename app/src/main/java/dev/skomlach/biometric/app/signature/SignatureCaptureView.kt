@@ -13,6 +13,8 @@ import dev.skomlach.biometric.app.R
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.engine.internal.behavior.*
 import dev.skomlach.biometric.compat.utils.ScreenProtection
+import dev.skomlach.common.network.TrustedDeadline
+import dev.skomlach.common.network.TrustedTimeProvider
 
 /** Application-owned renderer and compatibility observations; never a trusted-capture assertion. */
 class SignatureCaptureView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
@@ -26,9 +28,9 @@ class SignatureCaptureView @JvmOverloads constructor(context: Context, attrs: At
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private var startedElapsed = 0L
+    private var deadline: TrustedDeadline? = null
     private var startedUptime = 0L
-    private var capturing = false
+    private val capturing get() = deadline != null
     private var activePointer: Int? = null
     private var stroke = 0
 
@@ -42,13 +44,12 @@ class SignatureCaptureView @JvmOverloads constructor(context: Context, attrs: At
 
     fun beginCapture() {
         abortCapture()
-        startedElapsed = SystemClock.elapsedRealtime()
+        deadline = TrustedTimeProvider.deadline(30_000L)
         startedUptime = SystemClock.uptimeMillis()
-        capturing = true
     }
 
     fun abortCapture() {
-        capturing = false
+        deadline = null
         activePointer = null
         stroke = 0
         points.clear()
@@ -71,7 +72,7 @@ class SignatureCaptureView @JvmOverloads constructor(context: Context, attrs: At
         return BehaviorSample(BehaviorMode.SIGNATURE, null, emptyList(), emptyList(), points.toList())
     }
 
-    private fun expired(): Boolean = SystemClock.elapsedRealtime() - startedElapsed !in 0 until 30_000L
+    private fun expired(): Boolean = deadline?.remainingMillis() == 0L
     private fun reject() { abortCapture(); onInputRejected?.invoke() }
 
     override fun onFilterTouchEventForSecurity(event: MotionEvent): Boolean {

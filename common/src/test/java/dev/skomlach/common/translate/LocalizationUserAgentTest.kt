@@ -1,6 +1,5 @@
 package dev.skomlach.common.translate
 
-import dev.skomlach.common.network.TrustedTimeProvider
 import android.content.pm.PackageInfo
 import dev.skomlach.common.storage.SharedPreferenceProvider
 import org.junit.After
@@ -27,6 +26,16 @@ class LocalizationUserAgentTest {
         SharedPreferenceProvider.getPreferences("ChromeUserAgentVersion").edit().clear().commit()
     }
 
+    @Test fun anUndatedVersionIsAvailableInMemoryWithoutPersistingLocalTime() {
+        val resolver = ChromeUserAgentVersion(
+            downloadMetadata = { """{"releases":[{"version":"160.0.8195.19"}]}""" },
+            executor = Executor { it.run() },
+            serverTimeMillis = { null }
+        )
+        assertTrue("Chrome/160.0.0.0 " in resolver.agentForRequest(0))
+        assertFalse(SharedPreferenceProvider.getPreferences("ChromeUserAgentVersion").contains("updated_at"))
+    }
+
     @Test fun newProcessUsesLastVerifiedReleaseBeforeSendingAnyRequest() {
         var downloads = 0
         fun newInstance() = ChromeUserAgentVersion(
@@ -36,7 +45,8 @@ class LocalizationUserAgentTest {
             },
             webViewVersion = { error("WebView must not replace a verified version") },
             executor = Executor { it.run() },
-            nowMillis = { 0L }
+            nowMillis = { 0L },
+            serverTimeMillis = { 1_900_000_000_000L }
         )
 
         assertTrue("Chrome/160.0.0.0 " in newInstance().agentForRequest(0))
@@ -89,7 +99,7 @@ class LocalizationUserAgentTest {
             webViewVersion = { error("Stale Google metadata wins over WebView") },
             executor = Executor { pending.addLast(it) },
             nowMillis = { elapsed },
-            wallClockMillis = { wallTime }
+            serverTimeMillis = { wallTime }
         )
 
         val original = resolver()
@@ -118,7 +128,7 @@ class LocalizationUserAgentTest {
     @Test fun malformedCacheAndWebViewFallbackDoNotSuppressFutureLookups() {
         val cache = SharedPreferenceProvider.getPreferences("ChromeUserAgentVersion")
         cache.edit().putString("major", "160\r\nInjected: value")
-            .putLong("updated_at", TrustedTimeProvider.nowMillis()).commit()
+            .putLong("updated_at", 1_900_000_000_000L).commit()
         val fallback = ChromeUserAgentVersion(
             downloadMetadata = { null },
             webViewVersion = { "158.0.8115.6" },

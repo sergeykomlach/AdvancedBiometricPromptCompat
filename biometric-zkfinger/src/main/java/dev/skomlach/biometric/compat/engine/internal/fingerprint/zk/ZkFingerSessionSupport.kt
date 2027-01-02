@@ -3,7 +3,7 @@ package dev.skomlach.biometric.compat.engine.internal.fingerprint.zk
 import java.util.UUID
 
 private const val ZK_PERMISSION_SUFFIX = ".dev.skomlach.biometric.zkfinger.USB_PERMISSION"
-private const val ZK_ENROLLMENT_TAG_MAX_LENGTH = 64
+internal const val ZK_ENROLLMENT_TAG_MAX_LENGTH = 64
 private val ZK_ENROLLMENT_TAG_INVALID_CHARS = Regex("[^A-Za-z0-9_.-]")
 
 // Preserve the original JVM signature for Java clients of this Kotlin-internal helper.
@@ -36,6 +36,7 @@ internal fun <T> selectZkFingerAttachment(
     return supported.filter { productId(it) == selectedProduct }.elementAtOrNull(index)
 }
 
+// Legacy lookup only. Never use this transformation for a new enrollment or removal.
 internal fun sanitizeZkEnrollmentTag(tag: String?): String? {
     val sanitized = tag
         ?.trim()

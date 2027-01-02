@@ -2,6 +2,7 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import android.content.res.AssetManager
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.core.graphics.scale
 import dev.skomlach.common.logging.LogCat
 import dev.skomlach.common.misc.HexUtils
@@ -233,7 +234,7 @@ class FaceAntiSpoofing private constructor(
 
     @JvmSynthetic
     @Synchronized internal fun evaluate(bitmap: Bitmap, timing: FaceTfFrameTiming?): FaceTfResult<Float>? {
-        val started = if (timing != null) System.nanoTime() else 0L
+        val started = if (timing != null) SystemClock.elapsedRealtimeNanos() else 0L
         if (!waitUntilReady()) {
             LogCat.logError(javaClass.simpleName, "Interpreter is not ready")
             return null
@@ -256,7 +257,7 @@ class FaceAntiSpoofing private constructor(
                     FaceTfResult(current.runCpu { it.score(imgData) }, TfBackend.CPU)
                 } else result
             }.also { sample ->
-                if (sample.value in 0f..1f) timing?.liveness(sample.backend, System.nanoTime() - started)
+                if (sample.value in 0f..1f) timing?.liveness(sample.backend, SystemClock.elapsedRealtimeNanos() - started)
             }
         } finally {
             if (bitmapScale !== bitmap && !bitmapScale.isRecycled) {

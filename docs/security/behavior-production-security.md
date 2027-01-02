@@ -103,13 +103,22 @@ application exclusions. Ciphertext restore without its Keystore key is unsupport
 ```xml
 <exclude domain="sharedpref" path="behavior_templates.xml" />
 <exclude domain="sharedpref" path="behavior_lockout.xml" />
+<exclude domain="sharedpref" path="behavior.credential.v1.xml" />
 <exclude domain="device_sharedpref" path="behavior_templates.xml" />
 <exclude domain="device_sharedpref" path="behavior_lockout.xml" />
+<exclude domain="device_sharedpref" path="behavior.credential.v1.xml" />
 <exclude domain="root" path="bio_key" />
 <exclude domain="root" path="bio_hash" />
 <exclude domain="root" path="bio_key_v2" />
 <exclude domain="root" path="bio_hash_v2" />
+<exclude domain="root" path="bio_material_v3" />
 ```
+
+Keep both preference domains during upgrades. The credential typing profile
+contains sensitive timing statistics even though it contains no entered text.
+The v3 bundle belongs to the original device's Keystore. Include exclusions for
+any additional providers used by the host. The four demos disable backup and
+share [Android 12+ extraction rules](../../app/src/main/res/xml/demo_data_extraction_rules.xml).
 
 See [Android backup rules](https://developer.android.com/identity/data/autobackup).
 

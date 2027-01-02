@@ -28,6 +28,8 @@ import android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE
 import android.security.keystore.KeyProperties.KEY_ALGORITHM_AES
 import android.security.keystore.KeyProperties.PURPOSE_DECRYPT
 import android.security.keystore.KeyProperties.PURPOSE_ENCRYPT
+import dev.skomlach.biometric.compat.BiometricCryptoObject
+import dev.skomlach.biometric.compat.KeyProtection
 import dev.skomlach.biometric.compat.utils.logging.BiometricLoggerImpl
 import dev.skomlach.common.contextprovider.AndroidContext.appContext
 import java.security.InvalidKeyException
@@ -38,6 +40,13 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+
+internal fun keyProtection(level: Int): KeyProtection = when (level) {
+    KeyProperties.SECURITY_LEVEL_SOFTWARE -> KeyProtection.SOFTWARE
+    KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> KeyProtection.TRUSTED_ENVIRONMENT
+    KeyProperties.SECURITY_LEVEL_STRONGBOX -> KeyProtection.STRONGBOX
+    else -> KeyProtection.UNKNOWN
+}
 
 class CryptographyManagerInterfaceMarshmallowImpl internal constructor(
     private val loadKeyStore: () -> KeyStore
@@ -56,7 +65,9 @@ class CryptographyManagerInterfaceMarshmallowImpl internal constructor(
     override fun getInitializedCipherForEncryption(
         keyName: String,
         isUserAuthRequired: Boolean,
-    ): Cipher {
+    ): Cipher = requireNotNull(encryptionObject(keyName, isUserAuthRequired).cipher)
+
+    internal fun encryptionObject(keyName: String, isUserAuthRequired: Boolean): BiometricCryptoObject {
         lock.lock()
         return try {
             val cipher = getCipher()
@@ -65,14 +76,10 @@ class CryptographyManagerInterfaceMarshmallowImpl internal constructor(
                 isUserAuthRequired
             )
             cipher.init(Cipher.ENCRYPT_MODE, secretKey)
-            verifyAuthenticationPolicy(secretKey, isUserAuthRequired)
-            cipher
+            verifiedObject(cipher, secretKey, isUserAuthRequired)
         } catch (e: Throwable) {
             if (!isUserAuthRequired || !isNoKeystoreBiometricEnrollment(e)) {
-                BiometricLoggerImpl.e(
-                    e,
-                    "KeyName=$KEY_NAME.$keyName; isUserAuthRequired=$isUserAuthRequired"
-                )
+                BiometricLoggerImpl.e("Keystore cipher initialization failed", e.javaClass.simpleName)
             }
             throw e
         } finally {
@@ -85,7 +92,11 @@ class CryptographyManagerInterfaceMarshmallowImpl internal constructor(
         keyName: String,
         isUserAuthRequired: Boolean,
         initializationVector: ByteArray?
-    ): Cipher {
+    ): Cipher = requireNotNull(decryptionObject(keyName, isUserAuthRequired, initializationVector).cipher)
+
+    internal fun decryptionObject(
+        keyName: String, isUserAuthRequired: Boolean, initializationVector: ByteArray?
+    ): BiometricCryptoObject {
         lock.lock()
         return try {
             val iv = requireNotNull(initializationVector?.takeIf { it.isNotEmpty() }) {
@@ -95,14 +106,10 @@ class CryptographyManagerInterfaceMarshmallowImpl internal constructor(
                 ?: throw InvalidKeyException("Biometric decryption key is unavailable")
             val cipher = getCipher()
             cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
-            verifyAuthenticationPolicy(secretKey, isUserAuthRequired)
-            cipher
+            verifiedObject(cipher, secretKey, isUserAuthRequired)
         } catch (e: Throwable) {
             if (!isUserAuthRequired || !isNoKeystoreBiometricEnrollment(e)) {
-                BiometricLoggerImpl.e(
-                    e,
-                    "KeyName=$KEY_NAME.$keyName; isUserAuthRequired=$isUserAuthRequired"
-                )
+                BiometricLoggerImpl.e("Keystore cipher initialization failed", e.javaClass.simpleName)
             }
             throw e
         } finally {
@@ -124,8 +131,9 @@ class CryptographyManagerInterfaceMarshmallowImpl internal constructor(
         return Cipher.getInstance(transformation)
     }
 
-    private fun verifyAuthenticationPolicy(key: SecretKey, required: Boolean) {
-        if (!required) return
+    @Suppress("DEPRECATION")
+    private fun verifiedObject(cipher: Cipher, key: SecretKey, required: Boolean): BiometricCryptoObject {
+        if (!required) return BiometricCryptoObject(cipher = cipher)
         val info = SecretKeyFactory.getInstance(key.algorithm, ANDROID_KEYSTORE_PROVIDER_TYPE)
             .getKeySpec(key, KeyInfo::class.java) as KeyInfo
         check(info.isUserAuthenticationRequired && info.userAuthenticationValidityDurationSeconds in -1..0) {
@@ -135,6 +143,16 @@ class CryptographyManagerInterfaceMarshmallowImpl internal constructor(
             check(info.userAuthenticationType == KeyProperties.AUTH_BIOMETRIC_STRONG) {
                 "Existing key is not restricted to strong biometrics"
             }
+        }
+        // Inspect this exact key after initialization, never an alias looked up later.
+        // A missing optional vendor property cannot confer strict hardware status.
+        return try {
+            val protection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                keyProtection(info.securityLevel)
+            } else if (info.isInsideSecureHardware) KeyProtection.SECURE_HARDWARE else KeyProtection.SOFTWARE
+            BiometricCryptoObject.forKeystore(cipher, protection, info.isUserAuthenticationRequirementEnforcedBySecureHardware)
+        } catch (_: RuntimeException) {
+            BiometricCryptoObject(cipher = cipher)
         }
     }
 

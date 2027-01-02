@@ -92,7 +92,9 @@ internal class AndroidInternetProbe(private val networkFor: (NetworkState) -> Ne
                 if (pending.cancelled.get()) throw IOException("Internet check cancelled")
                 // NativeHttpsRequest keeps the selector's ordered PAC alternatives and
                 // the same routed socket factory/DNS for every attempt.
-                val request = NativeHttpsRequest(endpoint, selected.socketFactory, dns, ::secureSocket,
+                // This request establishes server time. Its own timeout must also include sleep.
+                val request = NativeHttpsRequest(android.os.SystemClock::elapsedRealtimeNanos,
+                    endpoint, selected.socketFactory, dns, ::secureSocket,
                     proxySelector = ProxySelector.getDefault(), deadlines = deadlines,
                     collectDate = configuration.trustsTimeFrom(endpoint) && TrustedTimeProvider.needsSample(),
                     onStatus = ::deliver)

@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.sherpaonnx
 
+import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentId
 import dev.skomlach.common.storage.ProtectedStorageUnavailableException
 
 import android.Manifest
@@ -153,16 +154,21 @@ class SherpaOnnxBiometricManager(
 
     override fun getManagers(): Set<Any> = setOf(this, engine)
 
+    fun removeExact(id: String) = remove(SoftwareEnrollmentId.removal(id))
+    fun removeAll() = remove(null)
+
     @Synchronized
     override fun remove(extra: Bundle?) {
+        val id = extra?.getString(ENROLLMENT_TAG_KEY)
+        if (extra != null && !SoftwareEnrollmentId.valid(id)) return
         activeCallback?.onAuthenticationCancelled()
-        store.remove(extra?.getString(ENROLLMENT_TAG_KEY))
+        store.remove(id)
     }
 
     override fun getEnrollBundle(name: String?): Bundle {
         return Bundle().apply {
             putBoolean(IS_ENROLLMENT_KEY, true)
-            putString(ENROLLMENT_TAG_KEY, store.sanitizeTag(name))
+            putString(ENROLLMENT_TAG_KEY, SoftwareEnrollmentId.forEnrollment(name))
         }
     }
 
@@ -348,7 +354,7 @@ class SherpaOnnxBiometricManager(
         }
 
         if (isEnrollment) {
-            val normalizedTag = store.sanitizeTag(enrollmentTag) ?: java.util.UUID.randomUUID().toString()
+            val normalizedTag = SoftwareEnrollmentId.forEnrollment(enrollmentTag)
             val trained = trainVoiceTemplates(normalizedTag, sample.phrase, embeddings, featureBatches)
             if (trained.isEmpty()) {
                 finishWithError(callback, CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,

@@ -2,6 +2,9 @@ package dev.skomlach.biometric.compat.crypto
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import javax.crypto.AEADBadTagException
@@ -11,6 +14,8 @@ import javax.crypto.ShortBufferException
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29])
 class AppFlowCipherMigrationTest {
     private val name = "BiometricModule42"
     private val legacy = name.reversed().toCharArray()

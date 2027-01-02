@@ -25,7 +25,7 @@ package dev.skomlach.biometric.compat
 enum class CryptoSecurityLevel {
     /** No cryptographic binding is present. */
     NONE,
-    /** Crypto is bound to Android Keystore or another hardware-backed biometric flow. */
+    /** Legacy biometric route label. Use [BiometricCryptoObject.hasVerifiedHardwareBinding] for hardware policy. */
     HARDWARE_BACKED,
     /** App-managed crypto flow succeeded but is not directly bound to biometric hardware. */
     APP_FLOW_NOT_BIOMETRIC_BOUND

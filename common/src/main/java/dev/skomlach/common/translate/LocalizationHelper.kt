@@ -80,7 +80,42 @@ internal fun translatedSegments(segments: JSONArray): String? = buildString {
     }
 }.takeUnless { it.isBlank() }
 
+private const val MAX_MESSAGE_LENGTH = 4096
+private val formatToken = Regex("""%(?:%|n|(?:[1-9][0-9]?[$])?[sSdDf])""")
+
+internal fun safeTranslation(source: String, translated: String): Boolean {
+    if (source.length !in 1..MAX_MESSAGE_LENGTH || translated.length !in 1..MAX_MESSAGE_LENGTH ||
+        translated.isBlank()) return false
+    fun tokens(text: String): List<String>? {
+        val result = mutableListOf<String>()
+        var index = text.indexOf('%')
+        while (index >= 0) {
+            val token = formatToken.matchAt(text, index) ?: return null
+            result.add(token.value)
+            index = text.indexOf('%', token.range.last + 1)
+        }
+        return result
+    }
+    val expected = tokens(source) ?: return false
+    return expected == tokens(translated)
+}
+
+internal fun translationEndpoint(url: String): Boolean = try {
+    val uri = java.net.URI(url)
+    uri.scheme == "https" && uri.rawUserInfo == null && uri.port in listOf(-1, 443) &&
+        uri.rawFragment == null && when (uri.host) {
+            "translate.googleapis.com" -> uri.rawPath == "/translate_a/single"
+            "clients5.google.com" -> uri.rawPath == "/translate_a/t"
+            else -> false
+        }
+} catch (_: java.net.URISyntaxException) {
+    false
+}
+
 object LocalizationHelper {
+    // A source string can be shared by unrelated resources. Only explicitly requested
+    // non-prompt IDs may ever use the web cache, even when the English text is identical.
+    private val onlineResources = java.util.Collections.newSetFromMap(ConcurrentHashMap<Int, Boolean>())
     private val chromeVersion = ChromeUserAgentVersion()
 
     val agents: Array<String>
@@ -155,8 +190,10 @@ object LocalizationHelper {
         deadline: WebFetchDeadline,
         userAgent: String? = null,
         redirectCount: Int = 0,
-        retryCount: Int = 0
+        retryCount: Int = 0,
+        translation: Boolean = false
     ): String? {
+        if (translation && (!LibraryNetworkPolicy.onlineTranslationEnabled || !translationEndpoint(url))) return null
         if (redirectCount > 5) {
             LogCat.logError("Too many web redirects")
             return null
@@ -189,7 +226,7 @@ object LocalizationHelper {
                     Thread.currentThread().interrupt()
                     return null
                 }
-                return fetchFromWebWithRedirects(url, deadline, requestAgent, redirectCount, retryCount + 1)
+                return fetchFromWebWithRedirects(url, deadline, requestAgent, redirectCount, retryCount + 1, translation)
             } else if (
                 responseCode == HttpURLConnection.HTTP_MOVED_TEMP ||
                 responseCode == HttpURLConnection.HTTP_MOVED_PERM ||
@@ -205,6 +242,7 @@ object LocalizationHelper {
                     else -> NetworkApi.resolveUrl(urlConnection.url.toString(), location)
                 }
 
+                if (translation) return null // A translation endpoint must answer directly.
                 if (!NetworkApi.isWebUrl(target)) {
                     LogCat.logError("Blocked non-web redirect")
                     return null
@@ -224,7 +262,8 @@ object LocalizationHelper {
 
             if (responseCode == HttpURLConnection.HTTP_OK) {
                 urlConnection.inputStream.use { inputStream ->
-                    return BoundedWebResponse.readUtf8(inputStream) { deadline.remainingMillis() }.also {
+                    val limit = if (translation) 64 * 1024 else BoundedWebResponse.MAX_BYTES
+                    return BoundedWebResponse.readUtf8(inputStream, limit) { deadline.remainingMillis() }.also {
                         if (it == null) LogCat.logError("Blocked oversized web response")
                     }
                 }
@@ -247,10 +286,13 @@ object LocalizationHelper {
             if (tag != lastKnownAppLocaleTag) return
             try {
                 val translated = getTranslatedStringFromResources(context, resId as Int, currentLocale)
-                if (translated.isNullOrEmpty()) {
+                if (translated.isNullOrEmpty() && LibraryNetworkPolicy.onlineTranslationEnabled &&
+                    !context.resources.getResourceEntryName(resId).startsWith("biometriccompat_")) {
                     val source = getStringForLocaleCached(context, resId, Locale.US)
+                    if (source.length !in 1..MAX_MESSAGE_LENGTH) continue
+                    onlineResources.add(resId)
                     ExecutorHelper.scope.launch(translationDispatcher) {
-                        if (tag != lastKnownAppLocaleTag || read(Locale.US, currentLocale, source) != null) return@launch
+                        if (tag != lastKnownAppLocaleTag || read(resId, Locale.US, currentLocale, source) != null) return@launch
                         val result = translate(source, Locale.US, currentLocale)
                         if (result.isNotEmpty() && result != source) {
                             store(Locale.US, currentLocale, source, result)
@@ -268,7 +310,7 @@ object LocalizationHelper {
         return try {
             val source = getStringForLocaleCached(context, resId, Locale.US)
             getTranslatedStringFromResources(context, resId, currentLocale)?.takeIf { it.isNotBlank() }
-                ?: read(Locale.US, currentLocale, source)?.takeIf { it.isNotBlank() }
+                ?: read(resId, Locale.US, currentLocale, source)?.takeIf { it.isNotBlank() }
                 ?: source
         } catch (e: Throwable) {
             logFailure(e)
@@ -289,7 +331,7 @@ object LocalizationHelper {
                 String.format(currentLocale, translated, *formatArgs)
             } else {
                 val source = getStringForLocaleCached(context, resId, Locale.US)
-                val localized = read(Locale.US, currentLocale, source)?.takeIf { it.isNotBlank() }
+                val localized = read(resId, Locale.US, currentLocale, source)?.takeIf { it.isNotBlank() }
                 try {
                     if (localized != null) String.format(currentLocale, localized, *formatArgs)
                     else String.format(Locale.US, source, *formatArgs)
@@ -305,10 +347,12 @@ object LocalizationHelper {
     }
 
     private fun read(
+        resId: Int,
         fromLang: Locale,
         toLang: Locale,
         text: String
     ): String? {
+        if (resId !in onlineResources || !LibraryNetworkPolicy.onlineTranslationEnabled) return null
         if (fromLang.language == toLang.language) return text
 
         val memKey = translationEntryKey(fromLang, toLang, text)
@@ -347,7 +391,8 @@ object LocalizationHelper {
                     val keys = json.keys()
                     while (keys.hasNext()) {
                         val key = keys.next()
-                        result[key] = json.optString(key)
+                        val value = json.optString(key)
+                        if (safeTranslation(key, value)) result[key] = value
                     }
                 } catch (e: Throwable) {
                     logFailure(e)
@@ -364,7 +409,7 @@ object LocalizationHelper {
         result: String
     ) {
         if (fromLang.language == toLang.language) return
-        if (text.trim().isEmpty() || result.trim().isEmpty() || text == result) return
+        if (text == result || !safeTranslation(text, result)) return
 
         val pairKey = translationPairKey(fromLang, toLang)
 
@@ -417,7 +462,7 @@ object LocalizationHelper {
     //https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=father&ie=UTF-8&oe=UTF-8
     //https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=fr&dt=t&q=father
     private fun translateUseGoogleApi(t: String, fromLang: Locale, toLang: Locale): String? {
-        if (t.isNotEmpty() && LibraryNetworkPolicy.networkEnabled && NetworkApi.hasInternet()) {
+        if (t.isNotEmpty() && LibraryNetworkPolicy.onlineTranslationEnabled && NetworkApi.hasInternet()) {
             try {
                 var text = t
                 for (i in 1..Int.MAX_VALUE) {
@@ -437,7 +482,9 @@ object LocalizationHelper {
                 sb.append("&dt=t&q=")
                 sb.append(encode).append("&ie=UTF-8&oe=UTF-8")
 
-                val data = fetchFromWeb(sb.toString()) ?: return null
+                val data = WebFetchDeadline.run { deadline ->
+                    fetchFromWebWithRedirects(sb.toString(), deadline, translation = true)
+                } ?: return null
 
                 var s = translatedSegments(JSONArray(data).getJSONArray(0)) ?: return null
 
@@ -466,7 +513,7 @@ object LocalizationHelper {
     }
 
     private fun translateUseFallbackApi(t: String, fromLang: Locale, toLang: Locale): String? {
-        if (t.isNotEmpty() && LibraryNetworkPolicy.networkEnabled && NetworkApi.hasInternet()) {
+        if (t.isNotEmpty() && LibraryNetworkPolicy.onlineTranslationEnabled && NetworkApi.hasInternet()) {
             try {
                 var text = t
                 for (i in 1..Int.MAX_VALUE) {
@@ -486,7 +533,9 @@ object LocalizationHelper {
                 sb.append("&dt=t&q=")
                 sb.append(encode).append("&ie=UTF-8&oe=UTF-8")
 
-                val data = fetchFromWeb(sb.toString()) ?: return null
+                val data = WebFetchDeadline.run { deadline ->
+                    fetchFromWebWithRedirects(sb.toString(), deadline, translation = true)
+                } ?: return null
 
                 var s = JSONArray(data).opt(0) as? String ?: return null
 

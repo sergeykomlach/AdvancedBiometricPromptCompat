@@ -1,0 +1,4 @@
+<resources>
+    <!-- The pinned vendor SDK has writable data on the last 16 KiB RELRO page. -->
+    <bool name="biometriccompat_zkfinger_supports_16k">false</bool>
+</resources>

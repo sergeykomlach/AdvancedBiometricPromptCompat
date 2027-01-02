@@ -33,7 +33,7 @@ class StrongBoxFailureTest {
             val keys = RecordingKeys(failure)
             assertEquals(KeyFailure.STRONGBOX_UNAVAILABLE, keyFailure(failure))
             assertSame(failure, assertThrows(ProviderException::class.java) {
-                keys.biometricEncryptionCipher("record")
+                keys.retryInvalidatedEncryption("record") { keys.getInitializedCipherForEncryption("record", true) }
             })
             assertEquals(listOf("encrypt:record:true"), keys.operations)
         }
@@ -41,7 +41,7 @@ class StrongBoxFailureTest {
 
     @Test fun permanentInvalidationStillRetriesOnceWithAuthenticationRequired() {
         val keys = RecordingKeys(ProviderException(KeyPermanentlyInvalidatedException()))
-        keys.biometricEncryptionCipher("record")
+        keys.retryInvalidatedEncryption("record") { keys.getInitializedCipherForEncryption("record", true) }
         assertEquals(listOf("encrypt:record:true", "delete:record", "encrypt:record:true"), keys.operations)
     }
 }

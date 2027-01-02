@@ -194,8 +194,11 @@ object DataProviders {
         try {
             val file = cacheFile(url)
             if (!file.isFile) return null
-            if (requireFresh && kotlin.math.abs(TrustedTimeProvider.nowMillis() - file.lastModified()) >=
-                TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_DAYS_FILES)) return null
+            if (requireFresh) {
+                val now = TrustedTimeProvider.serverTimeMillisOrNull() ?: return null
+                if (now - file.lastModified() !in 0 until
+                    TimeUnit.DAYS.toMillis(DeviceInfoManager.OUTDATE_TIME_DAYS_FILES)) return null
+            }
             val data = DataInputStream(file.inputStream()).use { stream ->
                 catalogueHeaders[url]?.let { header ->
                     val actual = ByteArray(header.length)
@@ -234,7 +237,8 @@ object DataProviders {
                     catalogueHeaders[url]?.let { writer.write(it) }
                     writer.write(data)
                 }
-                temporary.setLastModified(TrustedTimeProvider.nowMillis())
+                // An undated file can supply data offline but cannot certify freshness.
+                if (!temporary.setLastModified(TrustedTimeProvider.serverTimeMillisOrNull() ?: 0L)) return false
                 // Some filesystems reject concurrent replacement of the same path.
                 // Keep validation and the large writes outside this short publication step.
                 synchronized(cachePublicationLock) {

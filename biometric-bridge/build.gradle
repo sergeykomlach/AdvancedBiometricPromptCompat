@@ -15,6 +15,7 @@ kotlin { jvmToolchain(javaVersion.ordinal() + 1) }
 
 dependencies {
     api project(':biometric-ktx')
+    implementation project(':common')
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
     testImplementation libs.junit
     testImplementation libs.robolectric

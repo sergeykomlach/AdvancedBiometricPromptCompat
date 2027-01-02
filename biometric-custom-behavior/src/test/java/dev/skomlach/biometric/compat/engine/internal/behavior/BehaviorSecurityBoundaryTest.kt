@@ -55,6 +55,21 @@ class BehaviorSecurityBoundaryTest {
         assertEquals(listOf("profile" to typing()), store.loadTemplates())
     }
 
+    @Test fun ambiguousLegacyNamesCannotMergeOrRemoveUnrelatedProfiles() {
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("ambiguous", Context.MODE_PRIVATE)
+        val store = BehaviorTemplateStore { prefs }
+        val first = store.save("a/b", typing())
+        val second = store.save("a:b", typing())
+        assertNotEquals(first, second)
+        store.remove(" ")
+        store.remove("a:b")
+        assertEquals(setOf(first, second), store.templateNames().toSet())
+        store.removeExact(first)
+        assertEquals(listOf(second), store.templateNames().toList())
+        store.removeAll()
+        assertFalse(store.hasTemplate())
+    }
+
     @Test fun legacyOverflowRemainsReadableWhileNewWritesRespectCapacity() {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("overflow-upgrade", Context.MODE_PRIVATE)
         val store = BehaviorTemplateStore { prefs }

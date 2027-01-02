@@ -46,6 +46,20 @@ class ActionsTests(unittest.TestCase):
         with patch("time.time", return_value=self.start + elapsed):
             return actions.refresh(self.root, previous, manual)
 
+    def test_scrape_does_not_inherit_artifact_key_tokens_or_runner_commands(self):
+        previous = actions.PROGRESS, {"started": 1}, b"checkpoint\n\x00"
+        result = actions.RESULT, {"started": 1}, b"[]"
+        with (patch.dict(os.environ, {"GH_TOKEN": "test-token", "GITHUB_OUTPUT": "runner-file"}),
+              patch("subprocess.run", return_value=Mock(returncode=0, stdout=actions.transfer_bytes(result))) as run):
+            self.assertEqual(result, actions.isolated_refresh(previous, True))
+        options = run.call_args.kwargs
+        self.assertEqual({"GSMARENA_SPECS_ONLY": "1", "GSMARENA_MANUAL": "1"}, options["env"])
+        self.assertEqual(previous, actions.read_transfer(options["input"]))
+        self.assertNotIn(self.key, options["input"])
+        self.assertIsNone(actions.read_transfer(actions.transfer_bytes(None)))
+        with self.assertRaises(ScrapeError):
+            actions.read_transfer(b'["invalid", {}]\ncontent')
+
     def test_resume_after_rate_limit_then_download_only_completed_result(self):
         self.session.get.side_effect = [
             response(body=SPEC_HTML), response(429, **{"Retry-After": "36000"}),

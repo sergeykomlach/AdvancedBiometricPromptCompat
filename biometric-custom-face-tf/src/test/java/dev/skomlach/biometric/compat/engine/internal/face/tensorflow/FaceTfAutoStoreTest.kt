@@ -24,6 +24,21 @@ class FaceTfAutoStoreTest {
         while (pending.isNotEmpty()) pending.removeFirst().run()
     }
 
+    @Test fun unsynchronisedCacheDoesNotPublishOrReplaceADatedProfile() {
+        val existing = open()
+        existing.save(longArrayOf(1))
+        drain()
+        val offline = FaceTfAutoStore(io, { null }) { file to "config" }
+        drain()
+        assertArrayEquals(longArrayOf(), offline.load())
+        offline.save(longArrayOf(2))
+        drain()
+        assertArrayEquals(longArrayOf(2), offline.load())
+        val restored = open()
+        drain()
+        assertArrayEquals(longArrayOf(1), restored.load())
+    }
+
     @Test fun queuedReadAndWritesNeverDelayAccessOrOverwriteFresherSamples() {
         val first = open()
         assertNull(first.load())

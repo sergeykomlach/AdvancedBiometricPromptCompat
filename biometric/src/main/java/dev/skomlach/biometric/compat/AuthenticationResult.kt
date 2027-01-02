@@ -26,7 +26,7 @@ import androidx.biometric.BiometricPrompt
  * Result payload delivered by biometric authentication callbacks.
  *
  * [reason] is non-null for failed or canceled flows. [cryptoSecurityLevel] mirrors
- * [cryptoObject] by default so callers can distinguish hardware-bound crypto from
+ * [cryptoObject] by default so callers can distinguish the biometric route from
  * app-managed fallback crypto without inspecting implementation details.
  */
 data class AuthenticationResult(

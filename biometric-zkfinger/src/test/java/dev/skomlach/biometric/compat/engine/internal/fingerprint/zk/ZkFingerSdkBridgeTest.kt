@@ -28,12 +28,31 @@ class ZkFingerSdkBridgeTest {
 
     @Test
     fun realFactoryIsUnavailableWithoutVendorClasses() {
-        assertNull(ZkFingerSdkBridge.loadOrNull())
+        assertNull(ZkFingerSdkBridge.loadOrNull(4096L, false))
+        assertNull(ZkFingerSdkBridge.loadOrNull(16384L, true))
+    }
+
+    @Test
+    fun incompatiblePagesNeverResolveVendorTypesEvenForCleanup() {
+        fun attempted(pageSize: Long, supports16k: Boolean): Boolean {
+            var entered = false
+            assertNull(safelyCreateZkFingerSdkBridge(pageSize, supports16k) {
+                entered = true
+                throw NoClassDefFoundError("Missing vendor SDK")
+            })
+            return entered
+        }
+        assertTrue(attempted(4096L, false))
+        assertTrue(attempted(4096L, true))
+        assertFalse(attempted(16384L, false))
+        assertTrue(attempted(16384L, true))
+        assertFalse(attempted(-1L, true))
+        assertFalse(attempted(65536L, true))
     }
 
     @Test
     fun degradesToUnavailableWhenConsumerDidNotPackageZkRuntime() {
-        val bridge = safelyCreateZkFingerSdkBridge {
+        val bridge = safelyCreateZkFingerSdkBridge(4096L, false) {
             throw NoClassDefFoundError(
                 "com/zkteco/android/biometric/module/fingerprintreader/FingprintFactory"
             )

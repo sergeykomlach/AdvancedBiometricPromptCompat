@@ -1,5 +1,9 @@
 # Publishing
 
+Use [manually approved GitHub Actions](github-actions.md) for Maven Central, pub.dev and npm.
+The default `check` runs package checks without publishing. The first Flutter and npm
+releases need the one-time bootstrap described there.
+
 The supported release entry point is `:publishRelease` with `releaseCandidateRepository` set to the absolute path of the validated Maven candidate.
 Root `:publish` is an alias. These are real network operations; run only with release authorization.
 
@@ -211,15 +215,16 @@ The model is supplied by the QA operator. The check records its SHA-256 and veri
 packaged model matches. Each successful check prints the APK hash and applicable SDK input hashes.
 The SDK-absent checks require the optional vendor payloads to be absent.
 
-To check the provisioned runtimes before assembling the independent SDK-present consumer, run
+To check the provisioned 16 KiB runtime before assembling the independent SDK-present consumer, run
 
 ```powershell
-.\gradlew.bat -p scripts/tests/maven-consumer "-PbiometricVersion=$version" "-PmavenConsumerRepository=$candidate" :app:verifySdkPresentRuntimeInputs --console=plain
+.\gradlew.bat -p scripts/tests/maven-consumer "-PbiometricVersion=$version" "-PmavenConsumerRepository=$candidate" -PzkFingerRuntime=fork16k :app:verifySdkPresentRuntimeInputs --console=plain
 ```
 
-This check also runs before both SDK-present builds. After SHA-256 verification it checks the
-ZKFinger `arm64-v8a` ELF files for [Android 16 KB page compatibility](https://developer.android.com/guide/practices/page-sizes).
-The APK verification repeats the check on the packaged files. Each `PT_LOAD` must support 16 KB
+This check also runs before both SDK-present builds. Omit the fork property to check the
+official SDK with 4 KiB pages and mandatory GNU RELRO. After SHA-256 verification the
+fixture checks the ARM64 ELF layout for the selected page size, then repeats the check
+on the packaged files. For [Android 16 KB compatibility](https://developer.android.com/guide/practices/page-sizes), each `PT_LOAD` must support 16 KB
 pages. Segments sharing a page must agree on permissions and file mapping. Android protects
 [all pages touched by `GNU_RELRO`](https://android.googlesource.com/platform/bionic/+/refs/heads/main/linker/linker_phdr.cpp#1353).
 The check rejects unmapped pages and writable data caught by rounding either boundary. For
@@ -227,10 +232,11 @@ example, when writable data follows `GNU_RELRO` in the same segment, the `GNU_RE
 address (`p_vaddr + p_memsz`) must be a multiple of `0x4000`.
 
 The sample Debug and Release APKs and both SDK-present consumers use the
-[configured ZKFinger runtime](../../biometric-zkfinger/README.md). The default fork disables
+[configured ZKFinger runtime](../../biometric-zkfinger/README.md). The default is the official
+4 KiB SDK with GNU RELRO. Its current ARM64 layout fails the 16 KiB check. Use
+`-PzkFingerRuntime=fork16k` explicitly for the 16 KiB consumer matrix. This fork disables
 GNU RELRO on ARM64. The APK check compares all eight native files against the selected hashes.
-Use `-PzkFingerRuntime=official` for the vendor SDK after updating its pins. The current
-official ARM64 files fail the RELRO check. Adapter AARs and SDK-absent builds require no JNI files.
+Adapter AARs and SDK-absent builds require no JNI files.
 
 Install each selected consumer APK on a target device to check that its expected ServiceLoader
 providers survive packaging/minification; the activity fails explicitly if the provider count is wrong.

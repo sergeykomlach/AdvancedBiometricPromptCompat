@@ -26,8 +26,14 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal data class ServerTime(val utc: Long, val elapsed: Long, val boot: Int, val delta: Long) {
-    fun restore(currentBoot: Int, ticks: Long): ServerTime {
+internal data class ServerTime(
+    val utc: Long,
+    val elapsed: Long,
+    val boot: Int,
+    val delta: Long?,
+    val estimatedUtc: Long = utc
+) {
+    fun restore(currentBoot: Int, ticks: Long, wall: () -> Long = System::currentTimeMillis): ServerTime {
         // After a known reboot only the new uptime is provable. With unknown boot identity,
         // the positive elapsed difference is a lower bound in either case.
         val elapsedSinceSample = if (boot >= 0 && currentBoot >= 0 && currentBoot != boot) {
@@ -35,7 +41,14 @@ internal data class ServerTime(val utc: Long, val elapsed: Long, val boot: Int, 
         } else {
             (ticks - elapsed).coerceAtLeast(0L)
         }
-        return ServerTime(utc + elapsedSinceSample, ticks, currentBoot, delta)
+        val minimum = utc + elapsedSinceSample
+        // Only estimate the unobservable gap. Never adjust the anchor used by grants.
+        val estimate = if (delta == null || (boot >= 0 && boot == currentBoot && ticks >= elapsed)) {
+            minimum
+        } else {
+            (wall() + delta).takeIf { it in VALID_UTC && it > minimum } ?: minimum
+        }
+        return ServerTime(minimum, ticks, currentBoot, delta, estimate)
     }
 }
 
@@ -67,20 +80,30 @@ internal fun readServerDate(readLine: () -> String): Long? {
 }
 
 private val VALID_UTC = 1_577_836_800_000L..4_102_444_799_999L // 2020–2099
+private const val OFFSET_PRESENT = 1
 private val STORAGE_RETRY_DELAYS = longArrayOf(1_000L, 4_000L, 16_000L)
 
-/** UTC from the existing HTTPS monitor. Security timers never use calendar time for expiry. */
+/** UTC from the existing HTTPS monitor. A phone's calendar is never a time sample. */
 object TrustedTimeProvider {
     private val clock = TrustedClock({ AndroidContext.appContext }) {
         if (LibraryNetworkPolicy.networkEnabled) runCatching { Connection.networkState }
     }
 
+    /** Best effort for display. Before the first usable sample this is unverified device time. */
     @WorkerThread
     fun nowMillis(): Long = clock.nowMillis()
 
+    /** Server-based estimate, or null before the first usable sample. Never use for authorization. */
+    @WorkerThread
+    fun serverTimeMillisOrNull(): Long? = clock.serverTimeMillisOrNull()
+
+    /** No storage or network access on the caller's thread. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun deadline(durationMillis: Long): TrustedDeadline = TrustedDeadline(durationMillis, clock)
+
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     @RequiresApi(26)
-    fun localTime(): LocalTime? = clock.currentTimeOrNull()?.let {
+    fun localTime(): LocalTime? = clock.displayTimeMillis().let {
         Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime()
     }
 
@@ -102,23 +125,27 @@ object TrustedTimeProvider {
 internal class TrustedClock(
     private val context: () -> Context,
     private val scheduleStorage: (Runnable, Long) -> Unit = { task, delay -> ExecutorHelper.startOnBackground(task, delay) },
+    private val wall: () -> Long = System::currentTimeMillis,
     private val startMonitor: () -> Unit
 ) {
     @Volatile private var anchor: ServerTime? = null
     @Volatile private var boot = -1
     @Volatile private var initialized = false
-    @Volatile private var firstUse = false
     private val starting = AtomicBoolean()
     @Volatile private var nextSample = 0L
     private val storage by lazy {
         AtomicFile(File(context().noBackupFilesDir, "biometric-server-time-v1"))
     }
 
-    // Cache clients run on workers. Restore a saved sample before allowing first-use wall time.
     @WorkerThread
-    fun nowMillis(): Long {
+    fun nowMillis(): Long = serverTimeMillisOrNull() ?: wall()
+
+    fun displayTimeMillis(): Long = currentTimeOrNull() ?: wall()
+
+    @WorkerThread
+    fun serverTimeMillisOrNull(): Long? {
         if (!initialized) initialize()
-        return checkNotNull(currentTimeOrNull()) { "Time storage unavailable" }
+        return currentTimeOrNull()
     }
 
     fun currentTimeOrNull(): Long? {
@@ -134,8 +161,14 @@ internal class TrustedClock(
             }
             return null
         }
-        val sample = anchor ?: return if (firstUse) System.currentTimeMillis() else null
-        return sample.utc + (SystemClock.elapsedRealtime() - sample.elapsed)
+        return utcAt(SystemClock.elapsedRealtime(), estimateGap = true)
+    }
+
+    fun utcAt(ticks: Long, estimateGap: Boolean = false): Long? {
+        val sample = anchor ?: return null
+        if (ticks < sample.elapsed) return null
+        val start = if (estimateGap) sample.estimatedUtc else sample.utc
+        return start + (ticks - sample.elapsed)
     }
 
     // Called on a worker before device cache and biometric initialization.
@@ -168,16 +201,13 @@ internal class TrustedClock(
         } catch (_: EOFException) {
             return // Truncated records cannot be restored.
         } catch (error: Exception) {
-            if (error is FileNotFoundException && sampleMissing()) {
-                firstUse = true
-                return
-            }
+            if (error is FileNotFoundException && sampleMissing()) return
             val delay = STORAGE_RETRY_DELAYS.getOrNull(attempt) ?: return
             scheduleStorage(Runnable { restoreSample(attempt + 1) }, delay)
             return
         }
         if (saved.utc in VALID_UTC && saved.elapsed >= 0) {
-            anchor = saved.restore(boot, SystemClock.elapsedRealtime())
+            anchor = saved.restore(boot, SystemClock.elapsedRealtime(), wall)
         }
     }
 
@@ -189,7 +219,13 @@ internal class TrustedClock(
     }.getOrDefault(false)
 
     private fun readSample() = DataInputStream(storage.openRead()).use {
-        ServerTime(it.readLong(), it.readLong(), it.readInt(), it.readLong())
+        val utc = it.readLong()
+        val elapsed = it.readLong()
+        val boot = it.readInt()
+        val delta = it.readLong()
+        // Older writers also used 0 for "offset not measured". Keep the v1 prefix readable.
+        val offset = if (it.read() == OFFSET_PRESENT) delta else null
+        ServerTime(utc, elapsed, boot, offset)
     }
 
     internal fun needsSample() = SystemClock.elapsedRealtime() >= nextSample
@@ -201,7 +237,7 @@ internal class TrustedClock(
         // The probe may have been revoked while waiting for storage or boot identity.
         if (!isCurrent()) return
         val ticks = SystemClock.elapsedRealtime()
-        val sample = ServerTime(utc, ticks, boot, utc - System.currentTimeMillis())
+        val sample = ServerTime(utc, ticks, boot, delta = utc - wall())
         anchor = sample
         initialized = true
         nextSample = ticks + TimeUnit.HOURS.toMillis(1)
@@ -219,7 +255,8 @@ internal class TrustedClock(
                     writeLong(sample.utc)
                     writeLong(sample.elapsed)
                     writeInt(sample.boot)
-                    writeLong(sample.delta)
+                    writeLong(checkNotNull(sample.delta))
+                    writeByte(OFFSET_PRESENT)
                     flush()
                 }
                 storage.finishWrite(stream)
@@ -229,11 +266,11 @@ internal class TrustedClock(
             }
             // AtomicFile may only log a failed rename. Verify the committed file, outside rollback.
             check(readSample() == sample) { "Server time was not persisted" }
-        } catch (error: Exception) {
+        } catch (_: Exception) {
             val delay = STORAGE_RETRY_DELAYS.getOrNull(attempt)
             if (delay == null) {
                 nextSample = 0L
-                throw error
+                return
             }
             scheduleStorage(Runnable { persist(sample, attempt + 1) }, delay)
         }
@@ -255,6 +292,31 @@ internal class TrustedClock(
     fun timerActive(prefs: SharedPreferences, key: String, timestamp: Long, duration: Long): Boolean {
         if (timestamp == 0L) return false
         return timers.active(prefs.getString("$key.timer", null), timestamp, boot, SystemClock.elapsedRealtime(), duration)
+    }
+}
+
+/**
+ * A short-lived permission can expire earlier on a forward UTC correction, never later.
+ * Elapsed time includes suspend and also bounds offline grants made before the first sample.
+ * Do not use this for lockouts, where early expiry would weaken protection.
+ */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+class TrustedDeadline internal constructor(
+    private val durationMillis: Long,
+    private val clock: TrustedClock
+) {
+    private val start = SystemClock.elapsedRealtime()
+    private val startUtc = clock.utcAt(start)
+
+    fun remainingMillis(): Long {
+        val ticks = SystemClock.elapsedRealtime()
+        val elapsed = ticks - start
+        if (elapsed !in 0 until durationMillis) return 0L
+        val serverElapsed = if (startUtc == null) elapsed else {
+            val utc = clock.utcAt(ticks) ?: return 0L
+            utc - startUtc
+        }
+        return (durationMillis - maxOf(elapsed, serverElapsed)).coerceAtLeast(0L)
     }
 }
 

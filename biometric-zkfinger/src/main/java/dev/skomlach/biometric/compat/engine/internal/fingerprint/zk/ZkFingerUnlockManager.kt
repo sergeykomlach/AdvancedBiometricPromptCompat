@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.fingerprint.zk
 
+import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentId
 import android.app.PendingIntent
 import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
@@ -15,7 +16,9 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
-import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
+import dev.skomlach.common.network.TrustedTimeProvider
 import android.util.Base64
 import androidx.core.content.ContextCompat
 import dev.skomlach.common.storage.editProtected
@@ -60,7 +63,6 @@ class ZkFingerUnlockManager(
         private const val TAG = "ZkFingerUnlockManager"
         private const val STORAGE_NAME = "zkfinger_templates"
         private const val TEMPLATE_PREFIX = "template_"
-        private const val TEMPLATE_SIZE = 2048
         private const val IDENTIFY_BUFFER_SIZE = 256
         private const val USB_PERMISSION_POLL_INTERVAL_MS = 250L
         private const val USB_PERMISSION_TIMEOUT_MS = 30_000L
@@ -254,11 +256,15 @@ class ZkFingerUnlockManager(
 
     override fun getManagers(): Set<Any> = setOfNotNull(fingerprintSensor)
 
+    fun removeExact(id: String) = remove(SoftwareEnrollmentId.removal(id, ZK_ENROLLMENT_TAG_MAX_LENGTH))
+    fun removeAll() = remove(null)
+
     override fun remove(extra: Bundle?) {
         val tag = extra?.getString(ENROLLMENT_TAG_KEY)
+        if (extra != null && !SoftwareEnrollmentId.valid(tag, ZK_ENROLLMENT_TAG_MAX_LENGTH)) return
         operationOwner.revoke {
             templateOperations.revoke {
-                if (tag.isNullOrBlank()) {
+                if (tag == null) {
                     val ids = storedTemplateIds()
                     prefs.editProtected { ids.forEach { remove(TEMPLATE_PREFIX + it) } }
                     nativeHandler.post { runCatching { sdkOrNull()?.clear() } }
@@ -273,7 +279,7 @@ class ZkFingerUnlockManager(
     override fun getEnrollBundle(name: String?): Bundle {
         return Bundle().apply {
             putBoolean(IS_ENROLLMENT_KEY, true)
-            putString(ENROLLMENT_TAG_KEY, sanitizeZkEnrollmentTag(name) ?: nextEnrollmentTag())
+            putString(ENROLLMENT_TAG_KEY, SoftwareEnrollmentId.forEnrollment(name, ZK_ENROLLMENT_TAG_MAX_LENGTH))
         }
     }
 
@@ -375,7 +381,7 @@ class ZkFingerUnlockManager(
         }
 
         isEnrolling = extra?.getBoolean(IS_ENROLLMENT_KEY, false) ?: false
-        enrollmentTag = sanitizeZkEnrollmentTag(extra?.getString(ENROLLMENT_TAG_KEY)) ?: nextEnrollmentTag()
+        enrollmentTag = SoftwareEnrollmentId.forEnrollment(extra?.getString(ENROLLMENT_TAG_KEY), ZK_ENROLLMENT_TAG_MAX_LENGTH)
         enrollmentSamples.clear()
 
         if (!isHardwareDetected()) {
@@ -472,7 +478,7 @@ class ZkFingerUnlockManager(
         val permissionIntent = PendingIntent.getBroadcast(
             context, 0, Intent(action).setPackage(context.packageName), flags
         )
-        val deadline = SystemClock.elapsedRealtime() + USB_PERMISSION_TIMEOUT_MS
+        val deadline = TrustedTimeProvider.deadline(USB_PERMISSION_TIMEOUT_MS)
         fun complete(result: () -> Unit) {
             clearPendingUsbPermission(notifyCancellation = false)
             if (!preparationCanceled.get()) result()
@@ -486,6 +492,7 @@ class ZkFingerUnlockManager(
             }
             val result: () -> Unit = when {
                 state == null -> onDetached
+                deadline.remainingMillis() == 0L -> onDenied
                 state.second -> ({ onGranted(state.first) })
                 denyIfMissingPermission -> onDenied
                 else -> return false
@@ -518,7 +525,7 @@ class ZkFingerUnlockManager(
         val poll = object : Runnable {
             override fun run() {
                 if (pendingUsbPermission?.poll !== this || preparationCanceled.get()) return
-                if (!completeIfReady(SystemClock.elapsedRealtime() >= deadline)) {
+                if (!completeIfReady(denyIfMissingPermission = false)) {
                     nativeHandler.postDelayed(this, USB_PERMISSION_POLL_INTERVAL_MS)
                 }
             }
@@ -606,7 +613,9 @@ class ZkFingerUnlockManager(
             fingerprintSensor = sensor
             sdk.setCaptureListener(
                 sensor = sensor,
-                onExtracted = session.bindTemplate { template ->
+                onExtracted = session.bindTemplate(onInvalid = {
+                    if (stillAccessible()) rejectTemplate()
+                }) { template ->
                     if (stillAccessible()) processTemplate(template)
                 },
                 onExtractError = session.bind<Int> { errorCode ->
@@ -651,12 +660,16 @@ class ZkFingerUnlockManager(
             stopAuthentication()
         } catch (e: Throwable) {
             LogCat.logException(e)
-            onAuthenticationError(
-                CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
-                localized(R.string.biometriccompat_zkfinger_help_template_error)
-            )
-            stopAuthentication()
+            rejectTemplate()
         }
+    }
+
+    private fun rejectTemplate() {
+        onAuthenticationError(
+            CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
+            localized(R.string.biometriccompat_zkfinger_help_template_error)
+        )
+        stopAuthentication()
     }
 
     private fun processEnrollmentTemplate(template: ByteArray) {
@@ -681,7 +694,7 @@ class ZkFingerUnlockManager(
             return
         }
 
-        enrollmentSamples += template.copyOf(TEMPLATE_SIZE)
+        enrollmentSamples += template // The session already copied and bounded the vendor buffer.
         if (enrollmentSamples.size < effectiveConfig.enrollmentScanCount) {
             postHelp(
                 localized(
@@ -694,31 +707,16 @@ class ZkFingerUnlockManager(
         }
 
         postHelp(localized(R.string.biometriccompat_zkfinger_help_enroll_finalizing))
-        val merged = ByteArray(TEMPLATE_SIZE)
-        val ret = if (enrollmentSamples.size >= 3) {
-            requireSdk().merge(enrollmentSamples[0], enrollmentSamples[1], enrollmentSamples[2], merged)
-        } else {
-            System.arraycopy(enrollmentSamples.first(), 0, merged, 0, TEMPLATE_SIZE)
-            TEMPLATE_SIZE
-        }
-        if (ret <= 0) {
-            onAuthenticationError(
-                CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
-                localized(R.string.biometriccompat_zkfinger_help_template_error)
-            )
-            stopAuthentication()
-            return
-        }
+        val merged = if (enrollmentSamples.size >= 3) {
+            val output = ByteArray(ZkTemplate.CAPACITY)
+            val result = requireSdk().merge(enrollmentSamples[0], enrollmentSamples[1], enrollmentSamples[2], output)
+            if (!ZkTemplate.validSize(result)) return rejectTemplate()
+            // The vendor JNI signature alone does not establish a payload length. Preserve
+            // the complete SDK output buffer, as required for previously enrolled records.
+            output
+        } else enrollmentSamples.first()
 
-        val saveRet = requireSdk().save(merged, enrollmentTag)
-        if (saveRet != 0) {
-            onAuthenticationError(
-                CUSTOM_BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
-                localized(R.string.biometriccompat_zkfinger_help_template_error)
-            )
-            stopAuthentication()
-            return
-        }
+        if (requireSdk().save(merged, enrollmentTag) != 0) return rejectTemplate()
 
         captureSession.commit {
             saveTemplate(enrollmentTag, merged)
@@ -767,8 +765,9 @@ class ZkFingerUnlockManager(
         check(sdk.init() == 0) { "ZKFinger template engine did not initialize" }
         check(sdk.clear() == 0) { "ZKFinger template engine could not clear its cache" }
         return getEnrolls().mapTo(HashSet()) { id ->
-            val template = Base64.decode(checkNotNull(prefs.getString(TEMPLATE_PREFIX + id, null)), Base64.NO_WRAP)
-            check(id.isNotEmpty() && template.isNotEmpty() && sdk.save(template, id) == 0) {
+            val encoded = checkNotNull(prefs.getString(TEMPLATE_PREFIX + id, null))
+            val template = ZkTemplate.decode(encoded) { Base64.decode(it, Base64.NO_WRAP) }
+            check(SoftwareEnrollmentId.valid(id, ZK_ENROLLMENT_TAG_MAX_LENGTH) && sdk.save(template, id) == 0) {
                 "ZKFinger could not load a stored template"
             }
             id
@@ -779,7 +778,7 @@ class ZkFingerUnlockManager(
         prefs.editProtected {
             putString(
                 TEMPLATE_PREFIX + id,
-                Base64.encodeToString(template, Base64.NO_WRAP)
+                Base64.encodeToString(ZkTemplate.checked(template), Base64.NO_WRAP)
             )
         }
     }
@@ -861,7 +860,13 @@ class ZkFingerUnlockManager(
         return selectZkFingerAttachment(supported, currentConfig.deviceIndex) { it.productId }
     }
 
-    private fun sdkOrNull(): ZkFingerSdkBridge? = ZkFingerSdkBridge.loadOrNull()
+    private val pageSize by lazy {
+        runCatching { Os.sysconf(OsConstants._SC_PAGESIZE) }.getOrDefault(-1L)
+    }
+
+    private fun sdkOrNull(): ZkFingerSdkBridge? = ZkFingerSdkBridge.loadOrNull(
+        pageSize, context.resources.getBoolean(R.bool.biometriccompat_zkfinger_supports_16k)
+    )
 
     private fun requireSdk(): ZkFingerSdkBridge = sdkOrNull()
         ?: error("ZKFinger SDK is not available in the application")
@@ -892,15 +897,6 @@ class ZkFingerUnlockManager(
         runCatching { context.unregisterReceiver(request.receiver) }
         runCatching { request.intent.cancel() }
         if (notifyCancellation) request.onCanceled?.invoke()
-    }
-
-    private fun nextEnrollmentTag(): String {
-        val existing = getEnrolls().toSet()
-        for (i in 1..999) {
-            val candidate = "zkfinger$i"
-            if (!existing.contains(candidate)) return candidate
-        }
-        return "zkfinger_${UUID.randomUUID()}"
     }
 
     private fun onAuthenticationError(code: Int, msg: CharSequence?) {

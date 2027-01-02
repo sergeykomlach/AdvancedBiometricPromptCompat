@@ -27,18 +27,25 @@ object CryptographyManager {
     fun encryptData(
         plaintext: ByteArray?,
         confirmed: Set<AuthenticationResult>
+    ): BiometricCryptographyResult? =
+        encryptData(plaintext, confirmed, requireHardwareBinding = false)
+
+    /** With [requireHardwareBinding], ignore software, app-managed and unverified operations. */
+    fun encryptData(
+        plaintext: ByteArray?,
+        confirmed: Set<AuthenticationResult>,
+        requireHardwareBinding: Boolean
     ): BiometricCryptographyResult? {
         if (plaintext == null)
             return null
         for (result in confirmed) {
             try {
                 val type = result.type ?: continue
-                if (result.cryptoSecurityLevel == CryptoSecurityLevel.NONE) continue
-                val cipher = result.cryptoObject?.cipher ?: continue
+                val cipher = result.acceptedCipher(requireHardwareBinding) ?: continue
                 val bytes = cipher.doFinal(plaintext)
                 return BiometricCryptographyResult(type, bytes, cipher.iv)
             } catch (e: Throwable) {
-                BiometricLoggerImpl.e(e)
+                BiometricLoggerImpl.e("Cipher operation failed", e.javaClass.simpleName)
             }
         }
         return null
@@ -47,19 +54,33 @@ object CryptographyManager {
     fun decryptData(
         ciphertext: ByteArray?,
         confirmed: Set<AuthenticationResult>
+    ): BiometricCryptographyResult? =
+        decryptData(ciphertext, confirmed, requireHardwareBinding = false)
+
+    /** With [requireHardwareBinding], ignore software, app-managed and unverified operations. */
+    fun decryptData(
+        ciphertext: ByteArray?,
+        confirmed: Set<AuthenticationResult>,
+        requireHardwareBinding: Boolean
     ): BiometricCryptographyResult? {
         if (ciphertext == null)
             return null
         for (result in confirmed) {
             try {
                 val type = result.type ?: continue
-                if (result.cryptoSecurityLevel == CryptoSecurityLevel.NONE) continue
-                val cipher = result.cryptoObject?.cipher ?: continue
+                val cipher = result.acceptedCipher(requireHardwareBinding) ?: continue
                 return BiometricCryptographyResult(type, cipher.doFinal(ciphertext))
             } catch (e: Throwable) {
-                BiometricLoggerImpl.e(e)
+                BiometricLoggerImpl.e("Cipher operation failed", e.javaClass.simpleName)
             }
         }
         return null
+    }
+
+    private fun AuthenticationResult.acceptedCipher(strict: Boolean): javax.crypto.Cipher? {
+        if (cryptoSecurityLevel == CryptoSecurityLevel.NONE) return null
+        if (strict && (reason != null || cryptoSecurityLevel != CryptoSecurityLevel.HARDWARE_BACKED ||
+                cryptoObject?.hasVerifiedHardwareBinding != true)) return null
+        return cryptoObject?.cipher
     }
 }

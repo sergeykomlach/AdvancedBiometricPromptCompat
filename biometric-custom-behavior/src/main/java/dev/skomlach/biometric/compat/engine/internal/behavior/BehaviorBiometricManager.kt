@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.behavior
 
+import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentId
 import android.content.Context
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -120,7 +121,7 @@ class BehaviorBiometricManager internal constructor(
     override fun getEnrollBundle(name: String?): Bundle {
         return Bundle().apply {
             putBoolean(IS_ENROLLMENT_KEY, true)
-            putString(ENROLLMENT_TAG_KEY, store.sanitizeTag(name))
+            putString(ENROLLMENT_TAG_KEY, SoftwareEnrollmentId.forEnrollment(name))
         }
     }
 

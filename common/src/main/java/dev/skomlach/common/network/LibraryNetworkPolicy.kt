@@ -21,5 +21,6 @@ internal object LibraryNetworkPolicy {
 
     val resolvedPolicy get() = cache.states
     val networkEnabled: Boolean get() = cache.read().networkEnabled
+    val onlineTranslationEnabled: Boolean get() = cache.read().onlineTranslationEnabled
     val deviceDatasetRefreshEnabled: Boolean get() = cache.read().deviceDatasetRefreshEnabled
 }

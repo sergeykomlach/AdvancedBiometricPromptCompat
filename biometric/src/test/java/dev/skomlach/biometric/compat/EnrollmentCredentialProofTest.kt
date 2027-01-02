@@ -9,6 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 class EnrollmentCredentialProofTest {
@@ -22,21 +24,22 @@ class EnrollmentCredentialProofTest {
     @Test
     fun proofCannotOutliveCancellationOrTheConfirmationWindow() {
         var active = true
-        var elapsed = 100L
-        val proof = checkNotNull(EnrollmentCredentialProof.confirmed(true, { active }, elapsed, { elapsed }))
+        val proof = checkNotNull(EnrollmentCredentialProof.confirmed(true, { active }))
         val extras = Bundle().also { EnrollmentCredentialProof.write(it, proof) }
         val authorization = checkNotNull(EnrollmentCredentialProof.authorization(Bundle(extras)))
         assertTrue(authorization())
         active = false
         assertFalse(authorization())
         active = true
-        elapsed += 6 * 60_000
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(6))
         assertFalse(authorization())
     }
 
     @Test
     fun delayedCredentialResultCannotStartANewConfirmationWindow() {
-        assertNull(EnrollmentCredentialProof.confirmed(true, { true }, 0L, { 5 * 60_000L }))
+        val window = EnrollmentCredentialProof.startWindow()
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(5))
+        assertNull(EnrollmentCredentialProof.confirmed(true, { true }, window))
     }
 
     @Test

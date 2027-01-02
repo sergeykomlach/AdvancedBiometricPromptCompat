@@ -128,7 +128,7 @@ The callback methods run on the main thread. Keep them small: update UI, invoke 
 
 The **Signature + system biometrics** demo authorizes its action after encrypting a confirmation message with the cipher returned by the system prompt. For an app lock, use the returned cipher to unlock the protected data itself. Keep the ciphertext and IV from an `ENCRYPT` request made through the same system biometric route with crypto fallback disabled.
 
-This example uses the system prompt on Android 9 and later. The app opens the record only after decryption succeeds with the biometric-bound key.
+This example uses the system prompt on Android 9 and later. The strict overload requires Android Keystore to report hardware isolation and hardware enforcement of per-operation authentication. Use the same requirement at encryption. `HARDWARE_BACKED` alone is a legacy route label. `cryptoObject.keyProtection` describes the actual key at initialization. External or copied wrappers have no evidence. Use the original returned cipher without reinitializing it. This local check provides no remote attestation.
 
 ```kotlin
 import androidx.fragment.app.FragmentActivity
@@ -158,13 +158,9 @@ private fun FragmentActivity.openProtectedRecord(
     builder.build().authenticate(object : BiometricPromptCompat.AuthenticationCallback() {
         override fun onSucceeded(confirmed: Set<AuthenticationResult>) {
             builder.release()
-            val boundResults = confirmed.filterTo(linkedSetOf()) {
-                it.reason == null && it.cryptoSecurityLevel == CryptoSecurityLevel.HARDWARE_BACKED &&
-                    it.cryptoObject?.cryptoSecurityLevel == CryptoSecurityLevel.HARDWARE_BACKED
-            }
             lifecycleScope.launch {
                 val plaintext = withContext(Dispatchers.IO) {
-                    CryptographyManager.decryptData(encryptedRecord, boundResults)?.data
+                    CryptographyManager.decryptData(encryptedRecord, confirmed, requireHardwareBinding = true)?.data
                 }
                 if (plaintext != null) onOpened(plaintext) else onDenied()
             }
@@ -286,10 +282,24 @@ and use the signed `Int` result as the fixed `moduleId` in the upgrade. This kee
 baseline and cryptographic key namespace. If you shipped different IDs, inventory them before choosing a
 migration. Test a minified upgrade over a previous installation with enrollment and key data in place.
 
-Device dataset downloads now require explicit opt-in. Localization remains resource-first with
-an online fallback for missing translations. See [network policy](common/README.md#localization-and-network-policy)
+Device datasets and optional application translations each require explicit opt-in.
+Biometric messages now use packaged resources, including when the app opts in. See [network policy](common/README.md#localization-and-network-policy)
 and [consumer manifest overrides](docs/consumer-manifest.md) for offline configuration and
 removing declarations for unused features.
+
+### Direct software profile management
+
+Use `SoftwareEnrollmentId.create(displayName)` and keep the display name and account mapping
+in your host. Pass only `profile.id` to the manager's `getEnrollBundle`. Tags are local storage
+IDs, never account authorization. For older integrations, canonical ASCII IDs (letters, digits,
+`_`, `-`, `.`, up to 80 characters or 64 for ZKFinger) remain stable. Other display names now
+get fresh opaque IDs. Keep the ID returned by the store or the original enrollment bundle.
+A direct voice store write with a different engine identity also returns a fresh ID.
+For old records, list actual provider IDs and resolve any ambiguous name with the user.
+
+Use `removeExact(id)` for one record, `removeAll()` only for an authorized provider-wide reset.
+Legacy `remove(null)` retains its reset meaning. An empty bundle or blank ID cannot request a reset.
+Use `removeForAccount` for account-scoped Behavior records.
 
 ## Platform coverage and expectations
 

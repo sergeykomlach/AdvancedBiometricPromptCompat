@@ -6,6 +6,7 @@ import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.BiometricStrength
 import dev.skomlach.biometric.compat.auth.biometricRequest
 import dev.skomlach.biometric.compat.auth.helpers.BiometricAuthRequestData
+import dev.skomlach.biometric.compat.custom.VoicePhrasePolicy
 
 internal class BridgeRequest private constructor(
     val data: BiometricAuthRequestData,
@@ -49,7 +50,8 @@ internal class BridgeRequest private constructor(
                 title = text("title"), subtitle = text("subtitle"), description = text("description"),
                 allowDeviceCredentialsFallback = allowCredential
             )
-            return BridgeRequest(data, strength, flag("confirmationRequired"), text("voicePhrase"),
+            return BridgeRequest(data, strength, flag("confirmationRequired"),
+                VoicePhrasePolicy.requestLabel(text("voicePhrase")),
                 choice<BehaviorAuthMode>(text("behaviorMode")), fallbacks)
         }
 

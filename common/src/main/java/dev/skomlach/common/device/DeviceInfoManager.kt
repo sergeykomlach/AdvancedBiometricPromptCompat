@@ -116,8 +116,9 @@ object DeviceInfoManager {
         try {
             val sharedPreferences = getPreferences(PREF_NAME)
             val checked = sharedPreferences.getLong("timestamp", 0)
+            val now = TrustedTimeProvider.currentTimeOrNull() ?: return null
             if (sharedPreferences.getString(CATALOGUE_REVISION_KEY, null) != revision ||
-                TrustedTimeProvider.nowMillis() - checked !in 0..TimeUnit.DAYS.toMillis(OUTDATE_TIME_DAYS)
+                now - checked !in 0..TimeUnit.DAYS.toMillis(OUTDATE_TIME_DAYS)
             ) return null
             val model = sharedPreferences.getString("model", null) ?: return null
             val sensors = sharedPreferences.getStringSet("sensors", null)?.toSet().orEmpty()
@@ -145,7 +146,7 @@ object DeviceInfoManager {
             deviceName,
             fixModelAsAnsi(deviceName),
             deviceSpec.getSensors(),
-            TrustedTimeProvider.nowMillis(),
+            TrustedTimeProvider.currentTimeOrNull() ?: 0L,
             emulatorKind
         ).let { DeviceSensorMetadata.complete(Build.MANUFACTURER, Build.MODEL, it) }.also {
             LogCat.log("DeviceInfoManager: ts=${SystemClock.elapsedRealtime() - ts}; DeviceInfo=$it")
@@ -153,6 +154,7 @@ object DeviceInfoManager {
     }
 
     private fun setCachedDeviceInfo(deviceInfo: DeviceInfo, revision: String) {
+        if (deviceInfo.timeStamp == 0L) return
         try {
             getPreferences(PREF_NAME).edit {
                 putStringSet("sensors", deviceInfo.sensors)

@@ -10,6 +10,8 @@
 .DS_Store
 /build
 **/build/
+# Review APKs are generated deliverables, never source inputs.
+*.apk
 /.gradle-home/
 **/.kotlin/
 __pycache__/

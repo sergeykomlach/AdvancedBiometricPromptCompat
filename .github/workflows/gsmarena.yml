@@ -25,13 +25,13 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /common/*.py
-            /common/requirements-gsmarena.txt
+            /common/requirements-gsmarena-ci.txt
             /common/src/main/assets/devices/specifications.json
 
       - name: Install scraper dependencies
         run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/python" -m pip install --only-binary=:all: -r common/requirements-gsmarena.txt
+          python3.12 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r common/requirements-gsmarena-ci.txt
 
       - name: Check cycle and resume if due
         id: scrape

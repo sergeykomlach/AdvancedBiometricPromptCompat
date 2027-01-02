@@ -15,11 +15,12 @@ Install the [vendor inputs](../bindings/README.md#existing-checkout-and-verified
 for both Sherpa ONNX and ZKFinger locally. The apps include Face TF, Voice,
 Behavior, Sherpa ONNX and ZKFinger. Their SDKs and models stay out of Git.
 
-All four full demos use the [pinned ZKFinger fork](../biometric-zkfinger/README.md#debug-and-release-runtime)
-on ARM64 by default. Place the four libraries in `build/zkfinger10_16kb/arm64-v8a/`
-or set `zkFinger16kDir` to the parent of `arm64-v8a`. The ARMv7 libraries and JARs
-still come from the official SDK. **The unofficial ARM64 libraries disable GNU RELRO.**
-Use `-PzkFingerRuntime=official` for the original binaries on 4 KiB devices.
+All four full demos default to the [official ZKFinger runtime](../biometric-zkfinger/README.md#debug-and-release-runtime)
+with GNU RELRO on 4 KiB. The default build skips ZKFinger on 16 KiB.
+For a separate large-page build, pass `-PzkFingerRuntime=fork16k` to each host Gradle
+command and `--zk-runtime fork16k` to the APK verifier. Place the four ARM64 files in
+`build/zkfinger10_16kb/arm64-v8a/` or set `zkFinger16kDir` to the parent of `arm64-v8a`.
+The ARMv7 files and JARs still come from the vendor. **The fork disables GNU RELRO on ARM64.**
 Missing or mismatched files fail verification without switching runtimes.
 
 ## Matching XML and Compose builds

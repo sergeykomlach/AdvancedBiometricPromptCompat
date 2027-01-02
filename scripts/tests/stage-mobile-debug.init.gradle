@@ -63,6 +63,8 @@ gradle.rootProject { root ->
             change('biometric/src/release/Release.kt')
             assert fixture.sourceFingerprint(sandbox, modules, 'debug') == afterApi
             assert fixture.sourceFingerprint(sandbox, modules) != release
+            change('biometric-zkfinger/src/fork16k/res/values/zkfinger_runtime.xml')
+            assert fixture.sourceFingerprint(sandbox, modules, 'debug') != afterApi
             def afterRelease = fixture.sourceFingerprint(sandbox, modules)
             change('build.gradle')
             assert fixture.sourceFingerprint(sandbox, modules) != afterRelease

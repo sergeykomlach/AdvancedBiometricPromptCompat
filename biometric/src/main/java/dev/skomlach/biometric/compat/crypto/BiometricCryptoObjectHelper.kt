@@ -27,7 +27,7 @@ import java.util.concurrent.locks.ReentrantLock
 object BiometricCryptoObjectHelper {
     private val lock = ReentrantLock()
     private val managerInterface = HybridCryptographyManagerInterface()
-    private val biometricDelegate = managerInterface.biometricDelegate
+    private val biometricDelegate = managerInterface.biometricKeys
 
     fun deleteCrypto(name: String) {
         managerInterface.deleteKey(name)
@@ -76,16 +76,13 @@ object BiometricCryptoObjectHelper {
     internal fun prepareBiometricCryptoObject(name: String, purpose: BiometricCryptographyPurpose): BiometricCryptoObject {
         lock.lock()
         try {
-            val cipher = when (purpose.purpose) {
-                BiometricCryptographyPurpose.ENCRYPT -> biometricDelegate.biometricEncryptionCipher(name)
-                BiometricCryptographyPurpose.DECRYPT ->
-                    biometricDelegate.getInitializedCipherForDecryption(name, true, purpose.initVector)
+            return when (purpose.purpose) {
+                BiometricCryptographyPurpose.ENCRYPT -> biometricDelegate.retryInvalidatedEncryption(name) {
+                    biometricDelegate.encryptionObject(name, true)
+                }
+                BiometricCryptographyPurpose.DECRYPT -> biometricDelegate.decryptionObject(name, true, purpose.initVector)
                 else -> throw IllegalArgumentException("Unsupported cryptography purpose")
             }
-            return BiometricCryptoObject(
-                signature = null, cipher = cipher, mac = null,
-                cryptoSecurityLevel = CryptoSecurityLevel.HARDWARE_BACKED
-            )
         } catch (error: IllegalArgumentException) {
             throw error
         } catch (error: Exception) {

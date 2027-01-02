@@ -21,7 +21,6 @@ package dev.skomlach.biometric.app.utils
 
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.pm.ApplicationInfo
 import androidx.core.app.ShareCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
@@ -30,6 +29,7 @@ import androidx.lifecycle.lifecycleScope
 import dev.skomlach.biometric.app.R
 import dev.skomlach.biometric.app.devtools.LogCat as CapturedLog
 import dev.skomlach.common.logging.LogCat
+import dev.skomlach.common.network.TrustedTimeProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -38,13 +38,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.util.Locale
+import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -55,60 +53,23 @@ object MailTo {
 
     private const val ARCHIVE_DIRECTORY = "zipfiles"
     private const val ARCHIVE_PREFIX = "biometric-"
+    private const val TIMED_PREFIX = "${ARCHIVE_PREFIX}utc-"
     private const val ARCHIVE_TTL_MS = 60 * 60 * 1000L
     private val archiveCleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val credentialLog = Regex(
-        """(?i)\b(?:authorization|cookie|password|passcode|pin|(?:access|refresh|id)?[_-]?token|api[_-]?key)\b["']?\s*[:=]|\bbearer\s+"""
+        """(?i)\b(?:authorization|cookie|password|passcode|pin|(?:access|refresh|id)?[_-]?token|api[_-]?key|key[ _-]?(?:name|alias)|alias)\b["']?\s*[:=]|\bnot unlocked for key:|\bbearer\s+"""
     )
 
-    private fun zip(
-        files: List<File>,
-        entryName: String,
-        report: String,
-        destination: File,
-        checkActive: () -> Unit
-    ) {
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        val entryNames = hashSetOf(entryName)
-        ZipOutputStream(BufferedOutputStream(FileOutputStream(destination))).use { output ->
-            checkActive()
-            output.putNextEntry(ZipEntry(entryName))
-            output.write(report.toByteArray(Charsets.UTF_8))
-            output.closeEntry()
-            for ((index, file) in files.withIndex()) {
-                checkActive()
-                BufferedInputStream(FileInputStream(file)).use { input ->
-                    val name = if (entryNames.add(file.name)) file.name else "$index/${file.name}"
-                    output.putNextEntry(ZipEntry(name))
-                    var count = input.read(buffer)
-                    while (count != -1) {
-                        checkActive()
-                        output.write(buffer, 0, count)
-                        count = input.read(buffer)
-                    }
-                    output.closeEntry()
-                }
+    internal enum class Report(private val entryName: String) {
+        DEVICE("deviceapi.log"), LOGS("biometric.log");
+
+        fun writeTo(destination: OutputStream, text: String) {
+            ZipOutputStream(BufferedOutputStream(destination)).use { output ->
+                output.putNextEntry(ZipEntry(entryName).apply { time = 0L })
+                output.write(text.toByteArray(Charsets.UTF_8))
             }
         }
     }
-
-    internal fun isBiometricServiceAttachment(packageName: String, flags: Int): Boolean {
-        if (flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) return false
-        val name = packageName.lowercase(Locale.ROOT)
-        val modalities = listOf("fingerprint", "face", "iris", "biometric", "palm", "voice", "heartrate", "behavior")
-        return "lock" in name && modalities.any { it in name }
-    }
-
-    private fun findServices(context: Context): List<File> = buildSet {
-        for (pkg in context.packageManager.getInstalledPackages(0)) {
-            val info = pkg.applicationInfo ?: continue
-            if (!isBiometricServiceAttachment(pkg.packageName, info.flags)) continue
-            info.sourceDir?.let { add(File(it)) }
-            info.publicSourceDir?.let { add(File(it)) }
-            info.splitSourceDirs.orEmpty().forEach { add(File(it)) }
-            info.splitPublicSourceDirs.orEmpty().forEach { add(File(it)) }
-        }
-    }.toList()
 
     fun startMailClient(
         ctx: FragmentActivity,
@@ -116,7 +77,7 @@ object MailTo {
         subject: String,
         logData: String
     ) {
-        shareArchive(ctx, to, subject, "biometric.log", { logAttachment(logData) }) { emptyList() }
+        shareArchive(ctx, to, subject, Report.LOGS) { logAttachment(logData) }
     }
 
     internal fun logAttachment(logData: String): String {
@@ -134,21 +95,27 @@ object MailTo {
         subject: String,
         report: String
     ) {
-        shareArchive(ctx, to, subject, "deviceapi.log", { report }, ::findServices)
+        shareArchive(ctx, to, subject, Report.DEVICE) { report }
     }
 
     internal fun resumeArchiveCleanup(context: Context) {
         val appContext = context.applicationContext
         archiveCleanup.launch {
             File(appContext.cacheDir, "deviceapi.log").delete()
+            val now by lazy { TrustedTimeProvider.serverTimeMillisOrNull() }
             File(appContext.cacheDir, ARCHIVE_DIRECTORY).listFiles()?.forEach { file ->
                 if (file.isFile && file.name.startsWith(ARCHIVE_PREFIX) && file.extension == "zip") {
-                    val remaining = (ARCHIVE_TTL_MS - (System.currentTimeMillis() - file.lastModified()))
-                        .coerceIn(0L, ARCHIVE_TTL_MS)
-                    expireArchive(file, remaining)
+                    // Legacy files have a device timestamp. Never renew them after a restart.
+                    val created = if (file.name.startsWith(TIMED_PREFIX)) file.lastModified() else 0L
+                    expireArchive(file, archiveRemainingMillis(created, now))
                 }
             }
         }
+    }
+
+    internal fun archiveRemainingMillis(created: Long, now: Long?): Long {
+        if (now == null || created <= 0L || created > now) return 0L
+        return (ARCHIVE_TTL_MS - (now - created)).coerceAtLeast(0L)
     }
 
     private fun expireArchive(file: File, remaining: Long) {
@@ -162,9 +129,8 @@ object MailTo {
         ctx: FragmentActivity,
         to: String,
         subject: String,
-        entryName: String,
-        report: () -> String,
-        attachments: (Context) -> List<File>
+        type: Report,
+        report: () -> String
     ) {
         val appContext = ctx.applicationContext
         ctx.lifecycleScope.launch {
@@ -173,9 +139,14 @@ object MailTo {
             try {
                 val fileUri = withContext(Dispatchers.IO) {
                     val dir = File(appContext.cacheDir, ARCHIVE_DIRECTORY).apply { mkdirs() }
-                    val file = File.createTempFile(ARCHIVE_PREFIX, ".zip", dir)
+                    val file = File.createTempFile(TIMED_PREFIX, ".zip", dir)
                     archive = file
-                    zip(attachments(appContext), entryName, report(), file) { ensureActive() }
+                    val text = report()
+                    ensureActive()
+                    type.writeTo(FileOutputStream(file), text)
+                    if (!file.setLastModified(TrustedTimeProvider.serverTimeMillisOrNull() ?: 0L)) {
+                        throw IOException("Cannot timestamp the report")
+                    }
                     ensureActive()
                     // Preserve the original demo's authority. Each sibling app has its own provider.
                     val authority = reportAuthority(appContext.packageName)

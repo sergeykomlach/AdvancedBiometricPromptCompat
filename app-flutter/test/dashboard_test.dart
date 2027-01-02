@@ -2,10 +2,49 @@ import 'dart:async';
 
 import 'package:advanced_biometric_prompt/advanced_biometric_prompt.dart';
 import 'package:biometric_demo/main.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show Theme;
 
 void main() {
+  testWidgets('First frame precedes discovery and retry waits for a reply', (
+    tester,
+  ) async {
+    const host = MethodChannel('biometric.demo');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final phases = <SchedulerPhase>[];
+    final reply = Completer<bool>();
+    messenger.setMockMethodCallHandler(host, (call) async {
+      expect(call.method, 'state');
+      phases.add(tester.binding.schedulerPhase);
+      return phases.length == 1 ? reply.future : true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(host, null));
+
+    final dispatcher = tester.binding.platformDispatcher;
+    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+    dispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpWidget(const DemoApp());
+    expect(phases, [SchedulerPhase.postFrameCallbacks]);
+    expect(find.text('Loading…'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    final loading = find.text('Loading…');
+    expect(Theme.of(tester.element(loading)).brightness, Brightness.light);
+    dispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(Theme.of(tester.element(loading)).brightness, Brightness.dark);
+    expect(phases, hasLength(1));
+    reply.complete(false);
+    await tester.pumpAndSettle();
+    expect(find.text('Action unavailable. Try again.'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(phases, hasLength(2));
+    // Acknowledgement without a render must not strand the user.
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
   testWidgets(
     'Discovered request, cancellation and native crypto stay separate',
     (tester) async {

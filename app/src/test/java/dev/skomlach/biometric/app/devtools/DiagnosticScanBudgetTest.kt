@@ -9,6 +9,53 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DiagnosticScanBudgetTest {
+    @get:org.junit.Rule val temp = org.junit.rules.TemporaryFolder()
+
+    @Test fun onlyFrameworkFilesWithinTheDepthBudgetAreReportedWithoutTheirPaths() {
+        val root = temp.newFolder("framework").canonicalFile
+        root.resolve("vendor").mkdir()
+        root.resolve("vendor/recognition.jar").createNewFile()
+        root.resolve("vendor/private.txt").createNewFile()
+        root.resolve("one/two/three").mkdirs()
+        root.resolve("one/two/three/private.apk").createNewFile()
+        val scan = DiagnosticScan({}, { false })
+        val text = checkNotNull(scan.collect(mapOf("system" to root)) { _, label ->
+            scan.append(label, "android.hardware.face.Face")
+        })
+        assertTrue(text.contains("system / recognition.jar"))
+        assertFalse(text.contains("private"))
+        assertFalse(text.contains(root.path))
+        assertTrue(text.contains("incomplete"))
+    }
+
+    @Test fun escapingSymlinksAreSkipped() {
+        val root = temp.newFolder("framework").canonicalFile
+        val outside = temp.newFile("outside.jar")
+        try {
+            java.nio.file.Files.createSymbolicLink(root.resolve("alias.jar").toPath(), outside.toPath())
+        } catch (error: java.nio.file.FileSystemException) {
+            org.junit.Assume.assumeNoException("Host cannot create symbolic links", error)
+        }
+        val result = DiagnosticScan({}, { false }).collect(mapOf("system" to root)) { _, _ ->
+            org.junit.Assert.fail("Link escaped the framework root")
+        }
+        org.junit.Assert.assertNull(result)
+    }
+
+    @Test fun expirationAndOutputCapRemainBoundedAndCancellationPropagates() {
+        val roots = mapOf("vendor" to temp.newFile("framework.jar").canonicalFile)
+        val scan = DiagnosticScan({}, { false })
+        val text = checkNotNull(scan.collect(roots) { _, label ->
+            repeat(5000) { scan.append(label, "Biometric") }
+        })
+        assertTrue(text.toByteArray().size <= 32 * 1024)
+        assertTrue(text.contains("incomplete"))
+        assertTrue(DiagnosticScan({}, { true }).collect(roots)!!.contains("incomplete"))
+        assertThrows(CancellationException::class.java) {
+            DiagnosticScan({ throw CancellationException() }, { false }).collect(roots)
+        }
+    }
+
     @Test fun exactFileLimitSucceedsAndArchiveAndDexShareOneBudget() {
         val budget = DiagnosticScanBudget(8)
         val output = ByteArrayOutputStream()

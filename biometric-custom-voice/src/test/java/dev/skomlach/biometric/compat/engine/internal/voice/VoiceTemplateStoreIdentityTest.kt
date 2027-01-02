@@ -9,6 +9,23 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class VoiceTemplateStoreIdentityTest {
+    @Test fun onlyExactStorageIdsCanMergeOrDeleteProfiles() {
+        val writer = VoiceTemplateStore({ memoryPreferences() }, Engine())
+        val names = listOf("a b", "a:b", "підпис", "a".repeat(80) + "x", "a".repeat(80) + "y")
+        val ids = names.map { writer.save(it, null, embedding(1f, 0f)) }
+        assertEquals(names.size, ids.distinct().size)
+        writer.save("a_b", null, embedding(1f, 0f))
+        (names + listOf("", " ")).forEach { name ->
+            writer.remove(name)
+            assertThrows(IllegalArgumentException::class.java) { writer.removeExact(name) }
+        }
+        assertEquals((ids + "a_b").toSet(), writer.templateNames().toSet())
+        writer.removeExact(ids.first())
+        assertEquals((ids.drop(1) + "a_b").toSet(), writer.templateNames().toSet())
+        writer.removeAll()
+        assertTrue(writer.templateNames().isEmpty())
+    }
+
     @Test fun retainsTheProviderStorageNamespace() {
         assertEquals("voice_templates", VOICE_TEMPLATE_STORAGE_NAME)
     }
@@ -218,6 +235,7 @@ class VoiceTemplateStoreIdentityTest {
         assertFalse(writer.isAlive)
         assertTrue(errors.toString(), errors.isEmpty())
         assertEquals(emptyList<VoiceTemplate>(), loaded)
+        assertEquals(2, readerStore.templateNames().size)
         assertArrayEquals(embedding(0f, 1f),
             readerStore.loadTemplates("voice-consensus-v2:model-b").single().embedding, 0.0001f)
     }

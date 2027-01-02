@@ -37,6 +37,15 @@
   a direct caller omits the cancellation signal. Test that a late callback
   cannot stop a replacement request.
 
+## Time and expiry
+
+- Use `TrustedTimeProvider` for UTC and short-lived permissions. Never use
+  the device calendar as a server sample. Recheck expiry at consumption,
+  including after sleep and reattachment. Cover first use offline and clock
+  corrections in both directions. Keep lockouts and replay windows monotonic
+  so a server correction cannot release them early. Match sensor and input
+  timestamps to their Android clock domain.
+
 ## Biometric retries and input
 
 - Forward attempt failures and system errors through each intermediate prompt
@@ -80,6 +89,10 @@
 - Include compile-only OEM stubs and variant sources when validating staged
   mobile artifacts. Check model assets and all required JNI libraries per APK ABI.
   Keep sdkAbsent and sherpaOnly isolated under both mobile demo profiles.
+- Default to the official ZKFinger runtime for 4 KiB. Keep the pinned 16 KiB
+  fork opt-in while it lacks GNU RELRO. When changing packaging, switch back
+  to official without cleaning and check both the JNI hashes and the merged
+  large-page flag. Gate all vendor entry points, including cleanup.
 
 ## Protected biometric profiles
 
@@ -99,6 +112,9 @@
 - Before requesting another Behavior enrollment sample, check that the
   retained pair can start a new triple. Test a consistent triple whose
   final pair is inconsistent on its own.
+- Keep display names separate from profile IDs. For direct provider APIs,
+  test names that previously normalized to the same ID and exact removal
+  using the returned ID. A malformed target must never become a bulk reset.
 - For account-scoped removal by exact tag, read only the selected value
   and verify its owner before deletion. Test an unreadable neighboring
   value separately from an unreadable target and a different owner.

@@ -19,6 +19,7 @@ def fixture = new GroovyClassLoader(getClass().classLoader).parseClass(
 
 apply from: rootProject.file('../../../biometric-zkfinger/runtime.gradle')
 def zkRuntime = registerZkFingerRuntime(rootProject.file('../../..'), zkDirectory)
+def zkPageSize = zkRuntime.mode == 'official' ? 4096 : 16384
 
 android {
     namespace 'dev.skomlach.biometric.mavenconsumer'
@@ -68,6 +69,7 @@ android {
     }
     sourceSets.sdkPresent.assets.srcDir new File(sherpaDirectory, 'assets')
     sourceSets.sdkPresent.jniLibs.srcDir zkRuntime.output.map { it.dir('jniLibs') }
+    sourceSets.sdkPresent.res.srcDir zkRuntime.output.map { it.dir('res') }
     packaging.jniLibs.keepDebugSymbols += zkRuntime.names.collect { "**/$it".toString() }
 }
 
@@ -126,6 +128,7 @@ if (providers.gradleProperty('zkFinger16kRuntime').isPresent()) {
     }
     android.sourceSets.zkFork.java.srcDir 'src/coreProbe/java'
     android.sourceSets.zkFork.jniLibs.srcDir jniDir
+    android.sourceSets.zkFork.res.srcDir rootProject.file('../../../biometric-zkfinger/src/fork16k/res')
     dependencies.add('zkForkImplementation', "dev.skomlach:biometric-ktx:$libraryVersion")
     dependencies.add('zkForkImplementation', "dev.skomlach:biometric-zkfinger:$libraryVersion")
     dependencies.add('zkForkImplementation', files(forkJars))
@@ -165,7 +168,7 @@ if (providers.gradleProperty('zkFinger16kRuntime').isPresent()) {
                     sdkInputs.putAll(zkJars.collectEntries { [(it.name): it] })
                     def nativeFiles = fixture.zkNativeInputs(zkRuntime.output.get().asFile)
                     nativeFiles.groupBy { path, file -> zkRuntime.pins[path] }.each { pinFile, inputs ->
-                        sdkHashes.putAll(fixture.verifySdkInputs(inputs, null, pinFile))
+                        sdkHashes.putAll(fixture.verifySdkInputs(inputs, null, pinFile, zkPageSize))
                     }
                 }
                 sdkHashes.putAll(fixture.verifySdkInputs(sdkInputs, sherpaModel, sdkChecksums))
@@ -195,7 +198,9 @@ if (providers.gradleProperty('zkFinger16kRuntime').isPresent()) {
                 assert modules.every { it.version == libraryVersion }
                 def type = buildType.toLowerCase(Locale.ROOT)
                 def apk = layout.buildDirectory.file("outputs/apk/$flavor/$type/app-$flavor-${type}.apk").get().asFile
-                def apkHash = fixture.verifySdkPayload(apk, sherpa, zk, sdkHashes['assets/sherpa-onnx/speaker-embedding.onnx'], sdkHashes)
+                def apkHash = fixture.verifySdkPayload(apk, sherpa, zk,
+                        sdkHashes['assets/sherpa-onnx/speaker-embedding.onnx'], sdkHashes, zkPageSize)
+                if (zk) logger.lifecycle("Verified ZKFinger ${zkRuntime.mode} for ${zkPageSize} byte pages")
                 new ZipFile(apk).withCloseable { archive ->
                     fixture.verifySoterLicense(archive)
                     if (expected.contains('biometric-custom-face-tf')) {

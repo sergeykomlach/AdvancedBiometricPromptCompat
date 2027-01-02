@@ -17,11 +17,11 @@ import java.util.concurrent.atomic.AtomicReference
 /** Advisory timings only. Package lookup and cache I/O never run on a capture or inference thread. */
 internal class FaceTfAutoStore(
     private val io: Executor,
-    private val clock: () -> Long,
+    private val clock: () -> Long?,
     resolve: () -> Pair<File, String>
 ) {
     constructor(context: Context, config: EffectiveTensorFlowFaceConfig) : this(
-        cacheIo, TrustedTimeProvider::nowMillis, {
+        cacheIo, TrustedTimeProvider::serverTimeMillisOrNull, {
             val app = context.applicationContext
             // Updating the host APK also replaces the bundled models, LiteRT and native libraries.
             @Suppress("DEPRECATION")
@@ -72,7 +72,7 @@ internal class FaceTfAutoStore(
             if (current.get() !== values) return@enqueue
             try {
                 val body = ByteBuffer.allocate((1 + values.size) * Long.SIZE_BYTES)
-                body.putLong(clock())
+                body.putLong(clock() ?: return@enqueue)
                 for (value in values) body.putLong(value)
                 val temp = File.createTempFile("facetf-auto-", ".tmp", file.parentFile)
                 try {
@@ -99,7 +99,7 @@ internal class FaceTfAutoStore(
         }
         val body = ByteBuffer.wrap(bytes)
         val savedAt = body.long
-        val now = clock()
+        val now = clock() ?: return null
         if (savedAt !in (now - TimeUnit.DAYS.toMillis(7))..now) return null
         return LongArray(body.remaining() / Long.SIZE_BYTES) { body.long }
     }

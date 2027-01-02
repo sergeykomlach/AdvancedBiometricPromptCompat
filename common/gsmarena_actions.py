@@ -1,10 +1,12 @@
 """Run a bounded GSMArena refresh on Actions or import its latest complete catalogue."""
 import argparse
+import contextlib
 import gzip
 import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import time
 import zipfile
@@ -174,14 +176,56 @@ def latest(worker):
     return unpack(download(newest["id"], token), newest["workflow_run"]["id"], newest["name"])
 
 
+def transfer_bytes(bundle):
+    if bundle is None:
+        return b""
+    kind, state, payload = bundle
+    if len(payload) > MAX_BUNDLE:
+        raise ScrapeError("Oversized worker payload")
+    return json.dumps([kind, state]).encode() + b"\n" + payload
+
+
+def read_transfer(data):
+    if not data:
+        return None
+    header, payload = data.split(b"\n", 1)
+    kind, state = json.loads(header)
+    if kind not in (PROGRESS, RESULT) or not isinstance(state, dict) or len(payload) > MAX_BUNDLE:
+        raise ScrapeError("Invalid worker payload")
+    return kind, state, payload
+
+
+def isolated_refresh(previous, manual):
+    # The scraper needs neither the artifact key nor GitHub credentials or runner command files.
+    # Use the same pinned interpreter and communicate only the checkpoint over pipes.
+    process = subprocess.run(
+        [sys.executable, "-E", "-s", "-B", "-u", str(Path(__file__).resolve()), "scrape"],
+        input=transfer_bytes(previous), stdout=subprocess.PIPE,
+        env={"GSMARENA_SPECS_ONLY": "1", "GSMARENA_MANUAL": "1" if manual else "0"},
+    )
+    if process.returncode:
+        raise ScrapeError("Isolated refresh failed")
+    return read_transfer(process.stdout)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("download", "worker"))
+    parser.add_argument("command", choices=("download", "worker", "scrape"))
     parser.add_argument("--asset-max-bytes", type=int, default=MAX_ASSET)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     worker = args.command == "worker"
     try:
+        if args.command == "scrape":
+            if os.environ.get("GSMARENA_SPECS_ONLY") != "1" or any(
+                key in os.environ for key in ("GSMARENA_ARTIFACT_KEY", "GH_TOKEN", "GITHUB_TOKEN")
+            ):
+                raise ScrapeError("Expected an isolated scraper environment")
+            previous = read_transfer(sys.stdin.buffer.read(MAX_BUNDLE + 65536))
+            with contextlib.redirect_stdout(sys.stderr):
+                result = refresh(root, previous, os.environ["GSMARENA_MANUAL"] == "1")
+            sys.stdout.buffer.write(transfer_bytes(result))
+            return 0
         Fernet(os.environ["GSMARENA_ARTIFACT_KEY"])  # Validate before making a request.
         if worker and (os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_REF") != "refs/heads/main"):
             raise ScrapeError("Run worker only on the main Actions runner")
@@ -193,8 +237,7 @@ def main():
                 raise ScrapeError("No completed GSMArena artifact available")
             install(root, previous, args.asset_max_bytes)
             return 0
-        os.environ["GSMARENA_SPECS_ONLY"] = "1"
-        bundle = refresh(root, previous, os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch")
+        bundle = isolated_refresh(previous, os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch")
         if bundle:
             destination = Path(os.environ["RUNNER_TEMP"]) / "bundle.bin"
             destination.write_bytes(pack(bundle, int(os.environ["GITHUB_RUN_ID"])))

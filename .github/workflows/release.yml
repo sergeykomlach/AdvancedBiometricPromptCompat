@@ -1,0 +1,204 @@
+name: Publish libraries
+run-name: "${{ inputs.target || 'flutter' }} · ${{ inputs.confirm || github.ref_name }} · ${{ github.sha }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Check packages, validate Maven, check Central or request one release
+        type: choice
+        options: [check, maven-check, verify-central, maven, npm]
+        default: check
+        required: true
+      confirm:
+        description: Exact version for publication (Android for Maven, package version for npm)
+        type: string
+      rights:
+        description: I confirm redistribution rights for this Maven version including GSMArena and Huawei
+        type: boolean
+        default: false
+  push:
+    tags: ['flutter-v*']
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.4'
+
+jobs:
+  preflight:
+    if: >-
+      github.repository == 'sergeykomlach/AdvancedBiometricPromptCompat' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'push' && github.event.created && !github.event.deleted))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      target: ${{ steps.plan.outputs.target }}
+      android: ${{ steps.plan.outputs.android }}
+      mobile: ${{ steps.plan.outputs.mobile }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Match request to the checked-in versions
+        id: plan
+        env:
+          TARGET: ${{ inputs.target }}
+          CONFIRM: ${{ inputs.confirm }}
+          RIGHTS: ${{ inputs.rights }}
+        run: |
+          python3 -B scripts/tests/test_release.py
+          python3 -B scripts/sync-mobile-bindings.py --check
+          python3 -B scripts/release.py plan
+      - name: Verify public dependencies and unused plugin version
+        if: contains(fromJSON('["verify-central", "npm", "flutter"]'), steps.plan.outputs.target)
+        env:
+          TARGET: ${{ steps.plan.outputs.target }}
+        run: python3 -B scripts/release.py "$TARGET"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Inspect the npm package
+        working-directory: bindings/react-native
+        run: npm pack --dry-run --ignore-scripts
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: false
+      - name: Test and inspect the Flutter plugin
+        working-directory: bindings/flutter
+        run: |
+          flutter pub get
+          flutter test --no-pub test/bridge_test.dart test/selectors_test.dart test/typed_test.dart
+          flutter analyze --no-pub lib test example/lib
+          dart pub publish --dry-run
+
+  maven:
+    needs: preflight
+    if: needs.preflight.outputs.target == 'maven' || needs.preflight.outputs.target == 'maven-check'
+    environment: maven-central
+    concurrency:
+      group: sonatype-dev-skomlach
+      cancel-in-progress: false
+    runs-on: [self-hosted, linux, biometric-release]
+    timeout-minutes: 150
+    env:
+      ANDROID_VERSION: ${{ needs.preflight.outputs.android }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check approved commit and current main
+        env:
+          APPROVED_SHA: ${{ vars.APPROVED_SHA }}
+        run: python3 -B scripts/release.py approved
+      - name: Stage unsigned libraries and verify 12 independent consumers
+        id: stage
+        run: bash scripts/stage-release.sh
+      - name: Check Central before requesting any uploads
+        env:
+          APPROVED_SHA: ${{ vars.APPROVED_SHA }}
+        if: needs.preflight.outputs.target == 'maven'
+        run: |
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          python3 -B scripts/release.py before-maven
+          python3 -B scripts/release.py approved
+      - name: Sign and transfer the verified candidate once
+        if: needs.preflight.outputs.target == 'maven'
+        env:
+          CANDIDATE: ${{ steps.stage.outputs.candidate }}
+          SIGNING_KEY_ID: ${{ secrets.SIGNING_KEY_ID }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          OSSRTOKEN_USERNAME: ${{ secrets.OSSRTOKEN_USERNAME }}
+          OSSRTOKEN_PASSWORD: ${{ secrets.OSSRTOKEN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/abpc-key.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "${SIGNING_KEY_BASE64:?}" | base64 --decode > "$key"
+          unset SIGNING_KEY_BASE64
+          test -s "$key"
+          export SIGNING_SECRET_KEY_RING_FILE="$key"
+          bash gradlew :publishRelease "-PreleaseCandidateRepository=$CANDIDATE" \
+            --no-configure-on-demand --no-parallel --max-workers=3 --console=plain
+      - name: Verify SHA-256 of all public Maven files
+        if: needs.preflight.outputs.target == 'maven'
+        env:
+          CANDIDATE: ${{ steps.stage.outputs.candidate }}
+        run: python3 -B scripts/release.py after-maven "$CANDIDATE"
+
+  npm:
+    needs: preflight
+    if: needs.preflight.outputs.target == 'npm'
+    environment: npm
+    concurrency: publish-react-native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check approved commit and current main
+        env:
+          APPROVED_SHA: ${{ vars.APPROVED_SHA }}
+        run: python3 -B scripts/release.py approved
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Publish React Native via npm trusted publishing
+        working-directory: bindings/react-native
+        env:
+          VERSION: ${{ needs.preflight.outputs.mobile }}
+        run: |
+          tag=latest
+          if [[ "$VERSION" == *-* ]]; then tag=next; fi
+          npm publish --registry=https://registry.npmjs.org --tag "$tag" --access public --ignore-scripts
+
+  flutter:
+    needs: preflight
+    if: needs.preflight.outputs.target == 'flutter'
+    environment: pub-dev
+    concurrency: publish-flutter
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check approved commit and current main
+        env:
+          APPROVED_SHA: ${{ vars.APPROVED_SHA }}
+        run: python3 -B scripts/release.py approved
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: false
+      - name: Resolve Flutter dependencies and identify its Dart SDK
+        id: sdk
+        working-directory: bindings/flutter
+        run: |
+          flutter pub get
+          version=$(cat "$FLUTTER_ROOT/bin/cache/dart-sdk/version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "dart=$version" >> "$GITHUB_OUTPUT"
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1
+        with:
+          sdk: ${{ steps.sdk.outputs.dart }}
+          cache: false
+      - name: Publish the tag-matched Flutter plugin
+        working-directory: bindings/flutter
+        run: dart pub publish --force

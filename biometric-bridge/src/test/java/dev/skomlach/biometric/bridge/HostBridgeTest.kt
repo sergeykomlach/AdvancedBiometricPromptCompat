@@ -27,6 +27,28 @@ class HostBridgeTest {
         }
     }
 
+    @Test fun invalidPhraseCannotConsumeTheHostGrant() {
+        val owner = Robolectric.buildActivity(SecureHost::class.java).setup()
+        val bridge = BiometricBridge()
+        val host = owner.get()
+        val replies = mutableListOf<Any>()
+        try {
+            host.grant = true
+            for (method in listOf("setupAuthorized", "setup")) {
+                bridge.call(host, method, mapOf("type" to "BIOMETRIC_FACE", "voicePhrase" to "x".repeat(257))) {
+                    replies += it.getValue("status")
+                }
+            }
+            assertEquals(List(2) { "invalidRequest" }, replies)
+            assertTrue(host.grant)
+            assertNull(shadowOf(host).nextStartedActivity)
+            BridgeRequest.parse(mapOf("voicePhrase" to " " + "x".repeat(256)))
+        } finally {
+            bridge.close()
+            owner.pause().stop().destroy()
+        }
+    }
+
     @Test fun pausedHostPreservesItsGrantAndRechecksAfterAuthorization() {
         val owner = Robolectric.buildActivity(SecureHost::class.java).setup()
         val bridge = BiometricBridge()
@@ -144,6 +166,36 @@ class HostBridgeTest {
         pending.detach()
         pending.resumeDelivery(owner)
         assertEquals(listOf("success", "canceled", "canceled", "canceled", "canceled"), replies)
+    }
+
+    @Test fun configurationChangeKeepsTheRequestUntilItsOwnerReturnsOrCancels() {
+        val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val other = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val bridge = BiometricBridge()
+        val replies = mutableListOf<Any>()
+        fun call(method: String) = bridge.call(owner.get(), method, emptyMap<String, Any>()) {
+            replies += it.getValue("status")
+        }
+        try {
+            call("authenticate")
+            bridge.detachForConfigurationChange()
+            owner.recreate()
+            bridge.reattach(owner.get())
+            assertTrue(replies.isEmpty())
+            call("authenticate")
+            assertEquals(listOf("busy"), replies)
+            call("cancel")
+            assertEquals(listOf("busy", "canceled", "canceled"), replies)
+
+            call("authenticate")
+            bridge.detachForConfigurationChange()
+            bridge.reattach(other.get())
+            assertEquals(listOf("busy", "canceled", "canceled", "canceled"), replies)
+        } finally {
+            bridge.close()
+            owner.pause().stop().destroy()
+            other.pause().stop().destroy()
+        }
     }
 
     @Test fun detachmentReleasesOnlyOwnPendingHandoffAndNoSamplesCrossIntent() {

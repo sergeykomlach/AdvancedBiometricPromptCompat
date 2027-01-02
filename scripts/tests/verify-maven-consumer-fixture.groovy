@@ -114,14 +114,16 @@ try {
     }
     def aligned = arm64(0x4000, 0x4290)
     def sharedPage = arm64(0x3000, 0x3290)
-    def verifyZk = { byte[] bytes ->
+    def verifyZk = { byte[] bytes, int pageSize = 16384 ->
         zkInputs.each { name, file -> if (name.contains('/arm64-v8a/')) file.bytes = bytes }
         def zkPins = artifact(zkInputs.collect { name, file ->
             "$name=" + MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex()
         }.join('\n'))
-        fixture.verifySdkInputs(zkInputs, null, zkPins)
+        fixture.verifySdkInputs(zkInputs, null, zkPins, pageSize)
     }
     requireFailure('GNU_RELRO ends at 0x23000') { verifyZk(sharedPage) }
+    verifyZk(sharedPage, 4096)
+    requireFailure('GNU_RELRO ends') { verifyZk(arm64(0x2fff, 0x3290), 4096) }
     def spanning = arm64(0x4000, 0x3290)
     ByteBuffer.wrap(spanning).order(ByteOrder.LITTLE_ENDIAN).putLong(80, 0x1f000)
     requireFailure('GNU_RELRO ends at 0x23000') { verifyZk(spanning) }
@@ -130,6 +132,7 @@ try {
     def noRelro = arm64(0x3000, 0x3290)
     ByteBuffer.wrap(noRelro).order(ByteOrder.LITTLE_ENDIAN).putInt(64, 0)
     verifyZk(noRelro)
+    requireFailure('Official runtime requires GNU_RELRO') { verifyZk(noRelro, 4096) }
     def readOnly = arm64(0x3000, 0x3290)
     ByteBuffer.wrap(readOnly).order(ByteOrder.LITTLE_ENDIAN).putInt(124, 4)
     verifyZk(readOnly)
@@ -217,6 +220,10 @@ try {
     }
     requireFailure('lib/arm64-v8a/libzksensorcore.so') {
         fixture.verifySdkPayload(archive(both, 'embedding model', sharedPage), true, true, modelHash)
+    }
+    fixture.verifySdkPayload(archive(both, 'embedding model', sharedPage), true, true, modelHash, null, 4096)
+    requireFailure('Official runtime requires GNU_RELRO') {
+        fixture.verifySdkPayload(archive(both, 'embedding model', noRelro), true, true, modelHash, null, 4096)
     }
     // A truncated compressed stream can end before e_phoff even when its ZIP size looks valid.
     def shortElf = Arrays.copyOf(aligned, 70)

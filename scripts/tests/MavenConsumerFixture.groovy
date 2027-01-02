@@ -14,21 +14,13 @@ import java.util.zip.ZipFile
 /** Contracts shared by the unsigned stage and the independent Maven consumers. */
 class MavenConsumerFixture {
     static final String GROUP = 'dev.skomlach'
-    static final Map<String, List<String>> DEPENDENCIES = [
-            'common': [], 'biometric-api': [], 'biometric': ['common'], 'biometric-ktx': ['biometric'],
-            'biometric-compose': ['biometric-ktx'], 'biometric-bridge': ['biometric-ktx'],
-            'biometric-custom-face-tf': ['common', 'biometric'],
-            'biometric-custom-voice': ['common', 'biometric'],
-            'biometric-custom-behavior': ['common', 'biometric'],
-            'biometric-sherpa-onnx': ['common', 'biometric'],
-            'biometric-zkfinger': ['common', 'biometric']
-    ].asImmutable()
-    static final Set<String> ALL_MODULES = DEPENDENCIES.keySet()
-    private static final List<String> ARTIFACT_SUFFIXES = ['.pom', '.aar', '-sources.jar', '-javadoc.jar']
-    private static final String MANIFEST = 'candidate-integrity.json'
     // GroovyClassLoader.parseClass(File) records the fixture file as its code source.
     private static final Map PAYLOAD = new JsonSlurper().parse(new File(
             new File(MavenConsumerFixture.protectionDomain.codeSource.location.toURI()).parentFile, 'mobile-payload.json'))
+    static final Map<String, List<String>> DEPENDENCIES = PAYLOAD.mavenDependencies.asImmutable()
+    static final Set<String> ALL_MODULES = DEPENDENCIES.keySet()
+    private static final List<String> ARTIFACT_SUFFIXES = ['.pom', '.aar', '-sources.jar', '-javadoc.jar']
+    private static final String MANIFEST = 'candidate-integrity.json'
     private static final String SHERPA_MODEL = PAYLOAD.sherpaModel
     private static final String FACE_TF_ASSETS = PAYLOAD.faceDir
     private static final Map<String, String> FACE_TF_HASHES = PAYLOAD.faceAssets
@@ -43,11 +35,10 @@ class MavenConsumerFixture {
     private static final List<String> SHERPA_ABIS = ARM_ABIS + PAYLOAD.additionalSherpaAbis
     private static final List<String> SHERPA_LIBS = PAYLOAD.sherpa
     private static final List<String> ZK_LIBS = PAYLOAD.zkfinger
-    private static final int ELF_PAGE_SHIFT = 14
-    private static final int ELF_PAGE_SIZE = 1 << ELF_PAGE_SHIFT
     private static final List<String> BUILD_INPUTS = ['.gitattributes', 'build.gradle', 'settings.gradle', 'gradle.properties', 'gradle',
             'gradlew', 'gradlew.bat', 'scripts/vendor-sdks.gradle', 'biometric-zkfinger/runtime.gradle',
-            'biometric-zkfinger/zkfinger10_16kb.properties', 'scripts/vendor-sdk-checksums.properties',
+            'biometric-zkfinger/zkfinger10_16kb.properties', 'biometric-zkfinger/src/fork16k/res',
+            'scripts/vendor-sdk-checksums.properties',
             'scripts/publish-mavencentral.gradle', 'scripts/publish-release.gradle', 'docs/publishing/JAVADOC-README.md']
 
     static String sourceFingerprint(File checkout, Set<String> modules, String variant = 'release') {
@@ -302,7 +293,8 @@ class MavenConsumerFixture {
         }
     }
 
-    static Map<String, String> verifySdkInputs(Map<String, File> inputs, File model, File checksums) {
+    static Map<String, String> verifySdkInputs(Map<String, File> inputs, File model, File checksums,
+                                              int pageSize = 16384) {
         def pins = new Properties()
         checksums.withInputStream { pins.load(it) }
         def hashes = inputs.collectEntries { name, file ->
@@ -315,9 +307,9 @@ class MavenConsumerFixture {
             }
             [(name): expected]
         }
-        verifyZkAlignment(inputs.keySet()) { path ->
+        verifyZkAlignment(inputs.keySet(), pageSize) { path ->
             File library = inputs[path]
-            library.withInputStream { arm64AlignmentIssue(it, library.length()) }
+            library.withInputStream { arm64AlignmentIssue(it, library.length(), pageSize) }
         }
         if (model != null) {
             if (!model.isFile()) throw new IllegalStateException("Missing Sherpa model: $model")
@@ -333,7 +325,8 @@ class MavenConsumerFixture {
         return paths.collectEntries { path -> [("jniLibs/$path".toString()): new File(nativeDirectory, path)] }
     }
 
-    static String verifySdkPayload(File apk, boolean sherpa, boolean zk, String modelHash, Map sdkHashes = null) {
+    static String verifySdkPayload(File apk, boolean sherpa, boolean zk, String modelHash, Map sdkHashes = null,
+                                   int pageSize = 16384) {
         Set<String> expected = [] as Set
         if (sherpa) {
             expected.add("assets/$SHERPA_MODEL".toString())
@@ -369,9 +362,9 @@ class MavenConsumerFixture {
                     }
                 }
             }
-            verifyZkAlignment(actual) { path ->
+            verifyZkAlignment(actual, pageSize) { path ->
                 def entry = zip.getEntry(path)
-                zip.getInputStream(entry).withCloseable { arm64AlignmentIssue(it, entry.size) }
+                zip.getInputStream(entry).withCloseable { arm64AlignmentIssue(it, entry.size, pageSize) }
             }
             if (sherpa) {
                 def entry = zip.getEntry("assets/$SHERPA_MODEL")
@@ -383,7 +376,8 @@ class MavenConsumerFixture {
         return sha256(apk)
     }
 
-    private static void verifyZkAlignment(Collection<String> paths, Closure<String> inspect) {
+    private static void verifyZkAlignment(Collection<String> paths, int pageSize, Closure<String> inspect) {
+        if (!(pageSize in [4096, 16384])) throw new IllegalArgumentException("Unsupported page size: $pageSize")
         def failures = []
         paths.each { path ->
             if (path.contains('/arm64-v8a/') && path.substring(path.lastIndexOf('/') + 1) in ZK_LIBS) {
@@ -398,13 +392,14 @@ class MavenConsumerFixture {
             }
         }
         if (failures) {
-            throw new IllegalStateException('Selected ZKFinger libraries are incompatible with 16 KB pages.\n' +
+            throw new IllegalStateException("Selected ZKFinger libraries are incompatible with ${pageSize >> 10} KB pages.\n" +
                     failures.sort().join('\n'))
         }
     }
 
     // Read only the ELF64 header and program headers, including for compressed APK entries.
-    private static String arm64AlignmentIssue(InputStream input, long size) {
+    private static String arm64AlignmentIssue(InputStream input, long size, int pageSize) {
+        final int shift = Integer.numberOfTrailingZeros(pageSize)
         final int headerSize = 64
         final int entrySize = 56
         final int ptLoad = 1
@@ -445,12 +440,12 @@ class MavenConsumerFixture {
                 continue
             }
             long alignment = headers.getLong(pos + 48)
-            if (alignment < ELF_PAGE_SIZE || Long.bitCount(alignment) != 1 || fileOffset % alignment != start % alignment) {
-                return 'Invalid PT_LOAD alignment for 16 KB pages'
+            if (alignment < pageSize || Long.bitCount(alignment) != 1 || fileOffset % alignment != start % alignment) {
+                return "Invalid PT_LOAD alignment for ${pageSize >> 10} KB pages"
             }
             if (memorySize == 0) continue
             def load = [start: start, end: end,
-                        firstPage: start >>> ELF_PAGE_SHIFT, lastPage: (end - 1) >>> ELF_PAGE_SHIFT,
+                        firstPage: start >>> shift, lastPage: (end - 1) >>> shift,
                         flags: headers.getInt(pos + 4) & permissionsMask,
                         fileBias: fileOffset - start, hasBss: fileSize < memorySize]
             // Bionic remaps the whole page, replacing both its permissions and any zero-filled tail.
@@ -459,34 +454,36 @@ class MavenConsumerFixture {
                 if (start < previous.end) return 'Overlapping or unordered PT_LOAD segments'
                 if (previous.lastPage == load.firstPage &&
                         (previous.hasBss || previous.flags != load.flags || previous.fileBias != load.fileBias)) {
-                    return 'Conflicting PT_LOAD mappings on a 16 KB page'
+                    return "Conflicting PT_LOAD mappings on a ${pageSize >> 10} KB page"
                 }
             }
             loads.add(load)
         }
         if (!loads) return 'Missing PT_LOAD'
-        return relroAlignmentIssue(loads, relros)
+        if (pageSize == 4096 && !relros) return 'Official runtime requires GNU_RELRO'
+        return relroAlignmentIssue(loads, relros, pageSize)
     }
 
     // Bionic protects whole pages. Check both edges, including pages shared with another LOAD.
-    private static String relroAlignmentIssue(List<Map> loads, List<Map> relros) {
+    private static String relroAlignmentIssue(List<Map> loads, List<Map> relros, int pageSize) {
+        final int shift = Integer.numberOfTrailingZeros(pageSize)
         final int pfWrite = 2
         for (def relro : relros) {
-            long firstPage = relro.start >>> ELF_PAGE_SHIFT
-            long lastPage = (relro.end - 1) >>> ELF_PAGE_SHIFT
+            long firstPage = relro.start >>> shift
+            long lastPage = (relro.end - 1) >>> shift
             long nextPage = firstPage
             for (def load : loads) {
                 if (load.lastPage < firstPage || load.firstPage > lastPage) continue
                 if (load.firstPage <= nextPage) nextPage = load.lastPage + 1
                 if ((load.flags & pfWrite) == 0) continue
-                if (relro.start % ELF_PAGE_SIZE != 0 && load.start < relro.start) {
+                if (relro.start % pageSize != 0 && load.start < relro.start) {
                     return "GNU_RELRO starts at 0x${Long.toHexString(relro.start)} after writable data on the same page"
                 }
-                if (relro.end % ELF_PAGE_SIZE != 0 && relro.end < load.end) {
+                if (relro.end % pageSize != 0 && relro.end < load.end) {
                     return "GNU_RELRO ends at 0x${Long.toHexString(relro.end)} before writable data on the same page"
                 }
             }
-            if (nextPage <= lastPage) return 'GNU_RELRO covers an unmapped 16 KB page'
+            if (nextPage <= lastPage) return "GNU_RELRO covers an unmapped ${pageSize >> 10} KB page"
         }
         return null
     }

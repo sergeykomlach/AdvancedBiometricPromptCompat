@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
+import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentId
 import dev.skomlach.common.network.TrustedTimeProvider
 import android.Manifest
 import android.content.Context
@@ -146,15 +147,6 @@ class TensorFlowFaceUnlockManager(
             config = tensorFlowFaceConfig
         }
 
-        private fun sanitizeEnrollmentTag(tag: String?): String? {
-            return tag
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?.replace(Regex("[^A-Za-z0-9_.-]"), "_")
-                ?.take(MAX_ENROLLMENT_TAG_LENGTH)
-        }
-
-        private const val MAX_ENROLLMENT_TAG_LENGTH = 80
     }
 
     private val baseConfig: TensorFlowFaceConfig by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { config }
@@ -588,10 +580,13 @@ class TensorFlowFaceUnlockManager(
 
     override fun getManagers(): Set<Any> = emptySet()
 
+    fun removeExact(id: String) = remove(SoftwareEnrollmentId.removal(id))
+    fun removeAll() = remove(null)
+
     override fun remove(extra: Bundle?) {
         val name = extra?.getString(ENROLLMENT_TAG_KEY)
+        if (extra != null && name.isNullOrBlank()) return
         val enrollmentScoped = extra?.getBoolean(IS_ENROLLMENT_KEY) == true
-        if (enrollmentScoped && name.isNullOrBlank()) return
         if (enrollmentScoped && name != null && !SoftwareBiometricEnrollmentVisibility.isVisible(name)) {
             // Rollback can arrive after the next request started. An unpublished ID
             // cannot be used for login. Only its own writer needs to be stopped.
@@ -618,7 +613,7 @@ class TensorFlowFaceUnlockManager(
     }
 
     override fun getEnrollBundle(name: String?): Bundle {
-        val explicitId = sanitizeEnrollmentTag(name)
+        val explicitId = name?.takeIf { SoftwareEnrollmentId.valid(it) }
         return Bundle().apply {
             putBoolean(IS_ENROLLMENT_KEY, true)
             putString(ENROLLMENT_TAG_KEY, explicitId ?: newFaceEnrollmentId())
@@ -679,7 +674,7 @@ class TensorFlowFaceUnlockManager(
         val arguments = extra?.let(::Bundle)
         val provider = frameProvider
         val preparation = cameraPreparations.take()
-        val requestedId = sanitizeEnrollmentTag(arguments?.getString(ENROLLMENT_TAG_KEY))
+        val requestedId = arguments?.getString(ENROLLMENT_TAG_KEY)?.takeIf { SoftwareEnrollmentId.valid(it) }
         val cancelAttempt = {
             workerCallback.onAuthenticationCancelled()
             sessionOwner.release(operation)

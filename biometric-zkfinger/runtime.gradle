@@ -1,8 +1,8 @@
 import java.security.MessageDigest
 
 // Shared by the adapter's local runtime export and the independent Maven consumer.
-ext.registerZkFingerRuntime = { File checkout, File sdk, String defaultMode = 'fork16k' ->
-    def mode = providers.gradleProperty('zkFingerRuntime').getOrElse(defaultMode)
+ext.registerZkFingerRuntime = { File checkout, File sdk ->
+    def mode = providers.gradleProperty('zkFingerRuntime').getOrElse('official')
     if (!(mode in ['fork16k', 'official'])) {
         throw new GradleException('zkFingerRuntime must be fork16k or official')
     }
@@ -43,6 +43,11 @@ ext.registerZkFingerRuntime = { File checkout, File sdk, String defaultMode = 'f
     def output = layout.buildDirectory.dir('zkfinger-runtime')
     def prepare = tasks.register('prepareZkFingerRuntime', Sync) {
         dependsOn verify
+        inputs.property('zkFingerRuntime', mode)
+        // Select the large-page opt-in and the pinned JNI files in the same Sync.
+        if (mode == 'fork16k') {
+            from(new File(checkout, 'biometric-zkfinger/src/fork16k/res')) { into 'res' }
+        }
         // Sync also removes any unrelated native files added to the generated tree.
         outputs.upToDateWhen { false }
         sources.each { path, file ->
@@ -50,5 +55,5 @@ ext.registerZkFingerRuntime = { File checkout, File sdk, String defaultMode = 'f
         }
         into output
     }
-    [prepare: prepare, output: output, pins: pins, names: names]
+    [prepare: prepare, output: output, pins: pins, names: names, mode: mode]
 }

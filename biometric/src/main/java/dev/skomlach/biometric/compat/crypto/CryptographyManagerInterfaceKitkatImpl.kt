@@ -76,10 +76,7 @@ class CryptographyManagerInterfaceKitkatImpl : CryptographyManagerInterface {
             cipher.init(Cipher.ENCRYPT_MODE, unrestricted)
             return cipher
         } catch (e: Throwable) {
-            BiometricLoggerImpl.e(
-                e,
-                "KeyName=$KEY_NAME.$keyName; isUserAuthRequired=$isUserAuthRequired"
-            )
+            BiometricLoggerImpl.e("Legacy cipher initialization failed", e.javaClass.simpleName)
             throw e
         }
     }
@@ -101,10 +98,7 @@ class CryptographyManagerInterfaceKitkatImpl : CryptographyManagerInterface {
             cipher.init(Cipher.DECRYPT_MODE, key)
             return cipher
         } catch (e: Throwable) {
-            BiometricLoggerImpl.e(
-                e,
-                "KeyName=$KEY_NAME.$keyName; isUserAuthRequired=$isUserAuthRequired"
-            )
+            BiometricLoggerImpl.e("Legacy cipher initialization failed", e.javaClass.simpleName)
             throw e
         }
     }

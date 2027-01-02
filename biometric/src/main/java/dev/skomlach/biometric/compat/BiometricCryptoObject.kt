@@ -27,7 +27,7 @@ import javax.crypto.Mac
  * Biometric crypto wrapper aligned with Android's Signature/Cipher/Mac contract.
  *
  * Exactly one primitive is normally supplied by callers. [cryptoSecurityLevel]
- * describes whether the primitive is hardware-bound or app-managed.
+ * identifies the route. Only [hasVerifiedHardwareBinding] checks the key and its auth policy.
  */
 data class BiometricCryptoObject(
     val signature: Signature? = null,
@@ -35,7 +35,33 @@ data class BiometricCryptoObject(
     val mac: Mac? = null,
     val cryptoSecurityLevel: CryptoSecurityLevel = if (signature == null && cipher == null && mac == null)
         CryptoSecurityLevel.NONE else CryptoSecurityLevel.HARDWARE_BACKED
-)
+) {
+    /** Local Android Keystore evidence at initialization. This is not remote attestation.
+     * External primitives and data-class copies have no evidence. Do not reinitialize the cipher. */
+    var keyProtection: KeyProtection = KeyProtection.UNKNOWN
+        private set
+
+    var isAuthenticationHardwareEnforced: Boolean = false
+        private set
+
+    val hasVerifiedHardwareBinding: Boolean
+        get() = isAuthenticationHardwareEnforced && when (keyProtection) {
+            KeyProtection.SECURE_HARDWARE, KeyProtection.TRUSTED_ENVIRONMENT, KeyProtection.STRONGBOX -> true
+            else -> false
+        }
+
+    internal companion object {
+        @JvmSynthetic
+        fun forKeystore(cipher: Cipher, protection: KeyProtection, enforced: Boolean) =
+            BiometricCryptoObject(cipher = cipher).also {
+                it.keyProtection = protection
+                it.isAuthenticationHardwareEnforced = enforced
+            }
+    }
+}
+
+/** SECURE_HARDWARE means Android confirms hardware isolation without naming the tier. */
+enum class KeyProtection { UNKNOWN, SOFTWARE, SECURE_HARDWARE, TRUSTED_ENVIRONMENT, STRONGBOX }
 
 internal fun BiometricCryptoObject.hasSinglePrimitive(): Boolean =
     when {

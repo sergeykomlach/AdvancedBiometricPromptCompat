@@ -40,13 +40,13 @@ import javax.net.ssl.SSLException
 
 /** Reads the status and optional time headers of a public GET; no cookies, auth, redirects or pooling. */
 internal class NativeHttpsRequest(
+    private val nanoTime: () -> Long,
     private val endpoint: String,
     private val sockets: SocketFactory,
     private val dns: CancellableDns,
     private val secureSocket: (Socket, String, Int, Int) -> Socket,
     private val proxy: Proxy = Proxy.NO_PROXY,
     timeoutMillis: Long = InternetProbe.TIMEOUT_MILLIS,
-    private val nanoTime: () -> Long = System::nanoTime,
     private val proxySelector: ProxySelector? = null,
     private val deadlines: ScheduledExecutorService = requestDeadlines,
     private val collectDate: Boolean = false,
@@ -142,7 +142,7 @@ internal class NativeHttpsRequest(
                 onStatus(response)
                 serverDate = runCatching {
                     val input = tls.inputStream.buffered()
-                    readServerDate { readLine(tls, input) }
+                    readServerDate { readLine(tls, input) }?.also { remainingMillis() }
                 }.getOrNull()
             }
             return response

@@ -1,6 +1,7 @@
 package dev.skomlach.common.translate
 
 import android.os.Looper
+import dev.skomlach.common.network.TrustedTimeProvider
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.util.concurrent.ExecutionException
@@ -15,14 +16,14 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** A refresh or translation must release its caller even if the network stack is still unwinding. */
 internal class WebFetchDeadline private constructor() {
-    private val expiresAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MILLIS)
+    private val deadline = TrustedTimeProvider.deadline(TIMEOUT_MILLIS)
     private val connection = AtomicReference<HttpURLConnection?>()
     private val cancelled = AtomicBoolean(false)
 
     fun remainingMillis(): Int {
-        val remaining = expiresAt - System.nanoTime()
+        val remaining = deadline.remainingMillis()
         if (remaining <= 0 || cancelled.get()) throw SocketTimeoutException("Web request deadline exceeded")
-        return TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1).toInt()
+        return remaining.toInt()
     }
 
     fun attach(current: HttpURLConnection) {
@@ -66,7 +67,9 @@ internal class WebFetchDeadline private constructor() {
             val task = FutureTask { fetch(deadline) }
             return try {
                 pool.execute(task)
-                task.get(deadline.remainingMillis().toLong(), TimeUnit.MILLISECONDS)
+                task.get(deadline.remainingMillis().toLong(), TimeUnit.MILLISECONDS).also {
+                    deadline.remainingMillis()
+                }
             } catch (_: TimeoutException) {
                 null
             } catch (_: SocketTimeoutException) {

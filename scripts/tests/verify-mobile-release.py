@@ -7,6 +7,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from mobile_payload import PAYLOAD, supported_abis, verify_payload
+from native_relro import verify_native_protection
 
 
 def dex_definitions(data):
@@ -26,7 +27,7 @@ def dex_definitions(data):
         yield data[pos + 1:data.index(b"\x00", pos + 1)]
 
 
-def verify(name, build, vendor, model_hash, expected_abis, *, standalone=False):
+def verify(name, build, vendor, model_hash, expected_abis, *, standalone=False, zk_runtime="official"):
     outputs = build / "outputs"
     mapping = outputs / "mapping/release"
     apk = outputs / "apk/release" / ("app-compose-release.apk" if name == "compose" else "app-release.apk")
@@ -60,6 +61,8 @@ def verify(name, build, vendor, model_hash, expected_abis, *, standalone=False):
         try:
             verify_payload(archive, vendor, model_hash, expected_abis=expected_abis,
                            react_demo=name == "react" and not standalone)
+            verify_native_protection(archive, expected_abis, name == "flutter",
+                                     zk_runtime if vendor else None)
         except ValueError as error:
             raise ValueError(f"{name}: {error}") from error
     rules = (mapping / "configuration.txt").read_text(encoding="utf-8")
@@ -79,6 +82,8 @@ def verify(name, build, vendor, model_hash, expected_abis, *, standalone=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--vendor", action="store_true")
+    parser.add_argument("--zk-runtime", choices=("official", "fork16k"), default="official",
+                        help="Require the exact ZKFinger build inputs (default: official with RELRO)")
     # Match the demo and standalone build commands independently of the APK contents.
     abis = sorted(supported_abis())
     scope = parser.add_mutually_exclusive_group()
@@ -91,6 +96,10 @@ if __name__ == "__main__":
     parser.add_argument("--sherpa-model", type=Path,
                         default=Path("biometric-sherpa-onnx/vendor-sdk/assets") / PAYLOAD["sherpaModel"])
     args = parser.parse_args()
+    if args.zk_runtime == "fork16k":
+        if not args.vendor:
+            parser.error("--zk-runtime fork16k requires --vendor")
+        print("WARNING: explicitly selected ZKFinger ARM64 fork without GNU RELRO")
     model_hash = hashlib.sha256(args.sherpa_model.read_bytes()).hexdigest() if args.vendor else None
     if args.hosts:
         builds = {"flutter": args.hosts / "fl/build/app", "react": args.hosts / "package/template/android/app/build"}
@@ -100,4 +109,5 @@ if __name__ == "__main__":
     targets = {"xml": args.native_abis, "compose": args.native_abis,
                "flutter": args.flutter_abis, "react": args.react_abis}
     for client, directory in builds.items():
-        verify(client, directory, args.vendor, model_hash, targets[client], standalone=args.hosts is not None)
+        verify(client, directory, args.vendor, model_hash, targets[client],
+               standalone=args.hosts is not None, zk_runtime=args.zk_runtime)

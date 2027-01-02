@@ -3,10 +3,13 @@ package dev.skomlach.biometric.behavior.credential
 import android.os.SystemClock
 import android.widget.EditText
 import androidx.annotation.MainThread
+import dev.skomlach.common.network.TrustedDeadline
+import dev.skomlach.common.network.TrustedTimeProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * One entry, confined to the main thread. Forward accepted changes only. Do not mix a
@@ -21,12 +24,14 @@ class CredentialTypingSession internal constructor(
 ) : AutoCloseable {
     private enum class Phase { INPUT, READING, ASSESSED, CLOSED }
     private var phase = Phase.INPUT
+    // Closing even an already detached subscription revokes a queued write.
+    private val mayCommit = AtomicBoolean(true)
     private val times = LongArray(CredentialRhythm.MAX_EVENTS)
     private val holds = LongArray(times.size)
     private var count = 0
     private var invalid = false
     private var binding: CredentialFields? = null
-    private var deadline = Long.MAX_VALUE
+    private var deadline: TrustedDeadline? = null
     private var started = SystemClock.uptimeMillis()
     private var sample: DoubleArray? = null
     private var snapshot: String? = null
@@ -76,7 +81,7 @@ class CredentialTypingSession internal constructor(
             return
         }
         if (invalid) return
-        if (count == 0) deadline = guard.clock() + 30_000
+        if (count == 0) deadline = TrustedTimeProvider.deadline(30_000L)
         times[count] = time
         holds[count++] = duration
     }
@@ -93,7 +98,7 @@ class CredentialTypingSession internal constructor(
         wipe()
         invalid = false
         started = SystemClock.uptimeMillis()
-        deadline = Long.MAX_VALUE
+        deadline = null
     }
 
     private fun wipe() {
@@ -103,7 +108,7 @@ class CredentialTypingSession internal constructor(
     }
 
     private fun current(): Boolean = phase != Phase.CLOSED && guard.current(this) &&
-        phase != Phase.CLOSED && guard.clock() <= deadline
+        phase != Phase.CLOSED && deadline?.remainingMillis() != 0L
 
     /** Freeze input and return timing evidence only. The host owns all authentication decisions. */
     suspend fun finish(): CredentialAssessment {
@@ -112,7 +117,7 @@ class CredentialTypingSession internal constructor(
         val eligible = current()
         val features = if (!invalid && eligible) CredentialRhythm.features(channel, times, holds, count) else null
         wipe()
-        if (eligible) deadline = guard.clock() + 60_000
+        if (eligible) deadline = TrustedTimeProvider.deadline(60_000L)
         var complete = false
         try {
             currentCoroutineContext().ensureActive()
@@ -147,20 +152,31 @@ class CredentialTypingSession internal constructor(
             return false
         }
         val features = sample ?: return false
+        val confirmation = checkNotNull(deadline)
         val expected = snapshot
         sample = null
-        close()
+        releaseInput()
         return try {
+            // Return to the caller's main context for the host callback after any IO backlog.
+            val encoded = withContext(Dispatchers.IO) {
+                synchronized(guard.store) {
+                    if (!mayCommit.get() || guard.store.read(key) != expected) return@withContext null
+                }
+                CredentialRhythm.decode(channel, expected).add(features).encode()
+            } ?: return false
+            if (!mayCommit.get() || !guard.current(this)) return false
             withContext(Dispatchers.IO) {
                 val operation = currentCoroutineContext()
                 synchronized(guard.store) {
                     operation.ensureActive()
-                    if (guard.revoked || guard.store.read(key) != expected) false else {
-                        val updated = CredentialRhythm.decode(channel, expected).add(features)
-                        operation.ensureActive()
-                        guard.store.write(key, updated.encode())
-                        true
-                    }
+                    if (!mayCommit.get() || guard.store.read(key) != expected) return@synchronized false
+                    operation.ensureActive()
+                    // The store owns the write once this one-shot claim succeeds. forget() serializes
+                    // its erase on the same monitor. Closing never waits for IO on the main thread.
+                    if (confirmation.remainingMillis() == 0L || guard.revoked ||
+                        !mayCommit.compareAndSet(true, false)) return@synchronized false
+                    guard.store.write(key, encoded)
+                    true
                 }
             }
         } finally {
@@ -169,6 +185,11 @@ class CredentialTypingSession internal constructor(
     }
 
     override fun close() {
+        mayCommit.set(false)
+        releaseInput()
+    }
+
+    private fun releaseInput() {
         phase = Phase.CLOSED
         binding?.close()
         binding = null

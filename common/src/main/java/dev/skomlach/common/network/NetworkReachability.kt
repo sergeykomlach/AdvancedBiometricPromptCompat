@@ -82,7 +82,7 @@ internal class NetworkReachability(
     private val states: StateFlow<NetworkState>,
     private val refresh: () -> NetworkState,
     private val scope: CoroutineScope,
-    private val clockMillis: () -> Long = { SystemClock.elapsedRealtime() }
+    val clockMillis: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
     // Only in-flight work owns the client. A completed probe can capture an Activity.
     internal class Key(

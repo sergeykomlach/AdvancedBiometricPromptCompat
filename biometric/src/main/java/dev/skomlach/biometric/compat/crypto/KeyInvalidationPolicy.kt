@@ -1,7 +1,5 @@
 package dev.skomlach.biometric.compat.crypto
 
-import javax.crypto.Cipher
-
 internal enum class KeyFailure { INVALIDATED, STRONGBOX_UNAVAILABLE, OTHER }
 
 internal fun keyFailure(error: Throwable): KeyFailure {
@@ -20,10 +18,10 @@ internal fun keyFailure(error: Throwable): KeyFailure {
     return result
 }
 
-internal fun CryptographyManagerInterface.biometricEncryptionCipher(name: String): Cipher = try {
-    getInitializedCipherForEncryption(name, true)
+internal inline fun <T> CryptographyManagerInterface.retryInvalidatedEncryption(name: String, init: () -> T): T = try {
+    init()
 } catch (error: Exception) {
     if (keyFailure(error) != KeyFailure.INVALIDATED) throw error
     deleteKey(name)
-    getInitializedCipherForEncryption(name, true)
+    init()
 }

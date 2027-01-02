@@ -59,6 +59,7 @@
             android:banner="@mipmap/ic_launcher"
             android:enableOnBackInvokedCallback="true"
             android:fullBackupContent="false"
+            android:dataExtractionRules="@xml/demo_data_extraction_rules"
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:localeConfig="@xml/locales_config"

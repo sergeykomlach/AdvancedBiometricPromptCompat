@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.voice
 
+import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentId
 import dev.skomlach.common.storage.editProtected
 import dev.skomlach.common.storage.protectedKeys
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
@@ -10,7 +11,6 @@ import android.util.Base64
 import dev.skomlach.common.storage.SharedPreferenceProvider.getProtectedPreferences
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Locale
-import java.util.UUID
 import kotlin.math.sqrt
 
 private const val MAX_GMM_FRAME_SIZE = 128
@@ -108,11 +108,19 @@ class VoiceTemplateStore internal constructor(
                 val identity = checkNotNull(voiceEnrollmentIdentity(engine)) {
                     "Voice enrollment requires a stable VoiceTemplateIdentityProvider identity"
                 }
-                val normalizedTag = sanitizeTag(tag) ?: UUID.randomUUID().toString()
+                val normalizedTag = SoftwareEnrollmentId.forEnrollment(tag)
                 val label = VoicePhrasePolicy.requestLabel(phrase)
                 val incoming = trainVoiceTemplates(normalizedTag, label, embeddings, featureBatches)
                 require(incoming.isNotEmpty()) { "Voice enrollment requires a consistent set of recordings and features" }
-                session.runIfActive { saveTrained(normalizedTag, incoming, identity) }
+                session.runIfActive {
+                    synchronized(storageLock) {
+                        // A model change starts a fresh profile. Never relabel the old engine's payload.
+                        val id = if (prefs.contains(TEMPLATE_PREFIX + normalizedTag) &&
+                            prefs.getString(IDENTITY_PREFIX + normalizedTag, null) != identity
+                        ) SoftwareEnrollmentId.create().id else normalizedTag
+                        saveTrained(id, incoming, identity)
+                    }
+                }
             } ?: throw java.util.concurrent.CancellationException("Voice enrollment was removed")
         } finally {
             session.complete()
@@ -124,6 +132,8 @@ class VoiceTemplateStore internal constructor(
         require(incoming.isNotEmpty())
         val storageKey = TEMPLATE_PREFIX + tag
         val sameIdentity = prefs.getString(IDENTITY_PREFIX + tag, null) == identity
+        SoftwareEnrollmentId.exact(tag)
+        require(sameIdentity || !prefs.contains(storageKey)) { "Voice profile belongs to another engine" }
         val existing = if (sameIdentity) prefs.getString(storageKey, null)
             ?.let { deserializeTemplates(tag, it) }.orEmpty() else emptyList()
         val templates = mergeVoiceTemplates(existing, incoming, MAX_TEMPLATES_PER_PHRASE)
@@ -137,24 +147,28 @@ class VoiceTemplateStore internal constructor(
         tag
     }
 
+    fun removeExact(id: String) = remove(SoftwareEnrollmentId.exact(id))
+    fun removeAll() = remove(null)
+
+    /** Null is the legacy explicit reset. An invalid non-null ID never becomes a reset. */
     fun remove(tag: String?) {
+        if (tag != null && !SoftwareEnrollmentId.valid(tag)) return
         operationScope.revoke {
             prefs.editProtected {
-                if (tag.isNullOrBlank()) {
+                if (tag == null) {
                     storedTemplateNames().forEach {
                         remove(TEMPLATE_PREFIX + it)
                         remove(IDENTITY_PREFIX + it)
                     }
                 } else {
-                    sanitizeTag(tag)?.let {
-                        remove(TEMPLATE_PREFIX + it)
-                        remove(IDENTITY_PREFIX + it)
-                    }
+                    remove(TEMPLATE_PREFIX + tag)
+                    remove(IDENTITY_PREFIX + tag)
                 }
             }
         }
     }
 
+    /** Legacy lookup aid only. Use the returned enrollment ID for all new writes and removals. */
     fun sanitizeTag(tag: String?): String? {
         return tag
             ?.trim()

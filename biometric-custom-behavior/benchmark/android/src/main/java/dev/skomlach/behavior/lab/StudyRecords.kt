@@ -15,8 +15,15 @@ import dev.skomlach.common.storage.protectedKeys
 internal enum class TrialType { ENROLL, GENUINE, IMPOSTOR, IMITATION }
 
 internal class Trial(val writer: Int, val target: Int, val session: Int, val kind: TrialType, consent: Boolean) {
+    companion object {
+        private const val MAX_PARTICIPANTS = 99
+        private const val MAX_SESSIONS = 8
+        val participants = 1..MAX_PARTICIPANTS
+        val sessions = 1..MAX_SESSIONS
+    }
+
     init {
-        require(consent && writer in 1..99 && target in 1..99 && session in 1..8)
+        require(consent && writer in participants && target in participants && session in sessions)
         require((writer == target) == (kind == TrialType.ENROLL || kind == TrialType.GENUINE))
         require((session == 1) == (kind == TrialType.ENROLL))
     }
@@ -36,29 +43,26 @@ internal class StudyRecords(private val prefs: SharedPreferences = getProtectedP
             sample.qualityIssue(source) == BehaviorQualityIssue.NONE &&
             BehaviorMatcher.consistent(listOf(sample), source))
         val keys = prefs.protectedKeys()
-        check(keys.size < 512)
+        check(keys.size < MAX_RECORDS)
         val ordinal = keys.map { it.substringBefore('_').toInt() }.maxOrNull()?.plus(1) ?: 1
         val key = "${ordinal}_${trial.target}_${trial.writer}_${trial.session}_${trial.kind}_${source.name}"
         val encoded = codec.serializeTemplates(listOf(sample))
-        check(encoded.length <= 131072)
+        check(encoded.length <= MAX_RECORD_CHARS)
         prefs.editProtected { putString(key, encoded) }
     }
 
     /** Keep all session-one captures separate from later trials. */
     fun evaluate(target: Int, source: BehaviorSource): String {
-        val refs = mutableListOf<BehaviorSample>()
+        var refs = emptyList<BehaviorSample>()
         val trials = mutableListOf<Pair<TrialType, BehaviorSample>>()
         val keys = prefs.protectedKeys().sortedBy { it.substringBefore('_').toInt() }
         for (key in keys) {
-            val fields = key.split('_', limit = 6)
-            if (fields[1].toInt() != target || fields[5] != source.name) continue
-            val kind = TrialType.valueOf(fields[4])
+            val fields = key.split('_', limit = FIELD_COUNT)
+            if (fields[TARGET].toInt() != target || fields[SOURCE] != source.name) continue
+            val kind = TrialType.valueOf(fields[KIND])
             val sample = codec.deserializeTemplates(checkNotNull(prefs.getString(key, null)), source).single()
             if (kind == TrialType.ENROLL) {
-                if (refs.size == BehaviorMatcher.REQUIRED) continue
-                val next = BehaviorMatcher.nextEnrollment(refs, sample, source) ?: continue
-                refs.clear()
-                refs.addAll(next)
+                refs = BehaviorMatcher.nextEnrollment(refs, sample, source) ?: refs
             } else trials += kind to sample
         }
         if (refs.size != BehaviorMatcher.REQUIRED) return "Enrollment ${refs.size} of ${BehaviorMatcher.REQUIRED}"
@@ -69,15 +73,23 @@ internal class StudyRecords(private val prefs: SharedPreferences = getProtectedP
     }
 
     fun withdraw(participant: Int) {
-        require(participant in 1..99)
+        require(participant in Trial.participants)
         val selected = prefs.protectedKeys().filter {
-            val fields = it.split('_', limit = 4)
-            fields[1].toInt() == participant || fields[2].toInt() == participant
+            val fields = it.split('_', limit = FIELD_COUNT)
+            fields[TARGET].toInt() == participant || fields[WRITER].toInt() == participant
         }
         prefs.editProtected { selected.forEach { remove(it) } }
     }
 
     companion object {
         const val CHALLENGE = "biometrics"
+        private const val MAX_RECORDS = 512
+        private const val MAX_RECORD_CHARS = 131_072
+        // v1 key = ordinal_target_writer_session_kind_source. Source names can contain '_'.
+        private const val TARGET = 1
+        private const val WRITER = 2
+        private const val KIND = 4
+        private const val SOURCE = 5
+        private const val FIELD_COUNT = SOURCE + 1
     }
 }

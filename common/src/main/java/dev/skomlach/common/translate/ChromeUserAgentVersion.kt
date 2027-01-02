@@ -22,7 +22,7 @@ internal class ChromeUserAgentVersion(
     private val webViewVersion: () -> String? = ::readWebViewVersion,
     private val executor: Executor = ExecutorHelper.backgroundExecutor,
     private val nowMillis: () -> Long = SystemClock::elapsedRealtime,
-    private val wallClockMillis: () -> Long = TrustedTimeProvider::nowMillis
+    private val serverTimeMillis: () -> Long? = TrustedTimeProvider::serverTimeMillisOrNull
 ) {
     @Volatile private var remoteMajor: String? = null
     @Volatile private var webViewMajor: String? = null
@@ -84,8 +84,7 @@ internal class ChromeUserAgentVersion(
             val savedAt = cache.getLong(KEY_UPDATED_AT, 0L)
             if (cached !in 1..9999 || savedAt <= 0) return
             remoteMajor = cached.toString()
-            // Persist wall time across reboots, then use monotonic time within this process.
-            val age = wallClockMillis() - savedAt
+            val age = (serverTimeMillis() ?: return) - savedAt
             if (age in 0 until REFRESH_INTERVAL_MS) {
                 nextRefreshAt = nowMillis() + (REFRESH_INTERVAL_MS - age)
             }
@@ -109,9 +108,10 @@ internal class ChromeUserAgentVersion(
                 remoteMajor = latest
                 interval = REFRESH_INTERVAL_MS
                 try {
+                    val updatedAt = serverTimeMillis() ?: return
                     SharedPreferenceProvider.getPreferences(CACHE_NAME).edit {
                         putInt(KEY_MAJOR, latest.toInt())
-                        putLong(KEY_UPDATED_AT, wallClockMillis())
+                        putLong(KEY_UPDATED_AT, updatedAt)
                     }
                 } catch (_: RuntimeException) {
                     // Keep the verified in-memory value even if the disk cache is unavailable.

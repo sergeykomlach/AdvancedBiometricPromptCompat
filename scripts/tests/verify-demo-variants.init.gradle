@@ -9,7 +9,7 @@ gradle.beforeProject { app ->
             def vendor = profile == 'all'
             def runtime = app.tasks.findByName('verifyZkFingerRuntime')
             if (vendor) {
-                def expectedMode = app.providers.gradleProperty('zkFingerRuntime').getOrElse('fork16k')
+                def expectedMode = app.providers.gradleProperty('zkFingerRuntime').getOrElse('official')
                 assert runtime.inputs.properties.zkFingerRuntime == expectedMode
             } else {
                 assert runtime == null
@@ -33,6 +33,7 @@ gradle.beforeProject { app ->
                     dir.name == 'biometric-sherpa-assets' || dir == new File(app.rootProject.ext.sherpaOnnxSdkDirectory, 'assets')
                 } } == sherpa
                 assert sources.any { it.jniLibs.srcDirs.any { dir -> dir.path.contains('zkfinger-runtime') } } == direct
+                assert sources.any { it.res.srcDirs.any { dir -> dir.path.contains('zkfinger-runtime') } } == direct
             }
         }
     }

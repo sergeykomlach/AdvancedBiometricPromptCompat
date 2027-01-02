@@ -11,6 +11,8 @@ import dev.skomlach.biometric.compat.BiometricManagerCompat
 import dev.skomlach.biometric.compat.BiometricPromptCompat
 import dev.skomlach.biometric.compat.auth.CompatAuthenticationLauncher
 import dev.skomlach.biometric.compat.auth.CompatAuthenticationResult
+import dev.skomlach.common.network.TrustedDeadline
+import dev.skomlach.common.network.TrustedTimeProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -60,6 +62,7 @@ internal class PendingCall {
     inner class Ticket(private val reply: (Payload) -> Unit) {
         private var registration: Any? = null
         private var waiting = false
+        private var reattachBy: TrustedDeadline? = null
         private var held: Payload? = null
 
         fun bind(owner: Any) {
@@ -69,13 +72,16 @@ internal class PendingCall {
         fun suspendDelivery(): Boolean {
             if (registration == null || !canStart) return false
             waiting = true
+            if (reattachBy == null) reattachBy = TrustedTimeProvider.deadline(60_000L)
             return true
         }
+
+        fun remainingWaitMillis(): Long = reattachBy?.remainingMillis() ?: 0L
 
         fun resumeDelivery(owner: Any?) {
             if (!waiting || active !== this) return
             waiting = false
-            if (owner !== registration) return abort()
+            if (owner !== registration || remainingWaitMillis() == 0L) return abort()
             held?.let(::finish)
         }
 
@@ -233,8 +239,10 @@ class BiometricBridge {
     fun detachForConfigurationChange() {
         reattachTimeout?.cancel()
         val ticket = pending.suspendDelivery() ?: return detach()
+        val remaining = ticket.remainingWaitMillis()
+        if (remaining == 0L) return detach()
         reattachTimeout = scope.launch {
-            delay(60_000L)
+            delay(remaining)
             ticket.abort()
         }
     }

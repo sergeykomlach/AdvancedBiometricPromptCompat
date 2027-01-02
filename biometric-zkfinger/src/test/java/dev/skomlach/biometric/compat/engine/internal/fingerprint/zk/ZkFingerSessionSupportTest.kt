@@ -1,5 +1,7 @@
 package dev.skomlach.biometric.compat.engine.internal.fingerprint.zk
 
+import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentId
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -26,6 +28,16 @@ class ZkFingerSessionSupportTest {
             "zkfinger_bad_tag_name",
             sanitizeZkEnrollmentTag("  zkfinger/bad:tag name  ")
         )
+    }
+
+    @Test fun opaqueIdsDoNotCollideAtTheVendorLimit() {
+        val base = "a".repeat(64)
+        assertEquals(base, SoftwareEnrollmentId.forEnrollment(base, ZK_ENROLLMENT_TAG_MAX_LENGTH))
+        assertNotEquals(SoftwareEnrollmentId.forEnrollment(base + "1", ZK_ENROLLMENT_TAG_MAX_LENGTH),
+            SoftwareEnrollmentId.forEnrollment(base + "2", ZK_ENROLLMENT_TAG_MAX_LENGTH))
+        assertThrows(IllegalArgumentException::class.java) {
+            SoftwareEnrollmentId.exact(base + "1", ZK_ENROLLMENT_TAG_MAX_LENGTH)
+        }
     }
 
     @Test

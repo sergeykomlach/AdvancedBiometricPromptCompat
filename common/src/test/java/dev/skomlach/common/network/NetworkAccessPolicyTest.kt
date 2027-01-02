@@ -12,6 +12,16 @@ class NetworkAccessPolicyTest {
         assertFalse(policy.deviceDatasetRefreshEnabled)
     }
 
+    @Test fun translationRequiresItsOwnOptInAndCannotOverrideOfflineMode() {
+        assertFalse(NetworkAccessPolicy.read { _, default -> default }.onlineTranslationEnabled)
+        assertFalse(NetworkAccessPolicy.read { name, _ -> name != NetworkAccessPolicy.NETWORK_ENABLED }.onlineTranslationEnabled)
+        val enabled = NetworkAccessPolicy.read { name, default ->
+            name == NetworkAccessPolicy.ONLINE_TRANSLATION_ENABLED || default
+        }
+        assertTrue(enabled.onlineTranslationEnabled)
+        assertFalse(enabled.deviceDatasetRefreshEnabled)
+    }
+
     @Test
     fun datasetRefreshRequiresExplicitOptIn() {
         val policy = NetworkAccessPolicy.read { name, default ->

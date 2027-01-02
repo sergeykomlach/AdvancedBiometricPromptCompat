@@ -341,8 +341,8 @@ object Core {
                 onTimeout = { if (canLaunch()) failPreparation(AuthenticationFailureReason.TIMEOUT) }
             ) { result ->
                 result.onSuccess(::launch).onFailure { error ->
-                    BiometricLoggerImpl.e(error)
-                    failPreparation(AuthenticationFailureReason.CRYPTO_ERROR, error.message)
+                    BiometricLoggerImpl.e("Crypto preparation failed", error.javaClass.simpleName)
+                    failPreparation(AuthenticationFailureReason.CRYPTO_ERROR)
                 }
             }
         }

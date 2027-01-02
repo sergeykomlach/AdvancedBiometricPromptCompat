@@ -13,6 +13,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], manifest = Config.NONE)
@@ -150,7 +152,7 @@ class CredentialTypingTest {
     @Test fun staleInputAndAnUnreadableProfileAreDistinguishable() = runBlocking {
         val active = guard()
         val input = sample(active)
-        now += 30_001
+        ShadowSystemClock.advanceBy(Duration.ofMillis(30_001))
         assertTrue(input.finish().isStale)
         assertFalse(input.confirmTrusted())
         profiles["local:v1:PIN_6"] = "broken"
@@ -252,7 +254,7 @@ class CredentialTypingTest {
         val active = guard()
         val first = sample(active)
         first.finish()
-        now += 61_000
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(61))
         assertFalse(first.confirmTrusted())
         val second = sample(active)
         second.finish()
@@ -266,8 +268,9 @@ class CredentialTypingTest {
         val active = guard()
         val retired = active.begin(CredentialChannel.PIN_4)
         repeat(4) { now += 180 + it * 10; retired.acceptedPress() }
-        val reading = async(start = CoroutineStart.UNDISPATCHED) { retired.finish() }
-        val replacement = sample(active)
+        val (reading, replacement) = synchronized(store) {
+            async(start = CoroutineStart.UNDISPATCHED) { retired.finish() } to sample(active)
+        }
         assertTrue(reading.await().isStale)
         assertFalse(retired.confirmTrusted())
         assertEquals(BehaviorVerdict.RECOGNIZED, replacement.finish().verdict)
@@ -275,11 +278,49 @@ class CredentialTypingTest {
 
     @Test fun cancelledAssessmentLeavesNoPendingVisit() = runBlocking {
         val input = sample(guard())
-        val reading = launch(start = CoroutineStart.UNDISPATCHED) { input.finish() }
-        reading.cancel()
+        // Hold the same lock as readProfile so cancellation always precedes completion.
+        val reading = synchronized(store) {
+            launch(start = CoroutineStart.UNDISPATCHED) { input.finish() }.also { it.cancel() }
+        }
         reading.join()
         assertTrue(reading.isCancelled)
         assertFalse(input.confirmTrusted())
+        assertTrue(profiles.isEmpty())
+    }
+
+    @Test fun retirementWhileWaitingForStorageRevokesOnlyThePendingVisit() = runBlocking {
+        for (action in listOf("close", "replace", "owner", "forget", "unsubscribe", "cancel")) {
+            current = true
+            val active = guard(action)
+            val input = sample(active)
+            assertEquals(CredentialStatus.LEARNING, input.finish().status)
+            val saving = synchronized(store) {
+                async(start = CoroutineStart.UNDISPATCHED) { input.confirmTrusted() }.also {
+                    when (action) {
+                        "close" -> active.close()
+                        "replace" -> sample(active)
+                        "owner" -> current = false
+                        "forget" -> launch(start = CoroutineStart.UNDISPATCHED) { active.forget() }
+                        "unsubscribe" -> input.close()
+                        "cancel" -> it.cancel()
+                    }
+                }
+            }
+            if (action == "cancel") saving.join() else assertFalse(action, saving.await())
+            assertTrue(action, profiles.isEmpty())
+            active.close()
+        }
+    }
+
+    @Test fun trustedVisitExpiresWhileWaitingForTheStore() = runBlocking {
+        val input = sample(guard())
+        assertEquals(CredentialStatus.LEARNING, input.finish().status)
+        val saving = synchronized(store) {
+            async(start = CoroutineStart.UNDISPATCHED) { input.confirmTrusted() }.also {
+                ShadowSystemClock.simulateDeepSleep(Duration.ofMinutes(1))
+            }
+        }
+        assertFalse(saving.await())
         assertTrue(profiles.isEmpty())
     }
 

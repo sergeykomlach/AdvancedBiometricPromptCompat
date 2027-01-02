@@ -17,7 +17,6 @@ import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class TrustedTimeProviderTest {
@@ -48,6 +47,92 @@ class TrustedTimeProviderTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29])
 class OfflineTimerTest {
+    @Test fun rebootUsesPersistedOffsetOnceThenTracksElapsedTimeUntilResync() {
+        val app = RuntimeEnvironment.getApplication()
+        val utc = 1_900_000_000_000L
+        for (offset in listOf(-45_678L, 0L, 12_345L)) {
+            var wall = utc - offset
+            fun restart() = TrustedClock({ app }, { task, _ -> task.run() }, { wall }) {}
+            Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 7)
+            restart().accept(utc)
+            wall += 86_400_000L
+            assertEquals(utc, restart().nowMillis())
+            Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 8)
+            val offline = restart()
+            val expected = utc + 86_400_000L
+            assertEquals(expected, offline.serverTimeMillisOrNull())
+            val grant = TrustedDeadline(15_000, offline)
+            wall -= 172_800_000L
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            assertEquals(expected + 1_000, offline.nowMillis())
+            assertEquals(14_000L, grant.remainingMillis())
+            assertEquals(utc + SystemClock.elapsedRealtime(), restart().nowMillis())
+            offline.accept(utc + 30_000)
+            assertEquals(utc + 30_000, restart().nowMillis())
+            assertEquals(0L, grant.remainingMillis())
+        }
+    }
+
+    @Test fun exhaustedWriteRetriesKeepTheLiveSampleWithoutThrowing() {
+        val app = RuntimeEnvironment.getApplication()
+        val context = object : ContextWrapper(app) {
+            override fun getNoBackupFilesDir(): File = throw IOException("Unavailable")
+        }
+        val pending = ArrayDeque<Runnable>()
+        val time = TrustedClock({ context }, { task, _ -> pending.add(task) }) {}
+        time.accept(1_900_000_000_000L)
+        repeat(4) { pending.removeFirst().run() }
+        assertTrue(pending.isEmpty())
+        assertEquals(1_900_000_000_000L, time.nowMillis())
+        assertTrue(time.needsSample())
+    }
+
+    @Test fun timeCorrectionsCannotExtendGrantsOrMixOfflineTicksWithUnixTime() {
+        val app = RuntimeEnvironment.getApplication()
+        val time = TrustedClock({ app }, { _, _ -> }) {}
+        val offline = TrustedDeadline(15_000L, time)
+        val utc = 1_900_000_000_000L
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        time.accept(utc)
+        assertEquals(13_000L, offline.remainingMillis())
+        val grant = TrustedDeadline(15_000L, time)
+        assertEquals(utc, time.nowMillis())
+        val awake = SystemClock.uptimeMillis()
+        ShadowSystemClock.simulateDeepSleep(Duration.ofSeconds(15))
+        assertEquals(awake, SystemClock.uptimeMillis())
+        assertEquals(utc + 15_000L, time.nowMillis())
+        assertEquals(0L, grant.remainingMillis())
+        assertEquals(0L, offline.remainingMillis())
+    }
+
+    @Test fun calendarChangeCannotAlterTheServerEstimateAtAFixedElapsedInstant() {
+        val time = TrustedClock({ RuntimeEnvironment.getApplication() }, { _, _ -> }) {}
+        val utc = 1_900_000_000_000L
+        time.accept(utc)
+        val ticks = SystemClock.elapsedRealtime()
+        // Robolectric advances elapsed time along with the calendar. Pin the input instant.
+        assertTrue(SystemClock.setCurrentTimeMillis(utc + 86_400_000L))
+        assertEquals(utc + 1_000L, time.utcAt(ticks + 1_000L))
+    }
+
+    @Test fun serverCanShortenAnExistingGrantButNeverExtendIt() {
+        val app = RuntimeEnvironment.getApplication()
+        val clock = TrustedClock({ app }, { _, _ -> }) {}
+        val utc = 1_900_000_000_000L
+        clock.accept(utc)
+        ShadowSystemClock.advanceBy(Duration.ofHours(1))
+        val ahead = TrustedDeadline(15_000L, clock)
+        clock.accept(utc + 3_615_000L)
+        assertEquals(0L, ahead.remainingMillis())
+        ShadowSystemClock.advanceBy(Duration.ofHours(1))
+        val behind = TrustedDeadline(15_000L, clock)
+        clock.accept(utc)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(14_999))
+        assertEquals(1L, behind.remainingMillis())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1))
+        assertEquals(0L, behind.remainingMillis())
+    }
+
     @Test fun legacyDeltaCannotMoveOfflineClockAcrossProcessRestarts() {
         val app = RuntimeEnvironment.getApplication()
         Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 8)
@@ -91,7 +176,8 @@ class OfflineTimerTest {
         reader.restore()
         assertEquals(1, pending.size)
         assertNull(reader.currentTimeOrNull())
-        assertThrows(IllegalStateException::class.java) { reader.nowMillis() }
+        assertEquals(System.currentTimeMillis(), reader.nowMillis())
+        assertNull(reader.serverTimeMillisOrNull())
         val retry = pending.removeFirst()
         assertTrue(retry.second > 0)
         context.unavailable = false
@@ -113,7 +199,8 @@ class OfflineTimerTest {
         assertTrue(monitorStarted)
         repeat(3) { pending.removeFirst().run() }
         assertNull(reader.currentTimeOrNull())
-        assertThrows(IllegalStateException::class.java) { reader.nowMillis() }
+        assertEquals(System.currentTimeMillis(), reader.nowMillis())
+        assertNull(reader.serverTimeMillisOrNull())
         assertTrue(pending.isEmpty())
         reader.accept(1_900_000_000_000L)
         assertEquals(1_900_000_000_000L, reader.nowMillis())
@@ -166,9 +253,10 @@ class OfflineTimerTest {
             override fun getNoBackupFilesDir(): File = directory
         }
         fun restore() = TrustedClock({ context }, { task, _ -> pending.add(task) }) {}.also { it.restore() }
-        val before = System.currentTimeMillis()
-        val first = restore().nowMillis()
-        assertTrue(first in before..System.currentTimeMillis())
+        val first = restore()
+        assertNull(first.currentTimeOrNull())
+        assertEquals(System.currentTimeMillis(), first.nowMillis())
+        assertNull(first.serverTimeMillisOrNull())
         File(directory, "biometric-server-time-v1").writeBytes(byteArrayOf(1))
         assertNull(restore().currentTimeOrNull())
         assertTrue(pending.isEmpty())
@@ -240,7 +328,7 @@ class OfflineTimerTest {
         val prefs = context.getSharedPreferences("timer", Context.MODE_PRIVATE)
         val previous = TimerSession(0)
         for (shift in listOf(-3_600_000L, 3_600_000L)) {
-            val start = clock.nowMillis() - shift
+            val start = 1_900_000_000_000L - shift
             val end = start + 300_000
             val editor = prefs.edit()
             previous.write(editor, "lock", start, 7, 900_000, 31_000)

@@ -78,7 +78,7 @@ internal class InternetProbe(
         // a native request on each metadata generation of the same usable Android Network.
         // The public opt-in endpoint API keeps its stricter generation-based invalidation.
         val actualChecker = if (network == null) checker else NetworkReachability(
-            MutableStateFlow(network), { network }, this, { System.nanoTime() / 1_000_000 }
+            MutableStateFlow(network), { network }, this, checker.clockMillis
         )
         val plan = plan(network)
         val targets = plan.preferred?.let { first ->

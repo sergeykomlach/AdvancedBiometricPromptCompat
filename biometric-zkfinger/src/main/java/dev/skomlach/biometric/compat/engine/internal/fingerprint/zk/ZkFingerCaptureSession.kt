@@ -4,6 +4,27 @@ import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkScope
 import java.util.concurrent.atomic.AtomicReference
 
+/** The SDK allocates up to 2048 bytes. Extraction may supply a shorter payload.
+ * Historical v1 records contain the complete output buffer. Never truncate or pad an input. */
+internal object ZkTemplate {
+    const val CAPACITY = 2048
+    private const val MAX_BASE64_LENGTH = (CAPACITY + 2) / 3 * 4
+    private val BASE64 = Regex("[A-Za-z0-9+/]+={0,2}")
+
+    fun validSize(size: Int) = size in 1..CAPACITY
+
+    fun checked(bytes: ByteArray): ByteArray {
+        require(validSize(bytes.size)) { "Invalid fingerprint template size" }
+        return bytes
+    }
+
+    fun decode(value: String, decodeBase64: (String) -> ByteArray): ByteArray {
+        require(value.length in 4..MAX_BASE64_LENGTH && value.length % 4 == 0 &&
+            BASE64.matches(value)) { "Invalid encoded fingerprint template" }
+        return checked(decodeBase64(value))
+    }
+}
+
 /** Routes vendor callbacks to the native worker without carrying them into a later session. */
 internal class ZkFingerCaptureSession(
     onInvalidated: (ZkFingerCaptureSession) -> Unit = {},
@@ -22,16 +43,20 @@ internal class ZkFingerCaptureSession(
 
     fun bind(action: () -> Unit): () -> Unit = { post(action) }
 
-    fun bindTemplate(consume: (ByteArray) -> Unit): (ByteArray?) -> Unit =
-        { template -> postTemplate(template, consume) }
+    fun bindTemplate(onInvalid: () -> Unit = {}, consume: (ByteArray) -> Unit): (ByteArray?) -> Unit =
+        { template -> postTemplate(template, onInvalid, consume) }
 
     fun post(action: () -> Unit) {
         if (!isActive) return
         enqueue { if (isActive) action() }
     }
 
-    fun postTemplate(template: ByteArray?, consume: (ByteArray) -> Unit) {
-        if (!isActive || template == null) return
+    fun postTemplate(template: ByteArray?, onInvalid: () -> Unit = {}, consume: (ByteArray) -> Unit) {
+        if (!isActive) return
+        if (template == null || !ZkTemplate.validSize(template.size)) {
+            post(onInvalid)
+            return
+        }
         // Vendor SDKs may reuse the callback buffer as soon as extractOK returns.
         val snapshot = template.copyOf()
         post { consume(snapshot) }

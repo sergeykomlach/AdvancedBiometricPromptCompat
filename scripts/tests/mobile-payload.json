@@ -1,4 +1,17 @@
 {
+  "mavenDependencies": {
+    "common": [],
+    "biometric-api": [],
+    "biometric": ["common"],
+    "biometric-ktx": ["biometric"],
+    "biometric-compose": ["biometric-ktx"],
+    "biometric-bridge": ["biometric-ktx", "common"],
+    "biometric-custom-face-tf": ["common", "biometric"],
+    "biometric-custom-voice": ["common", "biometric"],
+    "biometric-custom-behavior": ["common", "biometric"],
+    "biometric-sherpa-onnx": ["common", "biometric"],
+    "biometric-zkfinger": ["common", "biometric"]
+  },
   "faceDir": "assets/tf_bio/",
   "faceAssets": {
     "intel0095_float32.tflite": "0dd1addf3b165e61b1f1a1a957eeeaf1b9ce0c33472d48faa52b92a4fc9a83a0",

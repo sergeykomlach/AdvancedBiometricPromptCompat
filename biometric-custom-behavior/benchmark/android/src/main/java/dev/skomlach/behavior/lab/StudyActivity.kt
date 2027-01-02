@@ -24,7 +24,7 @@ import dev.skomlach.biometric.compat.engine.internal.behavior.EXTRA_BEHAVIOR_SES
 import java.util.concurrent.Executors
 
 /** Operator-launched local study. Ignore all incoming intent data. */
-class StudyActivity : AppCompatActivity() {
+internal class StudyActivity : AppCompatActivity() {
     private lateinit var page: LinearLayout
     private var binding: BehaviorCaptureBinding? = null
     private var busy = false
@@ -36,7 +36,7 @@ class StudyActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 32, 32, 32)
+            setPadding(PAGE_PADDING_PX, PAGE_PADDING_PX, PAGE_PADDING_PX, PAGE_PADDING_PX)
         }
         setContentView(ScrollView(this).apply {
             addView(page)
@@ -70,7 +70,7 @@ class StudyActivity : AppCompatActivity() {
 
     private fun text(label: String) = TextView(this).apply {
         text = label
-        textSize = 18f
+        textSize = LABEL_SIZE_SP
         page.addView(this)
     }
 
@@ -84,7 +84,7 @@ class StudyActivity : AppCompatActivity() {
     private fun select(label: String, values: List<Any>) = Spinner(this).apply {
         id = View.generateViewId()
         this@StudyActivity.text(label).labelFor = id
-        minimumHeight = (48 * resources.displayMetrics.density).toInt()
+        minimumHeight = (TOUCH_TARGET_DP * resources.displayMetrics.density).toInt()
         adapter = ArrayAdapter(this@StudyActivity, android.R.layout.simple_spinner_dropdown_item, values)
         page.addView(this)
     }
@@ -97,9 +97,9 @@ class StudyActivity : AppCompatActivity() {
         status.text = message
         text("Use assigned numbers and a practice flourish. Never enter a password or a legal signature. " +
             "Use session 1 for enrollment and later sessions for tests. You can stop at any time.")
-        val writer = select("Participant", (1..99).toList())
-        val target = select("Reference participant", (1..99).toList())
-        val session = select("Session", (1..8).toList())
+        val writer = select("Participant", Trial.participants.toList())
+        val target = select("Reference participant", Trial.participants.toList())
+        val session = select("Session", Trial.sessions.toList())
         val kind = select("Trial", TrialType.entries)
         val mode = select("Capture method", BehaviorMode.entries)
         val consent = CheckBox(this).apply {
@@ -149,7 +149,7 @@ class StudyActivity : AppCompatActivity() {
             text("Draw the practice flourish below.")
             builder.setBehaviorSignatureContainer(FrameLayout(this).apply {
                 contentDescription = "Practice drawing area"
-                page.addView(this, -1, (200 * resources.displayMetrics.density).toInt())
+                page.addView(this, -1, (DRAWING_HEIGHT_DP * resources.displayMetrics.density).toInt())
             })
         }
         val status = text("Checking input…").apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
@@ -194,6 +194,10 @@ class StudyActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val PAGE_PADDING_PX = 32
+        private const val LABEL_SIZE_SP = 18f
+        private const val TOUCH_TARGET_DP = 48
+        private const val DRAWING_HEIGHT_DP = 200
         private val worker = Executors.newSingleThreadExecutor()
     }
 }

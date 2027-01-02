@@ -76,7 +76,26 @@ NetworkApi.setInternetCheckEndpoints(
 ```
 
 The one-argument overload removes this opt-in for future samples. The last saved time
-remains available offline. Lockout durations use elapsed time independently of HTTP dates.
+remains available offline. The library projects the last server UTC sample using elapsed
+time including deep sleep. Each new sample also saves the server minus device offset
+in milliseconds. After a reboot or when the boot identity is unknown, the clock uses
+that offset once to estimate the gap, then advances on elapsed time again. A changed
+calendar at restore can bias this estimate until the next sync. It cannot move the
+estimate below the known lower bound. Older records without an explicit offset marker
+use only that lower bound.
+
+On a worker thread, `TrustedTimeProvider.serverTimeMillisOrNull()` returns null until
+there is a usable sample. `nowMillis()` falls back to the unverified device clock for
+display in that case, including first use offline. Neither method waits for an HTTP
+response. An undated cache entry cannot establish freshness. Never authorize an
+operation using these estimates. A failed disk write leaves the live sample usable.
+
+Short-lived grants exclude calendar-based gap estimates. A forward server correction can
+shorten a grant. Elapsed time caps its lifetime even after a backward correction or
+before the first sample offline. The first sync never compares boot ticks with UTC.
+Lockouts and replay protection retain their full monotonic interval even if UTC jumps.
+Input events, camera frames and performance measurements keep their native time bases.
+No authentication callback makes a network request for the time.
 
 These probes necessarily reveal the device's outbound IP and a connectivity request to
 the selected host/proxy. If a network blocks all configured hosts while allowing another
@@ -120,11 +139,16 @@ on the next device-info request; bundled assets remain available during refresh.
 
 ## Localization and network policy
 
-Localization remains resource-first. UI reads use local resources, then cached translations,
-then the English source. Background prefetch uses the Google translation fallback only when
-a local resource translation and cached translation are missing. The existing resource check
-compares localized and English text; an identical translation can also trigger fallback.
-Download responses are limited to **10 MiB (10,485,760 bytes)**, including the boundary;
+Biometric prompts use packaged resources with English fallback. Startup and locale changes
+never request translations. Previously cached web translations are ignored for prompt text.
+For non-sensitive application resources only, set
+`<meta-data android:name="dev.skomlach.common.ONLINE_TRANSLATION_ENABLED" android:value="true" />`
+inside `<application>` and explicitly call `LocalizationHelper.prefetch(context, ...)` for each locale.
+This shares missing English resource text and language codes with Google. Identical translations
+may count as missing. Do not pass secrets or personal content. The default is off.
+Translation requests reject redirects and responses over 64 KiB. Cached and new messages must
+preserve the supported format tokens and fit 4096 characters.
+General download responses are limited to **10 MiB (10,485,760 bytes)**, including the boundary;
 larger responses are rejected without returning partial content. Translation text, request
 URLs and server response bodies are not written to the download/translation logs.
 
@@ -139,7 +163,7 @@ put this setting in the application's manifest:
 </application>
 ```
 
-The default is `true`, preserving the existing Internet utilities and translation fallback.
+The default is `true`, preserving the existing Internet utilities.
 `false` overrides dataset opt-in, disables automatic connectivity probes and online translation,
 and blocks `NetworkApi.createConnection()` and explicit `probeReachability()` calls. The measured
 state reports `UNAVAILABLE`/`hasInternet() == false`; explicit probes return `BLOCKED`. These

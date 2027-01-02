@@ -68,9 +68,8 @@ internal interface ZkFingerSdkBridge {
     fun identify(template: ByteArray, result: ByteArray, threshold: Int, count: Int): Int
 
     companion object {
-        fun loadOrNull(): ZkFingerSdkBridge? = safelyCreateZkFingerSdkBridge {
-            DirectZkFingerSdkBridge()
-        }
+        fun loadOrNull(pageSize: Long, supports16k: Boolean): ZkFingerSdkBridge? =
+            safelyCreateZkFingerSdkBridge(pageSize, supports16k) { DirectZkFingerSdkBridge() }
     }
 }
 
@@ -180,23 +179,30 @@ private class DirectZkFingerSdkBridge : ZkFingerSdkBridge {
 
     override fun delete(id: String): Int = ZKFingerService.del(id)
 
-    override fun verify(first: ByteArray, second: ByteArray): Int = ZKFingerService.verify(first, second)
+    override fun verify(first: ByteArray, second: ByteArray): Int = ZKFingerService.verify(
+        ZkTemplate.checked(first), ZkTemplate.checked(second)
+    )
 
     override fun merge(
         first: ByteArray,
         second: ByteArray,
         third: ByteArray,
         merged: ByteArray
-    ): Int = ZKFingerService.merge(first, second, third, merged)
+    ): Int {
+        require(merged.size == ZkTemplate.CAPACITY)
+        return ZKFingerService.merge(
+            ZkTemplate.checked(first), ZkTemplate.checked(second), ZkTemplate.checked(third), merged
+        )
+    }
 
-    override fun save(template: ByteArray, id: String): Int = ZKFingerService.save(template, id)
+    override fun save(template: ByteArray, id: String): Int = ZKFingerService.save(ZkTemplate.checked(template), id)
 
     override fun identify(
         template: ByteArray,
         result: ByteArray,
         threshold: Int,
         count: Int
-    ): Int = ZKFingerService.identify(template, result, threshold, count)
+    ): Int = ZKFingerService.identify(ZkTemplate.checked(template), result, threshold, count)
 
     private fun ZkFingerSdkBridge.Sensor.requireDirect(): DirectSensor =
         (this as? DirectSensor) ?: error("ZKFinger sensor belongs to another SDK bridge")
@@ -210,9 +216,12 @@ internal fun hasZkFingerLibraries(configured: String?, find: (String) -> String?
         (find("zkalg12") != null || find("zkalg") != null)
 
 internal fun safelyCreateZkFingerSdkBridge(
+    pageSize: Long,
+    supports16k: Boolean,
     create: () -> ZkFingerSdkBridge
 ): ZkFingerSdkBridge? = try {
-    create()
+    // Even a cleanup call can trigger vendor JNI initialization. Gate construction itself.
+    if (pageSize == 4096L || (pageSize == 16384L && supports16k)) create() else null
 } catch (_: LinkageError) {
     null
 }

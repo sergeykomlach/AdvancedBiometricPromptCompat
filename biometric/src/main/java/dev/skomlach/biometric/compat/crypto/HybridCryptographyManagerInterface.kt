@@ -4,8 +4,8 @@ import javax.crypto.Cipher
 
 class HybridCryptographyManagerInterface : CryptographyManagerInterface {
 
-    internal val biometricDelegate: CryptographyManagerInterface =
-        CryptographyManagerInterfaceMarshmallowImpl()
+    internal val biometricKeys = CryptographyManagerInterfaceMarshmallowImpl()
+    internal val biometricDelegate: CryptographyManagerInterface get() = biometricKeys
 
     private val appFlowDelegate: CryptographyManagerInterface =
         AppFlowCryptographyManagerInterface()

@@ -36,7 +36,7 @@ class NativeHttpsRequestTest {
             socket.outputStream.write("Date: Tue, 14 Nov 2023 22:13:20 GMT\r\n\r\n".toByteArray())
             headers
         }) { server, received ->
-            val request = NativeHttpsRequest("https://example.test/probe", sockets(server),
+            val request = NativeHttpsRequest(System::nanoTime, "https://example.test/probe", sockets(server),
                 dns(listOf(loopback)), { socket, _, _, _ -> socket }, collectDate = true,
                 onStatus = {
                     assertEquals(ProbeResponse.Http(204), it)
@@ -57,7 +57,7 @@ class NativeHttpsRequestTest {
                     "Date: Tue, 14 Nov 2023 22:13:20 GMT\r\n\r\n").toByteArray())
                 headers
             }) { server, _ ->
-                val request = NativeHttpsRequest("https://example.test/probe", sockets(server),
+                val request = NativeHttpsRequest(System::nanoTime, "https://example.test/probe", sockets(server),
                     dns(listOf(loopback)), { socket, _, _, _ -> socket }, collectDate = true)
                 assertEquals(ProbeResponse.Http(status), request.execute())
                 assertEquals(if (status == 204) 1_700_000_000_000L else null, request.serverDate)
@@ -165,7 +165,7 @@ class NativeHttpsRequestTest {
                 if (attempts.incrementAndGet() == 1) throw SocketTimeoutException("First family stalled")
             }
             val dns = dns(listOf(InetAddress.getByAddress(ByteArray(16).apply { this[15] = 1 }), loopback))
-            val request = NativeHttpsRequest("https://example.test/probe", factory, dns, { socket, _, _, _ -> socket })
+            val request = NativeHttpsRequest(System::nanoTime, "https://example.test/probe", factory, dns, { socket, _, _, _ -> socket })
             assertEquals(ProbeResponse.Http(204), request.execute())
             assertEquals(2, attempts.get())
         }
@@ -222,7 +222,7 @@ class NativeHttpsRequestTest {
                 socket.outputStream.write("HTTP/1.1 204 Reply\r\n".toByteArray())
                 connect + get
             }) { server, received ->
-                val request = NativeHttpsRequest("https://example.test/probe", sockets(server,
+                val request = NativeHttpsRequest(System::nanoTime, "https://example.test/probe", sockets(server,
                     observeConnection = { target, _ -> assertEquals(loopback, target.address) }),
                     noDns(), { socket, host, _, _ -> assertEquals("example.test", host); socket },
                     Proxy(Proxy.Type.HTTP, address))
@@ -241,7 +241,7 @@ class NativeHttpsRequestTest {
                 get
             }) { server, received ->
                 val authority = if (host.contains(':')) "[$host]" else host
-                val request = NativeHttpsRequest("https://$authority/probe", sockets(server), noDns(),
+                val request = NativeHttpsRequest(System::nanoTime, "https://$authority/probe", sockets(server), noDns(),
                     { socket, tlsHost, _, _ -> assertEquals(host, tlsHost); socket })
                 assertEquals(ProbeResponse.Http(204), request.execute())
                 assertTrue(received.get(1, TimeUnit.SECONDS).contains("Host: $authority:443"))
@@ -264,7 +264,7 @@ class NativeHttpsRequestTest {
                 attempts.incrementAndGet()
                 if (target.address.address.size == 16) throw SocketTimeoutException("IPv6 black hole")
             })
-            val request = NativeHttpsRequest("https://example.test/probe", factory, dns(ipv6 + loopback),
+            val request = NativeHttpsRequest(System::nanoTime, "https://example.test/probe", factory, dns(ipv6 + loopback),
                 { socket, _, _, _ -> socket })
             assertEquals(ProbeResponse.Http(204), request.execute())
             assertEquals(2, attempts.get())
@@ -284,7 +284,7 @@ class NativeHttpsRequestTest {
             socket.outputStream.write("HTTP/1.1 204 Reply\r\n".toByteArray())
             connect + get
         }) { server, received ->
-            val request = NativeHttpsRequest("https://example.test/probe", sockets(server,
+            val request = NativeHttpsRequest(System::nanoTime, "https://example.test/probe", sockets(server,
                 observeConnection = { target, _ ->
                     attempts += target.port
                     if (target.port == 8080) throw IOException("Dead proxy")
@@ -308,7 +308,7 @@ class NativeHttpsRequestTest {
                 socket.outputStream.write("HTTP/1.1 204 Reply\r\n".toByteArray())
                 get
             }) { server, received ->
-                val request = NativeHttpsRequest("https://example.test/probe", sockets(server,
+                val request = NativeHttpsRequest(System::nanoTime, "https://example.test/probe", sockets(server,
                     observeConnection = { target, _ ->
                         attempts += target.port
                         if (target.port == 8080) throw IOException("Dead proxy")
@@ -331,13 +331,13 @@ class NativeHttpsRequestTest {
         val clock = AtomicLong()
         val budgets = mutableListOf<Int>()
         withServer({ "" }) { server, _ ->
-            val request = NativeHttpsRequest("https://example.test/probe", sockets(server,
+            val request = NativeHttpsRequest(clock::get, "https://example.test/probe", sockets(server,
                 observeConnection = { _, timeout ->
                     budgets += timeout
                     clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(timeout.toLong()))
                     throw SocketTimeoutException("Dead proxy")
                 }), dns(listOf(loopback)), { socket, _, _, _ -> socket }, timeoutMillis = 300,
-                nanoTime = clock::get, proxySelector = selector((1..3).map { port ->
+                proxySelector = selector((1..3).map { port ->
                     Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("proxy.test", 8080 + port))
                 }))
             assertThrows(IOException::class.java) { request.execute() }
@@ -368,7 +368,7 @@ class NativeHttpsRequestTest {
             val selected = selector((1..2).map { port -> Proxy(Proxy.Type.HTTP,
                 InetSocketAddress.createUnresolved("proxy.test", 8080 + port)) })
             try {
-                val request = NativeHttpsRequest("https://example.test/probe", sockets(server), dns(listOf(loopback)),
+                val request = NativeHttpsRequest(System::nanoTime, "https://example.test/probe", sockets(server), dns(listOf(loopback)),
                     { socket, _, _, _ ->
                         if (tlsCalls.incrementAndGet() == 1) {
                             while (!socket.isClosed) Thread.sleep(5)
@@ -400,7 +400,7 @@ class NativeHttpsRequestTest {
             socket.outputStream.write("HTTP/1.1 204 Reply\r\n".toByteArray())
             ""
         }) { server, received ->
-            val request = NativeHttpsRequest("https://example.test/probe", sockets(server), resolver,
+            val request = NativeHttpsRequest(System::nanoTime, "https://example.test/probe", sockets(server), resolver,
                 { socket, _, _, _ -> socket }, timeoutMillis = 1_200, proxySelector = selected)
             assertEquals(ProbeResponse.Http(204), request.execute())
             assertEquals(1, cancelledQueries.get())
@@ -423,7 +423,7 @@ class NativeHttpsRequestTest {
 
     private fun request(server: ServerSocket, timeout: Long = 2_000, proxy: Proxy = Proxy.NO_PROXY,
         tls: (Socket, String, Int, Int) -> Socket = { socket, _, _, _ -> socket }) =
-        NativeHttpsRequest("https://example.test/probe", sockets(server), dns(listOf(loopback)), tls, proxy, timeout)
+        NativeHttpsRequest(System::nanoTime, "https://example.test/probe", sockets(server), dns(listOf(loopback)), tls, proxy, timeout)
 
     private fun dns(addresses: List<InetAddress>) = CancellableDns(AsyncDnsLookup { _, complete ->
         complete(addresses, null)

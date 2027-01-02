@@ -114,7 +114,6 @@ import dev.skomlach.common.protection.HookDetection
 import dev.skomlach.common.statusbar.StatusBarTools
 import dev.skomlach.common.translate.LocalizationHelper
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
 import java.nio.charset.Charset
 import java.util.Collections
 import java.util.concurrent.TimeUnit
@@ -255,8 +254,6 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
         private val authFlowGeneration = AtomicLong(0)
         var initStart = SystemClock.elapsedRealtime()
         private val configurationObserverRegistered = AtomicBoolean(false)
-        private val prefetchLock = Any()
-        private var prefetchJob: Job? = null
 
         internal fun init(execute: Runnable? = null) {
             if (!API_ENABLED)
@@ -284,58 +281,12 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
                     ExecutorHelper.startOnBackground {
                         DeviceUnlockedReceiver.registerDeviceUnlockListener()
                     }
-                    prefetchLocalizationStrings()
-                }
-            }
-        }
-
-        private fun prefetchLocalizationStrings() {
-            try {
-                val stringIds: Array<Int> =
-                    R.string::class.java
-                        .fields
-                        .asSequence()
-                        .filter { it.type == Int::class.javaPrimitiveType }
-                        .filter { it.name.startsWith("biometriccompat_") }
-                        .mapNotNull { field ->
-                            try {
-                                field.getInt(null)
-                            } catch (_: Throwable) {
-                                null
+                    if (configurationObserverRegistered.compareAndSet(false, true)) {
+                        ExecutorHelper.post {
+                            AndroidContext.configurationLiveData.observeForever {
+                                SystemBiometricDialogResources.warmUp(AndroidContext.appContext)
                             }
                         }
-                        .toList()
-                        .toTypedArray()
-                LogCat.log("BiometricPromptCompat", "LocalizationHelper.prefetch")
-                scheduleLocalizationPrefetch(stringIds)
-                if (configurationObserverRegistered.compareAndSet(false, true)) {
-                    ExecutorHelper.post {
-                        AndroidContext.configurationLiveData.observeForever {
-                            SystemBiometricDialogResources.warmUp(AndroidContext.appContext)
-                            LogCat.log(
-                                "BiometricPromptCompat",
-                                "observeForever -> LocalizationHelper.prefetch"
-                            )
-                            scheduleLocalizationPrefetch(stringIds)
-                        }
-                    }
-                }
-            } catch (e: Throwable) {
-                LogCat.logException(e)
-            }
-        }
-
-        private fun scheduleLocalizationPrefetch(stringIds: Array<Int>) {
-            synchronized(prefetchLock) {
-                prefetchJob?.cancel()
-                prefetchJob = ExecutorHelper.scope.launch {
-                    try {
-                        LocalizationHelper.prefetch(
-                            AndroidContext.appContext,
-                            *stringIds
-                        )
-                    } catch (e: Throwable) {
-                        LogCat.logException(e, "BiometricPromptCompat.prefetch")
                     }
                 }
             }
@@ -613,7 +564,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
 
         fun launchCredential(host: FragmentActivity, settingsGeneration: Long) {
             val canConfirm = { ownsFlow() && settingsGeneration == A11yDetection.settingsGeneration }
-            val requestedAt = SystemClock.elapsedRealtime()
+            val confirmationWindow = EnrollmentCredentialProof.startWindow()
             cancelOwnedUi = CredentialsRequestFragment.launchOwned(
                 host,
                 LocalizationHelper.getLocalizedString(host, R.string.biometriccompat_reenrollment_credentials_title),
@@ -623,7 +574,7 @@ class BiometricPromptCompat private constructor(private val builder: Builder) {
             ) { verified ->
                 if (!ownsFlow()) return@launchOwned
                 cancelOwnedUi = null
-                val proof = EnrollmentCredentialProof.confirmed(verified, canConfirm, requestedAt)
+                val proof = EnrollmentCredentialProof.confirmed(verified, canConfirm, confirmationWindow)
                 if (proof == null) {
                     val canceled = if (!canConfirm()) untrustedAccessibilityResults() else {
                         emptyEffectiveBiometricCancellationResults(builder.getEnrollScopeTypes())

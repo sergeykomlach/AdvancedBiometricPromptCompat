@@ -50,6 +50,7 @@ if ('zkfinger' in requested) {
     apply from: new File(checkout, 'biometric-zkfinger/runtime.gradle')
     def runtime = registerZkFingerRuntime(checkout, zkFingerSdkDirectory)
     addSources('jniLibs', runtime.output.map { it.dir('jniLibs') }, runtime.prepare)
+    addSources('res', runtime.output.map { it.dir('res') }, runtime.prepare)
     android.packaging.jniLibs.keepDebugSymbols += runtime.names.collect { "**/$it".toString() }
 }
 registerVendorSdkVerification(project, inputsToVerify)

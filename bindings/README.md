@@ -128,9 +128,10 @@ and `zkFingerSdkDir` relative to the Android root or use the two modules'
 `vendor-sdk` directories. Keep the pinned Sherpa AAR in `libs` plus the model
 and NOTICE.txt in `assets/sherpa-onnx`. ZKFinger uses the pinned jars in
 `libs` and official ARMv7 libraries in `jniLibs`. The checkout script and generated
-vendor hosts default to [fork16k on ARM64](../biometric-zkfinger/README.md#debug-and-release-runtime).
-Supply those four files separately. **This unofficial runtime disables GNU RELRO.**
-Set `zkFingerRuntime=official` for the pinned vendor files on 4 KiB devices.
+vendor hosts default to [official ARM64 with GNU RELRO](../biometric-zkfinger/README.md#debug-and-release-runtime)
+for 4 KiB devices. ZKFinger stays unavailable on 16 KiB until you build separately with
+`-PzkFingerRuntime=fork16k` and supply the four pinned ARM64 files.
+**This unofficial runtime disables GNU RELRO.**
 Review [licensing and page size requirements](../docs/publishing/README.md) before distribution.
 Neither mobile package redistributes vendor binaries.
 
@@ -187,8 +188,18 @@ Other states include `canceled`, `error`, `busy`, `detached`, `unsupportedHost`,
 
 One call can be pending in each engine. `cancel` cancels that engine's current
 operation and reports `canceled` after native completion or `idle` if none is pending.
-Another cancel during teardown returns `busy`. Detaching the host or destroying
-the runtime cancels pending work. Start a fresh request after reattachment.
+Another cancel during teardown returns `busy`. A permanent host detach or engine
+shutdown cancels pending work.
+
+During an Android configuration change, keep the existing Future or Promise.
+The same runtime can reconnect an interactive request to the same retained
+Activity store for up to 60 seconds. At most one pending result is delivered.
+A different owner or a timeout cancels the request. Do not automatically launch
+again after reattachment. Cancel on sign-out or account change and check the
+original account and operation again before acting on a successful result.
+Activity identity alone cannot establish either. A new process cannot recover
+the old request. See [host lifetime](../docs/compose-and-bridges.md#folding-moving-between-displays-and-destruction).
+
 The underlying Android engine retains its own concurrency and trust checks.
 Explicit Android strength excludes software, credential fallback and enrollment.
 Behavior remains supplemental under the native policy. Neither package exports

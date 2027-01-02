@@ -22,8 +22,7 @@ class DemoApp extends StatelessWidget {
     );
     return MaterialApp(
       title: 'Biometric · Flutter',
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
+      theme: theme(MediaQuery.platformBrightnessOf(context)),
       home: const Dashboard(),
     );
   }
@@ -43,6 +42,7 @@ class _DashboardState extends State<Dashboard> {
   int? statusVersion;
   bool running = false;
   bool waiting = false;
+  bool _stateRequested = false;
   bool get disabled => waiting || running || model?['pending'] == true;
 
   @override
@@ -53,7 +53,12 @@ class _DashboardState extends State<Dashboard> {
         setState(() => model = call.arguments as Map<Object?, Object?>);
       }
     });
-    perform('state');
+    // The first state request also creates the native dashboard and begins discovery.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _stateRequested = true;
+      unawaited(perform('state'));
+    });
   }
 
   @override
@@ -202,12 +207,13 @@ class _DashboardState extends State<Dashboard> {
                             onPressed: cancel,
                             child: Text(actions!['cancel'] as String),
                           ),
-                        if (data == null)
-                          FilledButton(
-                            onPressed: () => perform('state'),
-                            child: const Text('Retry'),
-                          )
-                        else ...[
+                        if (data == null) ...[
+                          if (_stateRequested && !waiting)
+                            FilledButton(
+                              onPressed: () => perform('state'),
+                              child: const Text('Retry'),
+                            ),
+                        ] else ...[
                           action('signature'),
                           action('setup'),
                           for (final route

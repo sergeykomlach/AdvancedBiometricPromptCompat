@@ -1,5 +1,9 @@
 package dev.skomlach.biometric.compat.engine.internal.behavior
 
+import android.os.SystemClock
+import dev.skomlach.common.network.TrustedDeadline
+import dev.skomlach.common.network.TrustedTimeProvider
+
 import android.os.Bundle
 import dev.skomlach.biometric.compat.BehaviorAuthMode
 import dev.skomlach.biometric.compat.BundleBuilder
@@ -46,15 +50,20 @@ internal object BehaviorCaptureSessionRegistry {
     private data class Capture(val token: BehaviorCaptureSessionToken,
         var data: BehaviorCaptureData? = null, var enrollment: Boolean = false)
     private val activeSessions = ConcurrentHashMap<Long, Capture>()
-    private const val MAX_CAPTURE_DURATION_MS = 30_000L
+    const val MAX_CAPTURE_DURATION_MS = 30_000L
 
-    @Synchronized fun start(nowMs: Long, uptimeMs: Long = nowMs): BehaviorCaptureSessionToken {
+    fun start() = start(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(),
+        TrustedTimeProvider.deadline(MAX_CAPTURE_DURATION_MS))
+
+    @Synchronized fun start(
+        nowMs: Long, uptimeMs: Long = nowMs, deadline: TrustedDeadline? = null
+    ): BehaviorCaptureSessionToken {
         activeSessions.entries.forEach { (nonce, capture) ->
             if (decision(capture.token, nowMs, MAX_CAPTURE_DURATION_MS) != BehaviorCaptureSessionDecision.ACTIVE)
                 activeSessions.remove(nonce, capture)
         }
         while (true) {
-            val token = BehaviorCaptureSessionToken(random.nextLong(), nowMs, uptimeMs)
+            val token = BehaviorCaptureSessionToken(random.nextLong(), nowMs, uptimeMs, deadline)
             if (activeSessions.putIfAbsent(token.nonce, Capture(token)) == null) return token
         }
     }

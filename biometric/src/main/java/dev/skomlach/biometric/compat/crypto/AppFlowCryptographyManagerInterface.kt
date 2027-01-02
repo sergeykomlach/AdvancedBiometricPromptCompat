@@ -15,7 +15,7 @@ class AppFlowCryptographyManagerInterface : CryptographyManagerInterface {
         require(!isUserAuthRequired) { "App-flow keys cannot require biometric-bound cryptography" }
         try {
             val secret = AppFlowSessionStore.consumeSecretOrNull(keyName)
-                ?: throw IllegalStateException("App-flow session is not unlocked for key: $keyName")
+                ?: throw IllegalStateException("App-flow session is not unlocked")
             try {
                 val salt = AppFlowCryptoStorage.getOrCreateSalt(keyName)
                 return AppFlowCipherFactory.encrypt(secret, salt)
@@ -23,7 +23,7 @@ class AppFlowCryptographyManagerInterface : CryptographyManagerInterface {
                 secret.fill('\u0000')
             }
         } catch (e: Throwable) {
-            BiometricLoggerImpl.e(e, "AppFlow encryption init failed. KeyName=$keyName")
+            BiometricLoggerImpl.e("AppFlow encryption init failed", e.javaClass.simpleName)
             throw e
         }
     }
@@ -38,7 +38,7 @@ class AppFlowCryptographyManagerInterface : CryptographyManagerInterface {
             val iv = initializationVector
                 ?: throw IllegalArgumentException("Initialization vector is required for decryption")
             val secret = AppFlowSessionStore.consumeSecretOrNull(keyName)
-                ?: throw IllegalStateException("App-flow session is not unlocked for key: $keyName")
+                ?: throw IllegalStateException("App-flow session is not unlocked")
             try {
                 val salt = AppFlowCryptoStorage.requireSalt(keyName)
                 return AppFlowCipherFactory.decrypt(secret, salt, iv)
@@ -46,7 +46,7 @@ class AppFlowCryptographyManagerInterface : CryptographyManagerInterface {
                 secret.fill('\u0000')
             }
         } catch (e: Throwable) {
-            BiometricLoggerImpl.e(e, "AppFlow decryption init failed. KeyName=$keyName")
+            BiometricLoggerImpl.e("AppFlow decryption init failed", e.javaClass.simpleName)
             throw e
         }
     }

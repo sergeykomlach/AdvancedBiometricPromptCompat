@@ -299,7 +299,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                     ))
                     return
                 }
-                d("BiometricPromptApi28Impl.onAuthenticationSucceeded: ${result.authenticationType}; Crypto=${result.cryptoObject}")
+                d("BiometricPromptApi28Impl.onAuthenticationSucceeded: ${result.authenticationType}")
                 val resultCryptoObject = BiometricCryptoObject(
                     result.cryptoObject?.signature,
                     result.cryptoObject?.cipher,
@@ -1053,7 +1053,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                     ?: throw BiometricCryptoException("Missing biometric cipher")
             }) { prepared ->
                 val cryptoObject = prepared.getOrElse { error ->
-                    e(error)
+                    e("Crypto preparation failed", error.javaClass.simpleName)
                     callback?.onFailed(builder.availableTypesForCancellation().mapTo(LinkedHashSet()) {
                         AuthenticationResult(it, reason = AuthenticationFailureReason.CRYPTO_ERROR,
                             description = biometricRequiredCryptoRejectedDescription())
@@ -1066,7 +1066,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                         BiometricPrompt.CryptoObject(requireNotNull(cryptoObject.cipher)))
                     if (deferredPreparation?.isPending == false) startPreparedSoftware()
                 } catch (error: Throwable) {
-                    e(error, "BiometricPromptApi28Impl.authenticate with CryptoObject failed")
+                    e("BiometricPromptApi28Impl.authenticate with CryptoObject failed", error.javaClass.simpleName)
                     pendingPromptCryptoObject.set(null)
                     if (builder.allowsAuthenticationCryptoFallback()) {
                         prepareAppFlowCrypto(biometricPrompt, activity, sessionToken, purpose)
@@ -1079,8 +1079,8 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                     }
                 }
             }
-        } catch (e: BiometricCryptoException) {
-            e(e)
+        } catch (error: BiometricCryptoException) {
+            e("Crypto initialization failed", error.javaClass.simpleName)
             callback?.onFailed(builder.getAllAvailableTypes().map {
                 AuthenticationResult(
                     it,
@@ -1126,7 +1126,7 @@ class BiometricPromptApi28Impl(override val builder: BiometricPromptCompat.Build
                 if (deferredPreparation?.isPending == false) startPreparedSoftware()
             }.onFailure { error ->
                 pendingPromptCryptoObject.set(null)
-                e(error, "BiometricPromptApi28Impl app-flow crypto preparation failed")
+                e("BiometricPromptApi28Impl app-flow crypto preparation failed", error.javaClass.simpleName)
                 checkAuthResult(
                     AuthResult.AuthResultState.FATAL_ERROR,
                     AuthenticationResult(BiometricType.BIOMETRIC_ANY, reason = AuthenticationFailureReason.CRYPTO_ERROR,

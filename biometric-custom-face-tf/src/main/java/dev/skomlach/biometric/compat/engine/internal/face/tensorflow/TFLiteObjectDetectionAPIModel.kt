@@ -20,6 +20,7 @@ package dev.skomlach.biometric.compat.engine.internal.face.tensorflow
 
 import android.content.res.AssetManager
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.graphics.BitmapFactory
 import android.graphics.RectF
 import android.util.Base64
@@ -589,7 +590,7 @@ class TFLiteObjectDetectionAPIModel private constructor(
         storeExtra: Boolean,
         timing: FaceTfFrameTiming?
     ): MutableList<SimilarityClassifier.Recognition> {
-        val started = if (timing != null) System.nanoTime() else 0L
+        val started = if (timing != null) SystemClock.elapsedRealtimeNanos() else 0L
         if (bitmap.width != inputSize || bitmap.height != inputSize) {
             return mutableListOf()
         }
@@ -647,7 +648,7 @@ class TFLiteObjectDetectionAPIModel private constructor(
             if (!FaceTfInference.call { runtime.runCpu(infer) }) return mutableListOf()
             nearest = findNearest(embeddings[0], templates)
         } else if (!storeExtra) {
-            timing?.recognition(inference.backend, System.nanoTime() - started)
+            timing?.recognition(inference.backend, SystemClock.elapsedRealtimeNanos() - started)
         }
         if (nearest != null) {
             recognitionId = nearest.id

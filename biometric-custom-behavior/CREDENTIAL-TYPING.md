@@ -116,6 +116,9 @@ try {
 
 - Calling `finish()` never saves an enrollment sample. `confirmTrusted()` is the host's
   explicit attestation of an authorized, successful visit. Discard failed or cancelled entries.
+  Close the guard immediately on consent, owner or revision change. Closing the guard or
+  subscription, or starting a replacement, revokes queued saves up to the store's atomic
+  write claim. A claimed write may finish. Use `forget()` to erase it as well.
   Handle a rejected or failed write independently of the host's authentication.
 - Each attempt contributes at most once. The host enforces separate visits. Six usable visits
   freeze a profile, including an unstable one. Start a fresh authorized enrollment to replace it.
@@ -125,7 +128,8 @@ try {
 
 Only protected local timing statistics and visit counts persist under `behavior.credential.v1`.
 Timing statistics are sensitive, especially for short PINs and early enrollment. Exclude the
-profile from backups, telemetry, logs, saved state and cross-platform bridges. Verify protected
+profile from [backups and device transfer](../docs/security/behavior-production-security.md#consumer-backup-contract),
+telemetry, logs, saved state and cross-platform bridges. Verify protected
 storage availability before unlock on target devices. The SDK does not persist entered text,
 raw event lists or an exact password length.
 

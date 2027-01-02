@@ -53,6 +53,22 @@ class LocalizationFormatTest {
         assertEquals("Settings", LocalizationHelper.getLocalizedString(context, settings))
     }
 
+    @Test fun webTextCannotAddWidthChangeArgumentsOrEscapeTheTranslationService() {
+        val source = "Open %1\$s (%2\$d%%)"
+        assertTrue(safeTranslation(source, "Відкрити %1\$s (%2\$d%%)"))
+        for (invalid in listOf("%1\$s", "%1\$s %1\$d%%", "%999999999s", "%1\$s %2\$d%% %n", "%")) {
+            assertTrue(!safeTranslation(source, invalid))
+        }
+        assertTrue(!safeTranslation("Settings", "x".repeat(4097)))
+        assertTrue(translationEndpoint("https://translate.googleapis.com/translate_a/single?q=test"))
+        assertTrue(translationEndpoint("https://clients5.google.com/translate_a/t"))
+        for (authority in listOf("clients5.google.com.attacker.invalid", "user@clients5.google.com",
+                "clients5.google.com:8443", "clients5.google.com@other.invalid")) {
+            assertTrue(!translationEndpoint("https://$authority/translate_a/t"))
+        }
+        assertTrue(!translationEndpoint("http://clients5.google.com/translate_a/t"))
+    }
+
     @Test fun incompleteResponseCannotDropAnInstructionWithinOneRequest() {
         val source = "Try again! Confirm lock?"
         val incomplete = JSONArray("""[["Повторіть! ","Try again! "],["","Confirm lock?"]]""")

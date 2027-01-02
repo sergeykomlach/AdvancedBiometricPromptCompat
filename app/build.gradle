@@ -108,8 +108,11 @@ android {
         }
     }
     if (!qa) {
-        def zkJni = project(':' + libArtifactId_biometric_zkfinger).layout.buildDirectory.dir('zkfinger-runtime/jniLibs')
-        ['debug', 'release'].each { type -> sourceSets.getByName(type).jniLibs.srcDir zkJni }
+        def runtime = project(':' + libArtifactId_biometric_zkfinger).layout.buildDirectory.dir('zkfinger-runtime')
+        ['debug', 'release'].each { type ->
+            sourceSets.getByName(type).jniLibs.srcDir runtime.map { it.dir('jniLibs') }
+            sourceSets.getByName(type).res.srcDir runtime.map { it.dir('res') }
+        }
         packaging.jniLibs.keepDebugSymbols += ['**/libslkidcap.so', '**/libzkalg12.so', '**/libzkfinger10.so', '**/libzksensorcore.so']
         sourceSets.debug.assets.srcDir new File(rootProject.ext.sherpaOnnxSdkDirectory, 'assets')
     }

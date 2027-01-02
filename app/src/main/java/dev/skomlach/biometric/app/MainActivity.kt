@@ -19,6 +19,7 @@
 
 package dev.skomlach.biometric.app
 
+import android.app.AlertDialog
 import android.app.ProgressDialog
 import android.content.Context
 import android.graphics.Color
@@ -183,13 +184,14 @@ class MainActivity : AppCompatActivity(), DemoPromptHost {
 
 internal class DemoReports(private val host: FragmentActivity) : DefaultLifecycleObserver {
     private var scanProgress: ProgressDialog? = null
+    private var preview: AlertDialog? = null
 
     init {
         host.lifecycle.addObserver(this)
     }
 
     fun scan() = with(host) {
-        if (scanProgress != null) return@with
+        if (scanProgress != null || preview != null) return@with
         val progress = ProgressDialog(host).apply {
             setTitle(getString(R.string.looking_for_apis))
             setMessage(getString(R.string.please_wait))
@@ -221,20 +223,40 @@ internal class DemoReports(private val host: FragmentActivity) : DefaultLifecycl
                         Toast.LENGTH_LONG
                     ).show()
                 } else {
-                    MailTo.startDeviceReport(
-                        host,
-                        "s.komlach@gmail.com",
-                        getString(R.string.advanced_biometric_report_subject),
-                        result
-                    )
+                    showDeviceReport(result)
                 }
             }
         }
         progress.setOnCancelListener { scan.cancel() }
     }
 
+    internal fun showDeviceReport(
+        result: String,
+        send: (FragmentActivity, String, String, String) -> Unit = MailTo::startDeviceReport
+    ) = with(host) {
+        if (preview != null || isFinishing || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@with
+        val subject = getString(R.string.advanced_biometric_report_subject)
+        val recipient = "s.komlach@gmail.com"
+        val dialog = AlertDialog.Builder(host)
+            .setTitle(subject)
+            .setMessage("$recipient\n\n$result")
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.send_email) { owner, _ ->
+                if (preview === owner && !isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    preview = null
+                    send(host, recipient, subject, result)
+                }
+            }.create()
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.setOnDismissListener { if (preview === dialog) preview = null }
+        preview = dialog
+        dialog.show()
+    }
+
     override fun onDestroy(owner: LifecycleOwner) {
         dismissScanProgress()
+        preview?.dismiss()
+        preview = null
     }
 
     private fun dismissScanProgress() {

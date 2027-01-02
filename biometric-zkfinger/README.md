@@ -30,9 +30,14 @@ unrelated project configuration does not require them. See [build preparation](.
 
 ## Debug and Release runtime
 
-The sample APKs and the Maven test consumer's `sdkPresent` variants default to
-`-PzkFingerRuntime=fork16k`. Supply the official JARs and `vendor-sdk/jniLibs/armeabi-v7a/`.
-For ARM64, place the four separately obtained libraries from the
+Sample APKs default to `-PzkFingerRuntime=official`. Supply the official JARs and
+both ARM ABIs under `vendor-sdk/jniLibs/`. These binaries retain GNU RELRO. On a 16 KiB
+process the current ARM64 layout can make writable data read-only. The adapter reports
+ZKFinger unavailable before initializing JNI, including during profile removal.
+Other biometric providers remain available.
+
+For a **separate** 16 KiB test build pass `-PzkFingerRuntime=fork16k` to the Android host.
+Supply the official JARs and ARMv7 files. For ARM64, place the four separately obtained libraries from the
 [fixed revision](https://github.com/Cat1m/zkfinger10_16kb/tree/07b7daf0c0e090ef55c119414759b5c40835db54)
 in `build/zkfinger10_16kb/arm64-v8a/` at the checkout root. For a persistent location use
 `-PzkFinger16kDir=<directory containing arm64-v8a>` or set it in user Gradle properties.
@@ -42,14 +47,12 @@ Relative fork paths resolve from the checkout root in both builds.
 Review distribution rights before sharing any APK. The build checks the [fork hashes](zkfinger10_16kb.properties)
 separately from official pins and fails on missing or changed files without fallback.
 
-To switch both variants, set `zkFingerRuntime=official` in user Gradle properties or pass
-`-PzkFingerRuntime=official` to each build. Supply both official ABIs under
-`vendor-sdk/jniLibs/` and update [official pins](../scripts/vendor-sdk-checksums.properties)
-after checking the new SDK. The current official ARM64 files can crash on 16 KiB devices.
-Run the SDK-present Maven checks before distributing a replacement.
-
 For other hosts, run `:biometric-zkfinger:prepareZkFingerRuntime` and include
-`biometric-zkfinger/build/zkfinger-runtime/jniLibs` alongside the licensed JARs.
+`biometric-zkfinger/build/zkfinger-runtime/jniLibs` and the matching `res` directory
+alongside the licensed JARs. A manually packaged large-page runtime must explicitly
+override `biometriccompat_zkfinger_supports_16k` to true only after verifying all four
+libraries. The adapter defaults to 4 KiB when that override is absent.
+The SDK-present Maven test checks the selected page size. Run both modes separately.
 Use only one copy of each native library. The [isolated ARM64 probe](../scripts/tests/maven-consumer/ZKFINGER-16K.md)
 still prepares a separate fork-only runtime regardless of the selected mode.
 
@@ -57,6 +60,12 @@ still prepares a separate fork-only runtime regardless of the selected mode.
 
 The manager stores enrolled templates in protected encrypted preferences and reloads them into
 `ZKFingerService` for each active capture session. USB device permission is requested at runtime.
+
+The adapter accepts nonempty extraction payloads up to the existing 2048-byte SDK buffer
+capacity. The adapter preserves the input length and the complete merged output buffer.
+An invalid callback ends that capture as a processing error without counting a failed match.
+Stored Base64 records are checked before decoding and again before loading the native cache.
+Confirm individual reader and SDK payload requirements with the vendor before deployment.
 
 App integration:
 

@@ -6,6 +6,44 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class ZkFingerCaptureSessionTest {
+    @Test fun malformedCallbacksRetireOnlyTheOriginatingCaptureBeforeAnyMatch() {
+        for (bad in listOf(null, byteArrayOf(), ByteArray(2049))) {
+            val queue = ArrayDeque<() -> Unit>()
+            val session = ZkFingerCaptureSession { queue.addLast(it) }
+            var rejected = 0
+            val extracted = session.bindTemplate(onInvalid = { rejected++; session.stopCapture() }) {
+                fail("Malformed capture reached matching")
+            }
+            extracted(bad)
+            extracted(byteArrayOf(1))
+            while (queue.isNotEmpty()) queue.removeFirst().invoke()
+            assertEquals(1, rejected)
+            val fresh = ZkFingerCaptureSession { it() }
+            fresh.bindTemplate { assertEquals(2048, it.size) }(ByteArray(2048))
+            assertTrue(fresh.isActive)
+        }
+    }
+
+    @Test fun persistedAndMergedLengthsAreBoundedWithoutPaddingShortCaptures() {
+        assertFalse(ZkTemplate.validSize(-1))
+        assertFalse(ZkTemplate.validSize(0))
+        assertFalse(ZkTemplate.validSize(2049))
+        assertThrows(IllegalArgumentException::class.java) {
+            ZkTemplate.decode("a".repeat(2733)) { error("Oversize record decoded") }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ZkTemplate.decode("a=bc") { error("Malformed record decoded") }
+        }
+        for (size in listOf(0, 2049)) assertThrows(IllegalArgumentException::class.java) {
+            ZkTemplate.decode("aaaa") { ByteArray(size) }
+        }
+        for (size in listOf(257, 2048)) {
+            val bytes = ByteArray(size)
+            val encoded = java.util.Base64.getEncoder().encodeToString(bytes)
+            assertArrayEquals(bytes, ZkTemplate.decode(encoded) { java.util.Base64.getDecoder().decode(it) })
+        }
+    }
+
     @Test fun cancellationRevokesDeliveryWhileAnAdmittedCommitIsBlocked() {
         val session = ZkFingerCaptureSession { it() }
         val enteredCommit = CountDownLatch(1)

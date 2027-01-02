@@ -290,7 +290,7 @@ internal class BehaviorCaptureController(
         }
         resetCapturedSample()
         clearInputError()
-        val token = BehaviorCaptureSessionRegistry.start(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis())
+        val token = BehaviorCaptureSessionRegistry.start()
         sessionToken = token
         accessibilityPending = false
         accessibilityGeneration = null
@@ -616,7 +616,7 @@ internal class BehaviorCaptureController(
         if (!delete && (char !in 32..0xffff || char.toChar().isISOControl())) return false
         if (!runtimeCaptureAllowed() || captureInvalidated || prepared) return true
         val token = sessionToken ?: return true
-        if (SystemClock.elapsedRealtime() - token.startedAtMs > MAX_CAPTURE_DURATION_MS) {
+        if (token.expired(SystemClock.elapsedRealtime(), MAX_CAPTURE_DURATION_MS)) {
             invalidateCapture()
             showInputError(localized(R.string.biometriccompat_behavior_help_timeout))
             return true
@@ -781,7 +781,7 @@ internal class BehaviorCaptureController(
         if (!requireActive) return true
         if (!runtimeCaptureAllowed()) return false
         if (captureInvalidated || disposed || prepared || sessionToken == null) return false
-        if (SystemClock.elapsedRealtime() - sessionToken!!.startedAtMs > MAX_CAPTURE_DURATION_MS) {
+        if (sessionToken!!.expired(SystemClock.elapsedRealtime(), MAX_CAPTURE_DURATION_MS)) {
             invalidateCapture()
             showInputError(localized(R.string.biometriccompat_behavior_help_timeout))
             return false
@@ -1054,7 +1054,7 @@ internal class BehaviorCaptureController(
         const val MAX_CAPTURED_SIGNATURE_POINTS = 2048
         const val MAX_CAPTURED_POINT_FLOATS =
             MAX_CAPTURED_SIGNATURE_POINTS * BehaviorSample.POINT_STRIDE
-        const val MAX_CAPTURE_DURATION_MS = 30_000L
+        const val MAX_CAPTURE_DURATION_MS = BehaviorCaptureSessionRegistry.MAX_CAPTURE_DURATION_MS
         const val MAX_INTER_EVENT_GAP_MS = 2_000L
         const val MIN_TYPING_CHARS = 5
         const val MIN_TYPING_EVENTS = 5

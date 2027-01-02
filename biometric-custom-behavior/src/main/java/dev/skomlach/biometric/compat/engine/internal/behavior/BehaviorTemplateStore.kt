@@ -1,5 +1,6 @@
 package dev.skomlach.biometric.compat.engine.internal.behavior
 
+import dev.skomlach.biometric.compat.custom.SoftwareEnrollmentId
 import dev.skomlach.common.storage.editProtected
 import dev.skomlach.common.storage.protectedKeys
 import dev.skomlach.biometric.compat.custom.SoftwareBiometricEnrollmentVisibility
@@ -11,7 +12,6 @@ import dev.skomlach.biometric.compat.custom.SoftwareBiometricWorkSession
 import android.util.Base64
 import dev.skomlach.common.storage.SharedPreferenceProvider.getProtectedPreferences
 import java.nio.charset.StandardCharsets.UTF_8
-import java.util.UUID
 
 class BehaviorTemplateStore internal constructor(
     private val models: BehaviorModelRegistry,
@@ -151,7 +151,7 @@ class BehaviorTemplateStore internal constructor(
             it.qualityIssue(source) == BehaviorQualityIssue.NONE }) { "Invalid behavior enrollment sample" }
         require(source == null || BehaviorMatcher.consistent(batch, source)) { "Unstable behavior profile" }
         val normalized = batch.first()
-        val normalizedTag = sanitizeTag(tag) ?: UUID.randomUUID().toString()
+        val normalizedTag = SoftwareEnrollmentId.forEnrollment(tag)
         val storageKey = TEMPLATE_PREFIX + normalizedTag
         val keys = prefs.protectedKeys().filter { it.startsWith(TEMPLATE_PREFIX) }
         require(keys.size <= MAX_PROFILES && (storageKey in keys || keys.size < MAX_PROFILES)) {
@@ -197,7 +197,7 @@ class BehaviorTemplateStore internal constructor(
     /** Revoke all matching records, including pending registrations, after primary reauthentication. */
     fun removeForAccount(accountId: String, tag: String? = null) {
         require(BehaviorAccount.validate(accountId) != null)
-        require(tag == null || sanitizeTag(tag) == tag) { "Expected an exact enrollment ID" }
+        require(tag == null || SoftwareEnrollmentId.valid(tag)) { "Expected an exact enrollment ID" }
         // revoke and save's runIfActive share the same commit monitor. Do not invert SAVE_LOCK.
         WORK_SCOPE.revoke {
             if (tag != null) {
@@ -218,18 +218,24 @@ class BehaviorTemplateStore internal constructor(
     }
 
     /** Device-wide administrative reset or rollback of a specific provider-owned staged ID. */
+    fun removeExact(id: String) = remove(SoftwareEnrollmentId.exact(id))
+    fun removeAll() = remove(null)
+
+    /** Null is the legacy explicit reset. An invalid non-null ID never becomes a reset. */
     fun remove(tag: String?) {
+        if (tag != null && !SoftwareEnrollmentId.valid(tag)) return
         WORK_SCOPE.revoke {
             prefs.editProtected {
-                if (tag.isNullOrBlank()) {
+                if (tag == null) {
                     prefs.protectedKeys().filter { it.startsWith(TEMPLATE_PREFIX) }.forEach { remove(it) }
                 } else {
-                    sanitizeTag(tag)?.let { remove(TEMPLATE_PREFIX + it) }
+                    remove(TEMPLATE_PREFIX + tag)
                 }
             }
         }
     }
 
+    /** Legacy lookup aid only. Use the returned enrollment ID for all new writes and removals. */
     fun sanitizeTag(tag: String?): String? {
         return tag
             ?.trim()

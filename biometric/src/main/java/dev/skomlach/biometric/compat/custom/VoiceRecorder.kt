@@ -7,6 +7,7 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Process
 import android.os.SystemClock
+import dev.skomlach.common.network.TrustedTimeProvider
 import androidx.annotation.RestrictTo
 import dev.skomlach.biometric.compat.utils.SensorCaptureCheck
 import dev.skomlach.biometric.compat.utils.SensorPrivacyCheck
@@ -27,6 +28,10 @@ internal class VoiceRecorder<T : Any>(
     private val worker: Executor
 ) {
     private class Capture(val sessionDeadlineMs: Long) {
+        // The source deadline is in Android elapsed time. Keep that upper bound as well.
+        private val window = TrustedTimeProvider.deadline(sessionDeadlineMs - SystemClock.elapsedRealtime())
+        fun remainingMillis() = minOf(window.remainingMillis(), sessionDeadlineMs - SystemClock.elapsedRealtime())
+
         val work = SoftwareBiometricWorkSession()
         lateinit var deadline: Runnable
         var lifetime: VoiceRecordingLifetime? = null
@@ -46,7 +51,7 @@ internal class VoiceRecorder<T : Any>(
                 activeCapture = it
             }
         }
-        val remainingMs = sessionDeadlineMs - SystemClock.elapsedRealtime()
+        val remainingMs = capture.remainingMillis()
         if (remainingMs <= 0L || !mainHandler.postDelayed(capture.deadline,
                 minOf(remainingMs, maxCaptureWindowMs + CAPTURE_CLEANUP_GRACE_MS))) {
             finish(capture, timeout)
@@ -84,7 +89,7 @@ internal class VoiceRecorder<T : Any>(
         capture.work.cancel()
         if (lifetime != null && lifetime.isActive) ExecutorHelper.startOnBackground { lifetime.cancel() }
         if (outcome != null && isPromptActive()) {
-            onOutcome(if (SystemClock.elapsedRealtime() >= capture.sessionDeadlineMs) timeout else outcome)
+            onOutcome(if (capture.remainingMillis() <= 0L) timeout else outcome)
         }
     }
 
@@ -95,7 +100,7 @@ internal class VoiceRecorder<T : Any>(
     @SuppressLint("MissingPermission") // isRecordingBlocked checks the current RECORD_AUDIO grant.
     private fun record(capture: Capture, onFrame: (FloatArray) -> Boolean): Boolean {
         fun ownsCapture() = activeCapture === capture && isPromptActive() &&
-            SystemClock.elapsedRealtime() < capture.sessionDeadlineMs
+            capture.remainingMillis() > 0L
         if (!ownsCapture() || SensorPrivacyCheck.isRecordingBlocked(null)) return false
         val minBufferSize = AudioRecord.getMinBufferSize(
             sampleRateHz, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
@@ -118,8 +123,8 @@ internal class VoiceRecorder<T : Any>(
             }
             val buffer = ShortArray(streamChunkSize)
             val privacy = SensorCaptureCheck { SensorPrivacyCheck.isRecordingBlocked(recorder) }
-            val deadlineMs = SystemClock.elapsedRealtime() + maxCaptureWindowMs
-            fun canRead() = ownsCapture() && lifetime.isActive && SystemClock.elapsedRealtime() < deadlineMs
+            val recording = TrustedTimeProvider.deadline(maxCaptureWindowMs)
+            fun canRead() = ownsCapture() && lifetime.isActive && recording.remainingMillis() > 0L
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             if (SensorPrivacyCheck.isRecordingBlocked(null) || !canRead() || !lifetime.start() ||
                 recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING
